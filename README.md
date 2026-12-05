@@ -320,3 +320,5 @@ The local HTTP boundary/session implementation and strict request contracts now 
 See [state recovery and retention contract](docs/STATE_RECOVERY_AND_RETENTION.md) for what backups preserve, how to verify/stage them, and the still-blocked activation and retention requirements.
 
 Development CI also inventories installed dependency profiles in isolated virtual environments with exact version/closure checks, pip check and installed license/notice/RECORD evidence. See [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md). No runtime dependency or external service added.
+
+Frontend is split into native translation, organization, evidence and version modules with a central session and operation gate. Independent browser fixtures verify resumed scans and scoped context withdrawal as well as the full cross-feature cleanup journey. No change to deployment or supported operations.

@@ -138,3 +138,5 @@ Frontend uses native ES modules served from an explicit same-origin asset allowl
 Browser tests share a fresh synthetic workspace/server/browser fixture; independent checkpoint-resume and two-source context/withdrawal journeys run separately from the integrated policy/session cleanup journey. No fixture state crosses test cases.
 
 Evidence/permission/extraction/sensitivity/dependency views and version views now own their local state in evidence-ui.js and versions-ui.js. Request parameter helpers are pure; controllers receive common session/operation services. The composition root coordinates all clear/re-render operations, while API calls retain the existing session/scope epochs.
+
+The final modularization in this increment reduces the composition root from 836 to 311 lines. Native ES modules remain under the fixed asset allowlist and same-origin CSP; no third-party JavaScript, bundler or independent authentication state introduced. Three Chromium journeys validate integrated cleanup, independent checkpoint recovery and two-source context lifecycle.
