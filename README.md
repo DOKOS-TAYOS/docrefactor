@@ -408,3 +408,12 @@ docrefactor change-status synthetic-demo/docrefactor.toml
 The CLI (partial result, exit 3), authenticated API and browser report whether a scoped finalized baseline exists, root identity observations and whether a scan is active. Native journal support is explicitly unavailable. Full scan is required for complete inventory; operator hints can only inspect selected paths, never publish an incremental inventory. No scan is started by this status check. See [change-source contract](docs/CHANGE_SOURCE_CONTRACT.md).
 
 Targeted change inspection requires an idle same-scope scan job state. Resume or cancel a running job first. A refresh status check refuses disappeared managed-policy state when a previously loaded configuration carries an approval revision. A full scan remains the only publishing refresh path; interrupted or changed trees may require a separate fresh scan. No provider token is accepted.
+
+## Opt-in scale benchmark
+
+```sh
+python -m docrefactor.scale_benchmark synthetic-100k --files 100000 --modify-every 100
+python -m docrefactor.scale_benchmark synthetic-1m --files 1000000 --modify-every 100
+```
+
+Separate offline synthetic benchmark for two complete scans, bounded fixture validation, exact manifest hashes, phase times, process peak memory, process I/O counters and database size. Requires a new workspace and sufficient estimated free space. Large profiles are not run by default and have not yet been measured. See [scale benchmark contract](docs/SCALE_BENCHMARK.md).
