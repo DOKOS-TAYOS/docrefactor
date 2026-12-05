@@ -32,6 +32,7 @@ from .query import page
 from .policy import approve, describe, preview
 from .permissions import permissions
 from .reconcile import compare, history, materialize
+from .sources import status as source_status
 from .organization import current as organization_current, revise as organization_revise, history as organization_history
 from .analytics import ask
 
@@ -138,6 +139,11 @@ def create_app(config_path: Path, token: str, port: int = 8765) -> ASGIApp:
             "sensitivity_review": review_capabilities(),
             "cloud_enabled": False, "source_writes_enabled": False,
         }
+
+    @app.get("/api/sources/status")
+    def sources_status(request: Request, scan_id: str | None = None) -> dict[str, object]:
+        sessions.authenticate(request)
+        return source_status(config(), scan_id=scan_id)
 
     @app.get("/api/context")
     def get_context(request: Request, root: int = 0) -> dict[str, object]:

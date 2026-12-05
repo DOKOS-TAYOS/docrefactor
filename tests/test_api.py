@@ -406,3 +406,19 @@ class ApiTests(unittest.TestCase):
             self.assertTrue(raw)
         self.assertEqual(self.request("/assets/unknown.js")[0], 404)
         self.assertIn(b'type="module"', self.request("/")[2])
+
+    def test_source_status_is_authenticated_and_avoids_path_disclosure(self) -> None:
+        route = "/api/sources/status"
+        self.assertEqual(self.request(route)[0], 401)
+        self.login()
+        code, _, raw = self.request(route)
+        self.assertEqual(code, 200, raw)
+        self.assertIsNone(json.loads(raw)["baseline_scan_id"])
+        self.assertEqual(self.request("/api/scan", "POST", {})[0], 200)
+        code, _, raw = self.request(route)
+        self.assertEqual(code, 200, raw)
+        data = json.loads(raw)
+        self.assertEqual(data["roots"][0]["identity_status"], "matches_observation")
+        self.assertFalse(data["effective_access_verified"])
+        self.assertNotIn(str(self.workspace), raw.decode())
+        self.assertEqual(self.request(route + "?scan_id=unknown")[0], 409)

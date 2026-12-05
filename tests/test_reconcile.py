@@ -156,3 +156,25 @@ class ReconcileTests(unittest.TestCase):
         with self.assertRaises(sqlite3.IntegrityError):
             materialize(self.cfg, target, base, confirmed=True)
         self.assertFalse(compare(self.cfg, target, base)["delta_materialized"])
+
+    def test_replaced_root_cannot_be_compared_or_materialized(self) -> None:
+        base = scan(self.cfg)["scan_id"]
+        self.root.rename(self.workspace / "old-copy")
+        self.root.mkdir()
+        (self.root / "replacement.txt").write_text("fictional")
+        target = scan(self.cfg)["scan_id"]
+        for operation in (compare, lambda cfg, a, b: materialize(cfg, a, b, confirmed=True)):
+            with self.assertRaisesRegex(AuditError, "comparison_root_identity_changed"):
+                operation(self.cfg, base, target)
+
+    def test_unknown_legacy_identity_blocks_cached_and_dynamic_comparison(self) -> None:
+        base = scan(self.cfg)["scan_id"]
+        target = scan(self.cfg)["scan_id"]
+        self.assertEqual(materialize(self.cfg, base, target, confirmed=True)["root_identity_evidence"],
+                         "matching_recorded_device_inode")
+        with closing(sqlite3.connect(self.cfg.state / "inventory.sqlite3")) as db, db:
+            db.execute("UPDATE scan_roots SET inode='0' WHERE scan_id=?", (base,))
+        with self.assertRaisesRegex(AuditError, "comparison_root_identity_unknown"):
+            compare(self.cfg, base, target)
+        with self.assertRaisesRegex(AuditError, "comparison_root_identity_unknown"):
+            materialize(self.cfg, base, target, confirmed=True)

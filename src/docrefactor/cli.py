@@ -28,7 +28,7 @@ from .organization import current as organization_current, revise as organizatio
 from .analytics import ask
 from .recovery import backup, verify, stage, rehearse
 from .retention import preview as retention_preview
-from .sources import preview as source_preview, create as source_create
+from .sources import preview as source_preview, create as source_create, status as source_status
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -37,6 +37,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     for command in ("init", "demo", "check", "scan", "report"):
         sub.add_parser(command).add_argument("path", type=Path)
+    source_status_parser = sub.add_parser("source-status")
+    source_status_parser.add_argument("path", type=Path)
+    source_status_parser.add_argument("--scan-id")
     for command in ("source-preview", "source-create"):
         selection = sub.add_parser(command)
         selection.add_argument("path", type=Path, help="new absolute workspace path")
@@ -208,6 +211,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "extraction": extraction_capabilities(),
                     "sensitivity_review": review_capabilities(),
                 }
+            elif args.command == "source-status":
+                result = source_status(config, scan_id=args.scan_id)
             elif args.command == "state-backup":
                 result = backup(config, args.directory, confirmed=args.confirm)
             elif args.command == "state-verify":

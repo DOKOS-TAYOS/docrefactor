@@ -12,6 +12,7 @@ import sqlite3
 from .core import AuditError, Config
 from .inventory import now, select_scan, source_id
 from .storage import assert_policy_current, database
+from .sources import observed_root
 
 MAX_DELTA_ITEMS = 100_000
 MAX_DELTAS = 32
@@ -66,6 +67,12 @@ def _validate_pair(db: sqlite3.Connection, config: Config, base_id: str,
     target = select_scan(db, config, target_id)
     if base["status"] != "completed" or target["status"] != "completed":
         raise AuditError("comparison_requires_complete_scans")
+    base_root = observed_root(db, base_id, root_index)
+    target_root = observed_root(db, target_id, root_index)
+    if base_root is None or target_root is None:
+        raise AuditError("comparison_root_identity_unknown")
+    if base_root != target_root:
+        raise AuditError("comparison_root_identity_changed")
     return source_id(config.roots[root_index])
 
 
@@ -140,6 +147,8 @@ def _compare_in_snapshot(db: sqlite3.Connection, config: Config, base_id: str, t
         "items": [dict(row) for row in rows[:limit]],
         "next_after": rows[limit - 1]["relative_path"] if len(rows) > limit else None,
         "comparison_kind": "observed_metadata_only",
+        "root_identity_evidence": "matching_recorded_device_inode",
+        "identity_continuity_proven": False,
         "delta_materialized": existing is not None,
         "delta_created_at": existing["created_at"] if existing else None,
         "rename_inference": False, "deletion_authorized": False,

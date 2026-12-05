@@ -12,10 +12,12 @@ import hashlib
 import json
 import os
 import secrets
+import sqlite3
 from pathlib import Path
 from typing import Sequence
 
-from .core import AuditError, overlaps, plain_directory
+from .core import AuditError, Config, overlaps, plain_directory
+from .storage import database
 
 MAX_ROOTS = 32
 
@@ -117,3 +119,54 @@ def create(workspace: Path, roots: Sequence[Path], selection_digest: str, *,
         raise AuditError("source_selection_changed")
     return {**current, "status": "created", "scope_digest": config.scope_digest,
             "root_binding": config.root_binding, "inventory_created": False}
+
+
+def observed_root(db: sqlite3.Connection, scan_id: str, root_index: int) -> tuple[str, str] | None:
+    row = db.execute("SELECT device,inode FROM scan_roots WHERE scan_id=? AND root_index=?",
+                     (scan_id, root_index)).fetchone()
+    if row is None or row["inode"] == "0":
+        return None
+    return row["device"], row["inode"]
+
+
+def status(config: Config, *, scan_id: str | None = None) -> dict[str, object]:
+    """Compare directory identity observations, never establish live access rights."""
+    from .inventory import select_scan, source_id
+
+    baseline = None
+    identities: dict[int, tuple[str, str] | None] = {}
+    if os.path.lexists(config.state / "inventory.sqlite3"):
+        with database(config.state, create=False, config=config) as db:
+            try:
+                baseline = select_scan(db, config, scan_id)["id"]
+            except AuditError as exc:
+                if scan_id is not None or str(exc) != "no_scan_for_current_scope":
+                    raise
+            if baseline is not None:
+                identities = {i: observed_root(db, baseline, i) for i in range(len(config.roots))}
+    elif scan_id is not None:
+        raise AuditError("no_scan_for_current_scope")
+    roots = []
+    for index, root in enumerate(config.roots):
+        prior = identities.get(index)
+        state = "identity_unavailable"
+        try:
+            plain_directory(root)
+            info = root.lstat()
+            current = (str(info.st_dev), str(info.st_ino)) if info.st_ino else None
+            if current is not None:
+                if prior is None:
+                    state = "no_baseline_identity"
+                else:
+                    state = "matches_observation" if current == prior else "identity_changed"
+        except (AuditError, OSError):
+            state = "root_unavailable"
+        roots.append({"root_index": index, "source_id": source_id(root), "identity_status": state})
+    return {
+        "scope_digest": config.scope_digest, "baseline_scan_id": baseline, "roots": roots,
+        "identity_kind": "path_id_and_observed_device_inode",
+        "identity_continuity_proven": False, "effective_access_verified": False,
+        "filesystem_locality_verified": False, "read_only_mount_verified": False,
+        "source_contents_read": False, "source_modified": False,
+        "provider_change_token_available": False,
+    }

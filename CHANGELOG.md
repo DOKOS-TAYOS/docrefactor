@@ -50,3 +50,4 @@
 - Verify all digest-bearing installed RECORD entries inside isolated dependency environments, with explicit unhashed-entry counts.
 - Clear stale evidence review and policy approval views after server rejection; add independent browser conflict regressions.
 - Add explicit new-workspace source selection with digest confirmation and varied 10,000-file synthetic acceptance case.
+- Report observed root identity and reject comparison/materialization across changed or unknown root identities.

@@ -8,7 +8,7 @@ from pathlib import Path
 
 from docrefactor.core import AuditError, load_config
 from docrefactor.inventory import scan
-from docrefactor.sources import create, preview
+from docrefactor.sources import create, preview, status
 
 
 class SourceSelectionTests(unittest.TestCase):
@@ -75,3 +75,23 @@ class SourceSelectionTests(unittest.TestCase):
         with self.assertRaisesRegex(AuditError, "unsafe_directory"):
             preview(self.workspace, [link])
         self.assertFalse(self.workspace.exists())
+
+    def test_identity_status_before_scan_and_after_root_replacement(self) -> None:
+        digest = preview(self.workspace, [self.root])["selection_digest"]
+        create(self.workspace, [self.root], digest, confirmed=True)
+        cfg = load_config(self.workspace / "docrefactor.toml")
+        before = status(cfg)
+        self.assertIsNone(before["baseline_scan_id"])
+        self.assertEqual(before["roots"][0]["identity_status"], "no_baseline_identity")
+        self.assertFalse(cfg.state.exists())
+        baseline = scan(cfg)["scan_id"]
+        observed = status(cfg)
+        self.assertEqual(observed["baseline_scan_id"], baseline)
+        self.assertEqual(observed["roots"][0]["identity_status"], "matches_observation")
+        self.assertFalse(observed["identity_continuity_proven"])
+        self.root.rename(self.parent / "old-root")
+        self.root.mkdir()
+        (self.root / "sample.txt").write_bytes(b"synthetic replacement")
+        self.assertEqual(status(cfg)["roots"][0]["identity_status"], "identity_changed")
+        with self.assertRaisesRegex(AuditError, "no_scan_for_current_scope"):
+            status(cfg, scan_id="unknown")
