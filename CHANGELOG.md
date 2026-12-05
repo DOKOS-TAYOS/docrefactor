@@ -14,3 +14,4 @@
 - Scope-bound completed-inventory history and metadata comparison; process-exit recovery regression and improved failure diagnostics.
 - Authenticated durable job API, browser progress/pause/resume/cancel, completed-snapshot history/comparison endpoints and expanded browser coverage.
 - Typed deny-only scan/read policies with root scope and bounded metadata impact preview; more precise revision mismatch diagnostics.
+- Compare platform-consistent Windows path/handle timestamps while retaining same-API revision checks and identity verification.

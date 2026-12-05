@@ -6,11 +6,12 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from docrefactor.core import AuditError, load_config
 from docrefactor.demo import CONFIG, initialize
-from docrefactor.duplicates import duplicates
+from docrefactor.duplicates import cross_fingerprint, duplicates, fingerprint
 from docrefactor.inventory import scan
 
 
@@ -91,3 +92,23 @@ pattern = "engineering/project-a/report-copy.txt"
         open_file.assert_not_called()
         self.assertEqual(result["groups"], [])
         self.assertEqual(result["status"], "partial")
+
+    def test_windows_path_handle_timestamp_semantics(self) -> None:
+        fields = dict(st_dev=1, st_ino=2, st_size=3, st_mtime_ns=4,
+                      st_mode=0o100644, st_nlink=1, st_birthtime_ns=5)
+        path = SimpleNamespace(**fields, st_ctime_ns=5)
+        handle = SimpleNamespace(**fields, st_ctime_ns=6)
+        with patch("docrefactor.duplicates.WINDOWS", True):
+            self.assertEqual(cross_fingerprint(path), cross_fingerprint(handle))
+            self.assertNotEqual(fingerprint(path), fingerprint(handle))
+            # Same-API change timestamps and cross-API identity/revision
+            # mismatches must not be hidden.
+            for field in ("st_dev", "st_ino", "st_size", "st_mtime_ns",
+                          "st_mode", "st_nlink", "st_birthtime_ns"):
+                changed = SimpleNamespace(**vars(handle))
+                setattr(changed, field, getattr(changed, field) + 1)
+                self.assertNotEqual(cross_fingerprint(path), cross_fingerprint(changed))
+            del handle.st_birthtime_ns
+            self.assertNotEqual(cross_fingerprint(path), cross_fingerprint(handle))
+        with patch("docrefactor.duplicates.WINDOWS", False):
+            self.assertNotEqual(cross_fingerprint(path), cross_fingerprint(handle))

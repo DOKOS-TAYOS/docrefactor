@@ -57,3 +57,5 @@ metadata without reading source bytes. There is no policy activation endpoint;
 the trusted TOML remains administrator-controlled. This is not a full
 ACL-aware authorization engine, and concurrent external configuration edits
 are not a revocation mechanism for already-running calls.
+
+Windows revision guards compare explicit birth time across path and handle APIs when supported, retaining separate same-API ctime and all identity/size/mtime/mode/link checks. Python 3.12 deprecates Windows ctime; see https://docs.python.org/3.12/library/os.html and https://github.com/python/cpython/issues/157671. No claim of hostile-filesystem safety.

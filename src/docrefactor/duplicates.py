@@ -22,6 +22,7 @@ from .storage import database
 
 CHUNK = 1024 * 1024
 MAX_SIBLINGS = 128
+WINDOWS = os.name == "nt"
 
 
 @dataclass
@@ -35,11 +36,30 @@ class Budget:
         self.reserved += size
 
 
-def fingerprint(info: os.stat_result) -> tuple[int, int, int, int, int, int, int]:
+def fingerprint(info: os.stat_result) -> tuple[int, ...]:
+    """Compare successive observations from the same API."""
     return (
         info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns,
         info.st_ctime_ns, info.st_mode, info.st_nlink,
+        getattr(info, "st_birthtime_ns", -1),
     )
+
+
+def cross_fingerprint(info: os.stat_result) -> tuple[int, ...]:
+    """Compare path and handle identity with platform-consistent timestamps.
+
+    CPython 3.12 deprecated Windows st_ctime; path and handle APIs can report
+    creation versus change timestamps (cpython issue 157671). Where available,
+    compare the explicit birth time across APIs. Retain ctime in same-API
+    before/after comparisons; older Windows versions retain the original check.
+    """
+    birth = getattr(info, "st_birthtime_ns", None)
+    if WINDOWS and birth is not None:
+        return (
+            info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns,
+            birth, info.st_mode, info.st_nlink,
+        )
+    return fingerprint(info)
 
 
 def matches(info: os.stat_result, row: sqlite3.Row) -> bool:
@@ -109,7 +129,7 @@ def verified_open(
         opened = os.fstat(stream.fileno())
         if not matches(opened, row):
             raise AuditError("file_handle_snapshot_mismatch")
-        if fingerprint(opened) != fingerprint(before):
+        if cross_fingerprint(opened) != cross_fingerprint(before):
             raise AuditError("file_handle_path_mismatch")
         yield stream
         after = os.fstat(stream.fileno())
@@ -117,7 +137,11 @@ def verified_open(
         current = path.lstat()
         if fingerprint(after) != fingerprint(opened):
             raise AuditError("file_handle_changed_during_read")
-        if not matches(current, row) or fingerprint(current) != fingerprint(opened):
+        if (
+            not matches(current, row)
+            or fingerprint(current) != fingerprint(before)
+            or cross_fingerprint(current) != cross_fingerprint(opened)
+        ):
             raise AuditError("file_path_changed_during_read")
 
 
