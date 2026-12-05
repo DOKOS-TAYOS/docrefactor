@@ -36,7 +36,7 @@ MAX_NOTICE_BYTES = 2 * 1024**2
 MAX_NOTICES = 128
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 VERSION = re.compile(r"[A-Za-z0-9][A-Za-z0-9.!+_-]*")
-NOTICE = re.compile(r"(?:licen[cs]e|copying|notice|copyright)(?:[._-].*)?", re.I)
+NOTICE = re.compile(r"(?:licen[cs]es?|copying|notices?|copyright|third[-_ ]?party[-_ ]?(?:notices?|licen[cs]es?))(?:[._-].*)?", re.I)
 
 
 def canonical(name: str) -> str:
@@ -100,8 +100,9 @@ def inspect(path: Path) -> dict[str, object]:
             if entry.is_dir():
                 continue
             parts = PurePosixPath(entry.filename).parts
-            if (len(parts) < 2 or parts[0] != dist_info or
-                    not (NOTICE.fullmatch(parts[-1]) or parts[1] == "licenses")):
+            # Legacy wheels may put notices outside .dist-info.
+            if not (NOTICE.fullmatch(parts[-1]) or
+                    (len(parts) >= 3 and parts[0] == dist_info and parts[1] == "licenses")):
                 continue
             total_notice_bytes += entry.file_size
             if len(notices) >= MAX_NOTICES or total_notice_bytes > MAX_NOTICE_BYTES:
@@ -119,6 +120,8 @@ def inspect(path: Path) -> dict[str, object]:
                                     if str(v).startswith("License ::")],
             "requires_dist": [str(v) for v in message.get_all("Requires-Dist", [])],
             "requires_python": message.get("Requires-Python"),
+            "project_urls": [str(v) for v in message.get_all("Project-URL", [])],
+            "declared_license_files": [str(v) for v in message.get_all("License-File", [])],
             "notices": notices, "notice_missing": not notices,
         }
 
@@ -154,12 +157,34 @@ def review(profile: str, directory: Path) -> dict[str, object]:
     }
 
 
+def verify_observed(profile: str, report: dict[str, object], snapshot: dict[str, object]) -> None:
+    """Compare exact artifact identity, not mutable notice classification."""
+    if (snapshot.get("profile") != profile or report.get("profile") != profile
+            or snapshot.get("review_state") != "observed_not_approved"
+            or snapshot.get("approved_for_execution") is not False
+            or report.get("root_hash_verified") is not True):
+        raise ValueError("invalid_observed_snapshot")
+    fields = ("name", "version", "filename", "sha256", "bytes")
+    def identities(rows: list[dict[str, object]]) -> list[tuple[object, ...]]:
+        return sorted(tuple(row[key] for key in fields) for row in rows)
+    if (report["package_count"] != snapshot["package_count"]
+            or report["wheel_bytes"] != snapshot["wheel_bytes"]
+            or report["proposed_lock"] != snapshot["proposed_lock"]
+            or identities(report["packages"]) != identities(snapshot["packages"])):
+        raise ValueError("observed_wheel_identity_mismatch")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("profile", choices=sorted(PROFILES))
     parser.add_argument("wheelhouse", type=Path)
+    parser.add_argument("--expected", type=Path, help="historical unapproved acquisition snapshot")
     args = parser.parse_args()
     report = review(args.profile, args.wheelhouse)
+    if args.expected is not None:
+        snapshot = json.loads(args.expected.read_text(encoding="utf-8"))
+        verify_observed(args.profile, report, snapshot)
+        report["observed_artifact_identity_verified"] = True
     # Print bounded metadata separately from full notices; individual lines
     # remain readable in CI logs, and the proposed lock can be reviewed.
     for row in report["packages"]:

@@ -64,3 +64,37 @@ class ResearchDependencyReviewTests(unittest.TestCase):
         (self.path / "not-a-wheel.txt").write_text("fictional")
         with self.assertRaisesRegex(ValueError, "wheel_file_required"):
             self.module.review("markitdown", self.path)
+
+    def test_notice_outside_dist_info_and_snapshot_identity(self) -> None:
+        root = self.wheel("markitdown", "0.1.10", extra={
+            "markitdown/THIRD_PARTY_NOTICES.txt": "Fictional third-party notice.",
+        })
+        expected = dict(self.module.PROFILES["markitdown"], sha256=self.module.digest_file(root))
+        with patch.dict(self.module.PROFILES, {"markitdown": expected}):
+            report = self.module.review("markitdown", self.path)
+        notices = report["packages"][0]["notices"]
+        self.assertIn("markitdown/THIRD_PARTY_NOTICES.txt", [n["path"] for n in notices])
+        snapshot = {**report, "review_state": "observed_not_approved"}
+        self.module.verify_observed("markitdown", report, snapshot)
+        changed = {**report, "wheel_bytes": report["wheel_bytes"] + 1}
+        with self.assertRaisesRegex(ValueError, "observed_wheel_identity_mismatch"):
+            self.module.verify_observed("markitdown", changed, snapshot)
+
+    def test_committed_observed_closures_are_not_approval(self) -> None:
+        import json
+        directory = Path(__file__).resolve().parents[1] / "research/dependency_review"
+        location = directory / "advisory.py"
+        spec = importlib.util.spec_from_file_location("research_advisory", location)
+        advisory = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(advisory)
+        for profile, expected_count in (("markitdown", 35), ("presidio", 51)):
+            snapshot = json.loads((directory / f"observed-{profile}.json").read_text(encoding="utf-8"))
+            pins = advisory.observed_pins(snapshot, profile)
+            self.assertEqual(len(pins), expected_count)
+            lock = (directory / f"observed-{profile}.txt").read_text(encoding="utf-8")
+            self.assertEqual([line for line in lock.splitlines() if not line.startswith("#")],
+                             snapshot["proposed_lock"])
+            self.assertTrue(snapshot["artifact_identity_agreed"])
+            self.assertFalse(snapshot["approved_for_execution"])
+            with self.assertRaisesRegex(ValueError, "invalid_observed_snapshot"):
+                advisory.observed_pins({**snapshot, "approved_for_execution": True}, profile)
