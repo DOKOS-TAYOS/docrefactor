@@ -1,0 +1,2 @@
+# Exact wheel observed in both reviewed Presidio closures; research only.
+phonenumbers==9.0.45 --hash=sha256:2bfce602d4256317daedaf54749d09c37dca6013f2d35b6c640b763206f93b80
