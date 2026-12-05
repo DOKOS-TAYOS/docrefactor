@@ -29,3 +29,4 @@
 - SQLite v7 orthogonal human sensitivity tags, append-only review corrections and scoped review history; legacy reviews preserved with unknown tags.
 - Bilingual independent review tags, correction and scoped history UI; direct parser side-effect/resource-limit regression.
 - Checkpoint-local sibling ancestor cache with transactional revalidation, uncached fallback and persisted efficiency counters (SQLite v8).
+- Explicit bounded version-pair byte equality and UTF-8 lexical similarity observations with no automatic designation or clearance.

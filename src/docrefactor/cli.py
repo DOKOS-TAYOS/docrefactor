@@ -17,7 +17,7 @@ from .demo import initialize
 from .duplicates import duplicates
 from .extraction import extract, extraction_capabilities
 from .evidence import dependencies, get_evidence, record, review, review_history, review_capabilities
-from .versions import candidates, designate
+from .versions import candidates, compare_content, designate
 from .inventory import report, scan
 from .jobs import cancel_job, job_status, list_jobs, start_job, step_job
 from .query import page
@@ -96,12 +96,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             evidence_parser.add_argument("--direction", choices=["incoming", "outgoing"], default="incoming")
             evidence_parser.add_argument("--after", type=int, default=0)
             evidence_parser.add_argument("--limit", type=int, default=50)
-    for command in ("versions", "version-designate"):
+    for command in ("versions", "version-designate", "version-compare"):
         version_parser = sub.add_parser(command)
         version_parser.add_argument("path", type=Path)
         version_parser.add_argument("item_id")
         version_parser.add_argument("--root", type=int, default=0)
         version_parser.add_argument("--scan-id")
+        if command == "version-compare":
+            version_parser.add_argument("other_item_id")
+            version_parser.add_argument("family_digest")
+            version_parser.add_argument("--confirm", action="store_true")
         if command == "version-designate":
             version_parser.add_argument("selected_item_id")
             version_parser.add_argument("approval_digest")
@@ -205,6 +209,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                                       direction=args.direction, after=args.after, limit=args.limit)
             elif args.command == "versions":
                 result = candidates(config, args.item_id, root_index=args.root, scan_id=args.scan_id)
+            elif args.command == "version-compare":
+                result = compare_content(config, args.item_id, args.other_item_id, args.family_digest,
+                                         root_index=args.root, scan_id=args.scan_id, confirmed=args.confirm)
             elif args.command == "version-designate":
                 result = designate(config, args.item_id, args.selected_item_id, args.approval_digest,
                                    root_index=args.root, scan_id=args.scan_id, confirmed=args.confirm)

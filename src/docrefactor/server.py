@@ -29,7 +29,7 @@ from .core import AuditError, Config, load_config
 from .duplicates import duplicates
 from .extraction import extract, extraction_capabilities
 from .evidence import dependencies, get_evidence, record, review, review_history, review_capabilities
-from .versions import candidates, designate
+from .versions import candidates, compare_content, designate
 from .inventory import report, scan
 from .jobs import MAX_BATCH, cancel_job, job_status, list_jobs, start_job, step_job
 from .query import page
@@ -225,6 +225,11 @@ class SensitivityReviewRequest(EvidenceRequest):
     label: str = Field(min_length=2, max_length=2)
     tags: dict[str, str] | None = Field(default=None, max_length=11)
     previous_review_id: int | None = Field(default=None, ge=1, le=2**53 - 1)
+
+
+class VersionComparisonRequest(EvidenceRequest):
+    other_item_id: str = Field(min_length=36, max_length=36)
+    family_digest: str = Field(min_length=64, max_length=64)
 
 
 class VersionDesignationRequest(EvidenceRequest):
@@ -471,6 +476,13 @@ def create_app(config_path: Path, token: str, port: int = 8765) -> ASGIApp:
                            scan_id: str | None = None) -> dict[str, object]:
         sessions.authenticate(request)
         return candidates(config(), item_id, root_index=root, scan_id=scan_id)
+
+    @app.post("/api/versions/compare")
+    def compare_versions(body: VersionComparisonRequest, request: Request) -> dict[str, object]:
+        sessions.authenticate(request, write=True)
+        with analysis():
+            return compare_content(config(), body.item_id, body.other_item_id, body.family_digest,
+                                   root_index=body.root, scan_id=body.scan_id, confirmed=body.confirmed)
 
     @app.post("/api/versions/designate")
     def designate_version(body: VersionDesignationRequest, request: Request) -> dict[str, object]:

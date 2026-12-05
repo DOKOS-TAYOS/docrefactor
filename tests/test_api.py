@@ -313,3 +313,26 @@ class ApiTests(unittest.TestCase):
         route = "/api/evidence/reviews?item_id=" + item
         self.assertEqual(self.request(route, authenticated=False)[0], 401)
         self.assertEqual(json.loads(self.request(route)[2])["items"], [first, second])
+
+    def test_version_content_comparison_boundaries(self) -> None:
+        self.login()
+        folder = self.workspace / "copy/administration"
+        (folder / "compare_v1.txt").write_text("first")
+        (folder / "compare_v2.txt").write_text("second")
+        self.assertEqual(self.request("/api/scan", "POST", {})[0], 200)
+        items = json.loads(self.request("/api/search?term=compare_v")[2])["items"]
+        ids = {x["relative_path"]: x["item_id"] for x in items}
+        left = ids["administration/compare_v1.txt"]
+        right = ids["administration/compare_v2.txt"]
+        family = json.loads(self.request("/api/versions?item_id=" + left)[2])
+        data = {"confirmed": True, "item_id": left, "other_item_id": right,
+                "family_digest": family["family_digest"]}
+        self.assertEqual(self.request("/api/versions/compare", "POST", data, authenticated=False)[0], 401)
+        self.assertEqual(self.request("/api/versions/compare", "POST", data, csrf=False)[0], 403)
+        self.assertEqual(self.request("/api/versions/compare", "POST", {**data, "confirmed": False})[0], 409)
+        status, _, raw = self.request("/api/versions/compare", "POST", data)
+        self.assertEqual(status, 200, raw)
+        result = json.loads(raw)
+        self.assertFalse(result["byte_equality"])
+        self.assertEqual(result["lexical_similarity"]["status"], "insufficient_text_tokens")
+        self.assertFalse(result["archive_authorized"])

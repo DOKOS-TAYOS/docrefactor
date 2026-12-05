@@ -13,6 +13,7 @@ import sqlite3
 from pathlib import PurePosixPath
 
 from .core import AuditError, Config
+from .duplicates import read_exact, verified_open
 from .evidence import _canonical, _entry, _identity, _latest_scan
 from .inventory import now
 from .permissions import matches_entry, observed_path
@@ -20,6 +21,10 @@ from .storage import assert_policy_current, database
 
 MAX_SIBLINGS = 1000
 MAX_MEMBERS = 32
+MAX_COMPARISON_BYTES = 1024 * 1024
+MAX_TOKENS = 50_000
+MIN_TOKENS = 12
+TOKEN = re.compile(r"[^\W_]+", re.UNICODE)
 VERSION_SUFFIX = re.compile(
     r"[ ._-](?:v(?:er(?:sion)?)?[ ._-]*[0-9]{1,6}(?:\.[0-9]{1,6}){0,3}"
     r"|rev(?:ision)?[ ._-]*[0-9]{1,6}(?:\.[0-9]{1,6}){0,3}"
@@ -152,3 +157,103 @@ def designate(config: Config, item_id: str, selected_item_id: str,
              selected_item_id, _canonical(members), "local_operator", now()),
         )
         return _preview(db, config, source, root_index, item_id, scan_id)
+
+
+def _trigrams(raw: bytes) -> tuple[set[tuple[str, str, str]] | None, str]:
+    try:
+        text = raw.decode("utf-8-sig", errors="strict")
+    except UnicodeError:
+        return None, "unsupported_text_encoding"
+    if any(ord(c) < 32 and c not in "\t\n\r" for c in text):
+        return None, "unsupported_control_characters"
+    tokens = []
+    for match in TOKEN.finditer(text):
+        if len(tokens) >= MAX_TOKENS or len(match.group()) > 256:
+            return None, "text_token_limit"
+        tokens.append(match.group().casefold())
+    if len(tokens) < MIN_TOKENS:
+        return None, "insufficient_text_tokens"
+    return set(zip(tokens, tokens[1:], tokens[2:])), "observed"
+
+
+def compare_content(
+    config: Config, item_id: str, other_item_id: str, family_digest: str, *,
+    root_index: int = 0, scan_id: str | None = None, confirmed: bool = False,
+) -> dict[str, object]:
+    """Fresh, bounded pair evidence; no raw document text or authorization."""
+    if confirmed is not True:
+        raise AuditError("explicit_version_comparison_required")
+    if item_id == other_item_id:
+        raise AuditError("distinct_version_members_required")
+    if not isinstance(family_digest, str) or len(family_digest) != 64 or not family_digest.isascii():
+        raise AuditError("invalid_version_family_digest")
+    source = _identity(config, root_index, item_id)
+    _identity(config, root_index, other_item_id)
+    with database(config.state, create=False, config=config) as db:
+        scan_id = _latest_scan(db, config, scan_id)
+        preview = _preview(db, config, source, root_index, item_id, scan_id)
+        if not secrets.compare_digest(str(preview["family_digest"]), family_digest):
+            raise AuditError("stale_version_preview")
+        if not preview["candidate_found"] or not any(
+            member["item_id"] == other_item_id for member in preview["members"]
+        ):
+            raise AuditError("selection_outside_version_family")
+        if not preview["designation_available"]:
+            raise AuditError("version_candidates_incomplete")
+        left = _entry(db, config, scan_id, source, root_index, item_id)
+        right = _entry(db, config, scan_id, source, root_index, other_item_id)
+        root = config.roots[root_index]
+        root_row = db.execute(
+            "SELECT device FROM entries WHERE scan_id=? AND source_id=? AND relative_path='.'",
+            (scan_id, source),
+        ).fetchone()
+        for row in (left, right):
+            if row["kind"] != "file" or row["nlink"] != 1:
+                raise AuditError("unsupported_version_comparison_item")
+            if not 0 <= row["size"] <= MAX_COMPARISON_BYTES:
+                raise AuditError("version_comparison_size_limit")
+            if root_row is None or row["device"] != root_row["device"]:
+                raise AuditError("mount_boundary")
+        # Both handles remain open during the reads and the existing guards
+        # validate identity/revision at context exit. Hash is not equality.
+        try:
+            with (
+                verified_open(db, scan_id, root, source, left) as first,
+                verified_open(db, scan_id, root, source, right) as second,
+            ):
+                a = read_exact(first, left["size"])
+                b = read_exact(second, right["size"])
+        except OSError as exc:
+            raise AuditError("version_content_unavailable") from exc
+        hashes = [hashlib.sha256(raw).hexdigest() for raw in (a, b)]
+        byte_equal = a == b
+        similarity: dict[str, object] = {
+            "method": "casefolded_word_trigram_set_jaccard_v1",
+            "status": "unsupported_format", "intersection": None, "union": None,
+        }
+        if PurePosixPath(left["relative_path"]).suffix.casefold() in {".txt", ".md", ".markdown"}:
+            first_set, reason_a = _trigrams(a)
+            second_set, reason_b = _trigrams(b)
+            if first_set is not None and second_set is not None:
+                similarity.update(
+                    status="observed", intersection=len(first_set & second_set),
+                    union=len(first_set | second_set),
+                )
+            else:
+                similarity["status"] = reason_a if first_set is None else reason_b
+        return {
+            "scan_id": scan_id, "scope_digest": config.scope_digest,
+            "root_index": root_index, "family_digest": family_digest,
+            "observed_at": now(), "item_id": item_id, "other_item_id": other_item_id,
+            "members": [
+                {"item_id": row["item_id"], "size": row["size"], "sha256": digest,
+                 "metadata_revision": _member(row, False)["metadata_revision"]}
+                for row, digest in zip((left, right), hashes)
+            ],
+            "byte_equality": byte_equal, "bytes_read": len(a) + len(b),
+            "lexical_similarity": similarity,
+            "lineage_verified": False, "semantic_similarity_verified": False,
+            "automatic_current": False, "persisted": False,
+            "egress_authorized": False, "archive_authorized": False,
+            "eligible_for_removal": False,
+        }

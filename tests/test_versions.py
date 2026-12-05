@@ -14,7 +14,7 @@ from docrefactor.core import AuditError, load_config
 from docrefactor.demo import CONFIG, initialize
 from docrefactor.inventory import scan
 from docrefactor.query import page
-from docrefactor.versions import candidates, designate, name_key
+from docrefactor.versions import candidates, compare_content, designate, name_key
 
 
 class VersionTests(unittest.TestCase):
@@ -119,3 +119,74 @@ class VersionTests(unittest.TestCase):
         scan(cfg)
         result = candidates(cfg, self.first)
         self.assertTrue(result["designation_available"])
+
+    def test_exact_byte_equality_and_lexical_similarity(self) -> None:
+        text = "one two three four five six seven eight nine ten eleven twelve thirteen fourteen"
+        self.old.write_text(text, encoding="utf-8")
+        self.new.write_text(text, encoding="utf-8")
+        scan(self.cfg)
+        family = candidates(self.cfg, self.first)
+        result = compare_content(self.cfg, self.first, self.second, family["family_digest"], confirmed=True)
+        self.assertTrue(result["byte_equality"])
+        self.assertEqual(result["members"][0]["sha256"], result["members"][1]["sha256"])
+        lexical = result["lexical_similarity"]
+        self.assertEqual(lexical["intersection"], lexical["union"])
+        self.assertGreater(lexical["union"], 0)
+        self.assertFalse(result["lineage_verified"])
+        self.assertFalse(result["eligible_for_removal"])
+        self.assertNotIn(text, str(result))
+        self.new.write_text(text.replace("seven", "changed"), encoding="utf-8")
+        scan(self.cfg)
+        family = candidates(self.cfg, self.first)
+        result = compare_content(self.cfg, self.first, self.second, family["family_digest"], confirmed=True)
+        self.assertFalse(result["byte_equality"])
+        lexical = result["lexical_similarity"]
+        self.assertLess(lexical["intersection"], lexical["union"])
+        self.assertFalse(result["semantic_similarity_verified"])
+        self.assertIsNone(candidates(self.cfg, self.first)["designation"])
+
+    def test_short_text_abstains(self) -> None:
+        family = candidates(self.cfg, self.first)
+        result = compare_content(self.cfg, self.first, self.second, family["family_digest"], confirmed=True)
+        self.assertFalse(result["byte_equality"])
+        self.assertEqual(result["lexical_similarity"]["status"], "insufficient_text_tokens")
+        self.assertIsNone(result["lexical_similarity"]["intersection"])
+
+    def test_confirmation_family_and_limits_before_open(self) -> None:
+        family = candidates(self.cfg, self.first)
+        digest = family["family_digest"]
+        with patch("docrefactor.versions.verified_open") as reader:
+            for other, value, confirmed, error in (
+                (self.second, digest, False, "explicit_version_comparison"),
+                (self.first, digest, True, "distinct_version_members"),
+                (self.second, "0" * 64, True, "stale_version_preview"),
+                (self.find("design_v2.md"), digest, True, "selection_outside"),
+            ):
+                with self.subTest(error=error), self.assertRaisesRegex(AuditError, error):
+                    compare_content(self.cfg, self.first, other, value, confirmed=confirmed)
+            with patch("docrefactor.versions.MAX_COMPARISON_BYTES", 1):
+                with self.assertRaisesRegex(AuditError, "version_comparison_size_limit"):
+                    compare_content(self.cfg, self.first, self.second, digest, confirmed=True)
+            reader.assert_not_called()
+
+    def test_restricted_and_stale_scan_rejected_before_open(self) -> None:
+        family = candidates(self.cfg, self.first)
+        old = family["scan_id"]
+        scan(self.cfg)
+        with patch("docrefactor.versions.verified_open") as reader:
+            with self.assertRaisesRegex(AuditError, "stale_evidence_scan"):
+                compare_content(self.cfg, self.first, self.second, family["family_digest"],
+                                scan_id=old, confirmed=True)
+            self.path.write_text(CONFIG + '\n[[deny]]\noperation="read"\nkind="exact"\npattern="engineering/project-a/design_v2_final.txt"\n')
+            cfg = load_config(self.path)
+            scan(cfg)
+            family = candidates(cfg, self.first)
+            with self.assertRaisesRegex(AuditError, "selection_outside|version_candidates_incomplete"):
+                compare_content(cfg, self.first, self.second, family["family_digest"], confirmed=True)
+            reader.assert_not_called()
+
+    def test_changed_file_refuses_comparison(self) -> None:
+        family = candidates(self.cfg, self.first)
+        self.new.write_text("changed size since inventory")
+        with self.assertRaisesRegex(AuditError, "file_revision_changed"):
+            compare_content(self.cfg, self.first, self.second, family["family_digest"], confirmed=True)
