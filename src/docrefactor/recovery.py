@@ -1,0 +1,266 @@
+"""Private local state snapshots and non-activating recovery staging.
+
+Trusted local directories only; integrity is not authenticity. A state
+snapshot is never a backup of source documents or their native permissions.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import sqlite3
+import stat
+import time
+from contextlib import closing
+from pathlib import Path
+from typing import BinaryIO
+
+from .core import AuditError, Config, is_link, overlaps, plain_directory
+from .inventory import now
+from .storage import SCHEMA_VERSION, assert_policy_current, database
+
+DB_NAME = "inventory.sqlite3"
+MANIFEST = "manifest.json"
+MAX_BYTES = 512 * 1024**2
+MAX_MANIFEST = 8192
+MAX_SECONDS = 60
+CHUNK = 1024**2
+NAME = re.compile(r"(?:backup|recovery)-[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}", re.ASCII)
+DIGEST = re.compile(r"[0-9a-f]{64}", re.ASCII)
+
+
+def _directory(config: Config, path: Path, *, existing: bool) -> Path:
+    # Restrict to direct children of the already trusted workspace, and never
+    # permit a path inside or above a source or state directory.
+    if ".." in path.parts:
+        raise AuditError("unsafe_recovery_directory")
+    path = path.absolute()
+    parent = config.state.parent
+    if (path.parent != parent or NAME.fullmatch(path.name) is None
+            or overlaps(path, config.state) or any(overlaps(path, r) for r in config.roots)):
+        raise AuditError("unsafe_recovery_directory")
+    plain_directory(parent)
+    if existing:
+        plain_directory(path)
+        if os.name == "posix" and path.stat().st_mode & 0o077:
+            raise AuditError("recovery_directory_not_private")
+    return path
+
+
+def _regular(path: Path) -> os.stat_result:
+    info = path.lstat()
+    if is_link(info) or not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        raise AuditError("unsafe_recovery_file")
+    return info
+
+
+def _revision(info: os.stat_result) -> tuple[int, ...]:
+    return (info.st_dev, info.st_ino, info.st_mode, info.st_nlink,
+            info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
+def _read(path: Path, maximum: int) -> bytes:
+    before = _regular(path)
+    if before.st_size > maximum:
+        raise AuditError("recovery_size_limit")
+    with path.open("rb") as stream:
+        opened = os.fstat(stream.fileno())
+        # Windows path/handle ctime may differ; compare stable identity and
+        # size/mtime across APIs, and full revisions within each API.
+        if _revision(opened)[:-1] != _revision(before)[:-1]:
+            raise AuditError("recovery_file_changed")
+        data = stream.read(maximum + 1)
+        if (_revision(os.fstat(stream.fileno())) != _revision(opened)
+                or _revision(_regular(path)) != _revision(before)
+                or len(data) != before.st_size):
+            raise AuditError("recovery_file_changed")
+    if len(data) > maximum:
+        raise AuditError("recovery_size_limit")
+    return data
+
+
+def _copy_digest(path: Path, output: BinaryIO | None = None) -> tuple[str, int]:
+    before = _regular(path)
+    if not 0 < before.st_size <= MAX_BYTES:
+        raise AuditError("recovery_size_limit")
+    digest = hashlib.sha256()
+    total = 0
+    deadline = time.monotonic() + MAX_SECONDS
+    with path.open("rb") as stream:
+        opened = os.fstat(stream.fileno())
+        if _revision(opened)[:-1] != _revision(before)[:-1]:
+            raise AuditError("recovery_file_changed")
+        while block := stream.read(CHUNK):
+            total += len(block)
+            if total > MAX_BYTES or time.monotonic() > deadline:
+                raise AuditError("recovery_resource_limit")
+            digest.update(block)
+            if output is not None:
+                output.write(block)
+        if (_revision(os.fstat(stream.fileno())) != _revision(opened)
+                or _revision(_regular(path)) != _revision(before)
+                or total != before.st_size):
+            raise AuditError("recovery_file_changed")
+    return digest.hexdigest(), total
+
+
+def _check(db: sqlite3.Connection) -> tuple[int, int]:
+    deadline = time.monotonic() + MAX_SECONDS
+    db.set_progress_handler(lambda: int(time.monotonic() > deadline), 1000)
+    try:
+        version = db.execute("PRAGMA user_version").fetchone()[0]
+        if version != SCHEMA_VERSION:
+            raise AuditError("unsupported_db_version")
+        if db.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
+            raise AuditError("recovery_integrity_failed")
+        if db.execute("PRAGMA foreign_key_check").fetchone() is not None:
+            raise AuditError("recovery_foreign_key_failed")
+        revision = db.execute("SELECT COALESCE(MAX(id),0) FROM policy_revisions").fetchone()[0]
+        return version, revision
+    finally:
+        db.set_progress_handler(None, 0)
+
+
+def _inspect(path: Path) -> tuple[int, int]:
+    _regular(path)
+    for suffix in ("-journal", "-wal", "-shm"):
+        if os.path.lexists(path.with_name(path.name + suffix)):
+            raise AuditError("unexpected_recovery_sidecar")
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True, timeout=5)) as db:
+        return _check(db)
+
+
+def _write_manifest(directory: Path, data: dict[str, object]) -> str:
+    raw = json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
+    # Manifest is the last completion marker. Interrupted outputs without a
+    # complete valid manifest are never treated as usable backups.
+    with (directory / MANIFEST).open("xb") as stream:
+        stream.write(raw)
+        stream.flush()
+        os.fsync(stream.fileno())
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _sync(path: Path) -> None:
+    with path.open("r+b") as stream:
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+def backup(config: Config, destination: Path, *, confirmed: bool = False) -> dict[str, object]:
+    if confirmed is not True:
+        raise AuditError("explicit_state_backup_required")
+    destination = _directory(config, destination, existing=False)
+    if not destination.name.startswith("backup-"):
+        raise AuditError("unsafe_recovery_directory")
+    with database(config.state, create=False, config=config) as source:
+        # State snapshot must include the same approved policy revision.
+        assert_policy_current(source, config)
+        size = source.execute("PRAGMA page_count").fetchone()[0] * source.execute("PRAGMA page_size").fetchone()[0]
+        if not 0 < size <= MAX_BYTES:
+            raise AuditError("recovery_size_limit")
+        destination.mkdir(mode=0o700, exist_ok=False)
+        target = destination / DB_NAME
+        # Reserve exclusively before SQLite opens it.
+        with target.open("xb"):
+            pass
+        if os.name == "posix":
+            target.chmod(0o600)
+        deadline = time.monotonic() + MAX_SECONDS
+
+        def progress(status: int, remaining: int, total: int) -> None:
+            if time.monotonic() > deadline or total * page_size > MAX_BYTES:
+                raise AuditError("recovery_resource_limit")
+
+        page_size = source.execute("PRAGMA page_size").fetchone()[0]
+        with closing(sqlite3.connect(target, timeout=5)) as copy:
+            source.backup(copy, pages=128, progress=progress, sleep=0.01)
+            # Require a self-contained DB, not a copied WAL/shm dependency.
+            mode = copy.execute("PRAGMA journal_mode=DELETE").fetchone()[0]
+            if mode != "delete":
+                raise AuditError("recovery_journal_mode")
+    _sync(target)
+    version, revision = _inspect(target)
+    if revision != config.managed_revision:
+        raise AuditError("stale_policy_revision")
+    digest, size = _copy_digest(target)
+    data = {"format": 1, "kind": "state_backup", "created_at": now(),
+            "schema_version": version, "root_binding": config.root_binding,
+            "scope_digest": config.scope_digest, "managed_revision": revision,
+            "database_sha256": digest, "database_bytes": size}
+    manifest_digest = _write_manifest(destination, data)
+    return {**data, "manifest_sha256": manifest_digest, "status": "verified",
+            "source_bytes_backed_up": False, "activated": False}
+
+
+def verify(config: Config, directory: Path) -> dict[str, object]:
+    directory = _directory(config, directory, existing=True)
+    if not directory.name.startswith("backup-"):
+        raise AuditError("unsafe_recovery_directory")
+    raw = _read(directory / MANIFEST, MAX_MANIFEST)
+    try:
+        data = json.loads(raw)
+    except (ValueError, UnicodeError) as exc:
+        raise AuditError("invalid_recovery_manifest") from exc
+    keys = {"format", "kind", "created_at", "schema_version", "root_binding", "scope_digest",
+            "managed_revision", "database_sha256", "database_bytes"}
+    if (not isinstance(data, dict) or set(data) != keys or type(data["format"]) is not int
+            or data["format"] != 1 or data["kind"] != "state_backup"
+            or type(data["schema_version"]) is not int or data["schema_version"] != SCHEMA_VERSION
+            or type(data["managed_revision"]) is not int or data["managed_revision"] < 0
+            or type(data["database_bytes"]) is not int or not 0 < data["database_bytes"] <= MAX_BYTES
+            or any(not isinstance(data[k], str) or not DIGEST.fullmatch(data[k])
+                   for k in ("root_binding", "scope_digest", "database_sha256"))
+            or not isinstance(data["created_at"], str) or len(data["created_at"]) > 64):
+        raise AuditError("invalid_recovery_manifest")
+    if data["root_binding"] != config.root_binding:
+        raise AuditError("recovery_root_binding_mismatch")
+    target = directory / DB_NAME
+    digest, size = _copy_digest(target)
+    if digest != data["database_sha256"] or size != data["database_bytes"]:
+        raise AuditError("recovery_digest_mismatch")
+    version, revision = _inspect(target)
+    if version != data["schema_version"] or revision != data["managed_revision"]:
+        raise AuditError("recovery_state_mismatch")
+    return {**data, "manifest_sha256": hashlib.sha256(raw).hexdigest(),
+            "status": "verified", "current_scope_matches": data["scope_digest"] == config.scope_digest,
+            "current_policy_revision_matches": revision == config.managed_revision,
+            "policy_freshness_verified": False, "source_bytes_backed_up": False, "activated": False}
+
+
+def stage(config: Config, directory: Path, destination: Path, manifest_sha256: str, *,
+          confirmed: bool = False) -> dict[str, object]:
+    """Recover verified bytes to a NEW directory; never activate old policy."""
+    if confirmed is not True:
+        raise AuditError("explicit_state_recovery_required")
+    if not isinstance(manifest_sha256, str) or not DIGEST.fullmatch(manifest_sha256):
+        raise AuditError("invalid_recovery_digest")
+    destination = _directory(config, destination, existing=False)
+    if not destination.name.startswith("recovery-"):
+        raise AuditError("unsafe_recovery_directory")
+    verified = verify(config, directory)
+    if verified["manifest_sha256"] != manifest_sha256:
+        raise AuditError("recovery_manifest_changed")
+    destination.mkdir(mode=0o700, exist_ok=False)
+    target = destination / DB_NAME
+    with target.open("xb") as stream:
+        if os.name == "posix":
+            target.chmod(0o600)
+        digest, size = _copy_digest(directory.absolute() / DB_NAME, stream)
+        stream.flush()
+        os.fsync(stream.fileno())
+    if digest != verified["database_sha256"] or size != verified["database_bytes"]:
+        raise AuditError("recovery_digest_mismatch")
+    version, revision = _inspect(target)
+    if version != verified["schema_version"] or revision != verified["managed_revision"]:
+        raise AuditError("recovery_state_mismatch")
+    data = {"format": 1, "kind": "recovery_staging", "created_at": now(),
+            "backup_manifest_sha256": manifest_sha256, "database_sha256": digest,
+            "database_bytes": size, "schema_version": version, "managed_revision": revision,
+            "root_binding": config.root_binding, "activation_allowed": False}
+    digest = _write_manifest(destination, data)
+    return {**data, "manifest_sha256": digest, "status": "staged",
+            "activated": False, "source_bytes_restored": False,
+            "policy_freshness_verified": False}

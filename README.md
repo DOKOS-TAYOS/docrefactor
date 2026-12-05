@@ -298,3 +298,15 @@ The organization editor also offers a seven-topic guided interview (business, de
 Run `python -m docrefactor.benchmark NEW_WORKSPACE --files 1000 --modified 100` (new path only, 10–10,000 files). The fixed-seed generator builds a synthetic tree, validates the entire paginated inventory against the manifest, verifies source paths/bytes before and after analysis, checks unchanged and changed rescans, verifies exact dynamic and materialized comparison results, and reports measured phase timings, DB size and traversal counters. It deliberately changes only its own synthetic fixture between scans. Linux and Windows Python 3.12 CI run the 1,000-file integration case. Each observation is one sample on a CI runner, with uncontrolled OS cache and no peak-memory measurement; not a production benchmark or delta-only traversal speedup. Larger 100,000/1,000,000-item benchmarks remain pending.
 
 For actual phase acceptance and revised development priorities, see [roadmap review](docs/ROADMAP_REVIEW.md). The current build is a synthetic/trusted-copy audit preview, not a complete AI refactoring product or production release.
+
+## Private state backup and recovery staging
+
+Stop other DocRefactor processes and use a trusted private workspace. Backups contain sensitive metadata, policy revisions, evidence and context, not source documents. Use a new direct child directory named `backup-NAME` in the configuration directory (never a source or state directory):
+
+```sh
+docrefactor state-backup workspace/docrefactor.toml workspace/backup-before-upgrade --confirm
+docrefactor state-verify workspace/docrefactor.toml workspace/backup-before-upgrade
+docrefactor state-stage workspace/docrefactor.toml workspace/backup-before-upgrade workspace/recovery-before-upgrade MANIFEST_SHA256 --confirm
+```
+
+The SQLite online backup API captures a consistent committed snapshot, including pending jobs; the standalone copy passes quick_check and foreign-key validation. A SHA-256 manifest is written last. Verification checks the exact file bytes, schema, policy revision and root binding. Staging requires the manifest digest, creates a new `recovery-NAME` directory, verifies copied bytes and does not activate the recovered database or replace `.docrefactor`. Old backups cannot prove policy freshness. No automatic restore-in-place, retention deletion, encryption, or offsite transfer. Backups are capped at 512 MiB with cooperative 60-second phase budgets (not a hard OS I/O deadline). POSIX backup directories are private; Windows inherits the workspace ACL. Use only a private, trusted, non-synchronized local workspace. Hashes detect corruption, not malicious tampering. An incomplete directory after failure is not a valid backup; do not retry into it. State backup is not a substitute for source-byte/native ACL backup.

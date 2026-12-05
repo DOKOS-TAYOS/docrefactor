@@ -11,3 +11,6 @@ synthetic-demo/
 audit-workspace/
 *.sqlite*
 .env
+
+backup-*/
+recovery-*/

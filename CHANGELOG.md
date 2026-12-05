@@ -36,3 +36,4 @@
 - Guided organization interview and bounded folder/naming-pattern analytics in CLI, API and browser.
 - SQLite v10 explicit bounded materialized metadata differences for completed same-scope scan pairs, reused by read-only comparison.
 - Reproducible synthetic scale verification and phase timings, with 1,000-file integration in Linux/Windows CI.
+- Private SQLite snapshot backup, integrity verification and non-activating recovery staging with exact manifest digest.
