@@ -207,3 +207,25 @@ evidence and must remain private; retention and deletion management are
 not yet implemented.
 
 The browser includes separate Saved evidence and Dependencies actions. Open an existing observation without re-reading the file, explicitly record a new observation, review the exact digest and inspect incoming/outgoing edges. These are historical partial observations, not live access checks; the browser clears them after a rescan, scope/source change or logout. The local operator is the only supported reviewer identity.
+
+## Preliminary version families
+
+```sh
+docrefactor versions synthetic-demo/docrefactor.toml ITEM_ID
+docrefactor version-designate synthetic-demo/docrefactor.toml ITEM_ID SELECTED_ITEM_ID APPROVAL_DIGEST --confirm
+```
+
+This first candidate method groups same-directory, same-extension names
+with explicit trailing version markers (v1, revision 2, draft, final,
+borrador, definitivo), optionally including an unmarked base name. It
+does not infer lineage, semantic similarity, byte equality or the current
+version from dates. At most 1,000 sibling files and 32 members are
+considered; incomplete inventory, bounded or read-denied sibling coverage
+blocks designation. The local operator explicitly chooses a member
+against the exact candidate preview digest. Every candidate's observed
+identity/metadata is checked again; content and owner authority are not
+verified. Designations are append-only and scoped to the latest finalized
+scan and policy; a newer scan requires a new decision. This is a
+metadata-only human designation, not an authorization to archive,
+rename, move, retire or delete any other member. Native history, content
+similarity, verified owner roles and archive plans are future work.

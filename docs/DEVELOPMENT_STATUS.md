@@ -10,7 +10,7 @@ Version 0.1.0a1, foundation, partial deterministic audit and preliminary local d
 | FR-03/04 | Partial: metadata, path-based stable IDs, history, bounds and coverage issues; durable checkpoint/resume/cancel CLI and local browser; completed-snapshot metadata reconciliation; explicit paginated native permission observations; no effective ACL evaluation, full inventory hashing, rename continuity or IO-optimized incremental scanning. |
 | FR-05/06 | Partial: scope and aggregate report; CLI scan exclusions and bounded tree/search; local browser navigation/search; typed root-scoped scan/read deny rules and CLI/API impact preview; append-only authenticated managed deny approval; visual restriction preview and deny approval; no policy removal. |
 | FR-07 | Partial: explicit bounded sibling equality with SHA-256 and byte comparison; no effective ACL/reference clearance or removal. |
-| FR-08 | Not implemented: version families and owner review. |
+| FR-08 | Partial: bounded explicit filename-suffix sibling candidates and metadata-only local operator current-version designation; no verified owner identity, native history, content/semantic family validation or archive/restoration. |
 | FR-09/10 | Partial: bounded local UTF-8 text/Markdown adapter, limited inline reference observations and heuristic signal counts; persistent revision-bound derived evidence, limited directed/unresolved graph and explicit S2–S4 review; no full extraction, full privacy classification or clearance. |
 | FR-11–19 | Not implemented. No AI, transfer, execution or corpus export. |
 | FR-20/21/22 | Partial: CLI, config, MIT, synthetic demo and CI definition; optional single-operator authenticated bilingual local browser preview; no enterprise auth, full telemetry or deployment acceptance. |
@@ -40,3 +40,5 @@ Next priorities: persist revision-bound derived evidence without raw content, ad
 Previous documentation head 5c49b227336352f5b73bc8381cebc5743cfd156d passed push CI 47512857905. Schema v5 evidence increment adds seven core tests and one API regression. Fresh CI required. Derived results and reviews are stored only after explicit local confirmation; old observations remain private and inaccessible from new scan/scope queries. No live freshness, effective access or dependency absence claim.
 
 Browser saved-evidence and dependency views, explicit recording and exact-digest human review added with expanded Chromium coverage; dependency cursor bounds tightened. Fresh CI required. Old records are retained in the private DB, not exposed to newer scan/scope queries.
+
+Evidence code 19f9bb38bfde4d1b7dde5f750c46c366ab8c508c passed both runs 47513618293 and 47513622498. Version schema v6 adds seven core tests and one API boundary regression. Fresh CI required. Human current-version designation is metadata-only, not an owner-authority or content-verification claim. Physical archiving remains disabled.

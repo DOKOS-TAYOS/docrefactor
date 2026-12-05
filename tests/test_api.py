@@ -242,3 +242,18 @@ class ApiTests(unittest.TestCase):
         route = "/api/dependencies?item_id=" + item
         self.assertEqual(self.request(route, authenticated=False)[0], 401)
         self.assertFalse(json.loads(self.request(route)[2])["absence_proven"])
+
+    def test_version_candidate_and_explicit_designation_api(self) -> None:
+        self.assertEqual(self.request("/api/versions?item_id=x")[0], 401)
+        self.login()
+        # The default demo has no version suffix family for notes.md.
+        self.assertEqual(self.request("/api/scan", "POST", {})[0], 200)
+        item = json.loads(self.request("/api/search?term=notes.md")[2])["items"][0]["item_id"]
+        status, _, body = self.request("/api/versions?item_id=" + item)
+        self.assertEqual(status, 200, body)
+        result = json.loads(body)
+        self.assertFalse(result["candidate_found"])
+        data = {"confirmed": True, "item_id": item, "selected_item_id": item,
+                "approval_digest": result["approval_digest"]}
+        self.assertEqual(self.request("/api/versions/designate", "POST", data, csrf=False)[0], 403)
+        self.assertEqual(self.request("/api/versions/designate", "POST", data)[0], 409)

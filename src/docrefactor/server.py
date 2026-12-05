@@ -29,6 +29,7 @@ from .core import AuditError, Config, load_config
 from .duplicates import duplicates
 from .extraction import extract
 from .evidence import dependencies, get_evidence, record, review
+from .versions import candidates, designate
 from .inventory import report, scan
 from .jobs import MAX_BATCH, cancel_job, job_status, list_jobs, start_job, step_job
 from .query import page
@@ -222,6 +223,11 @@ class EvidenceRequest(BaseModel):
 class SensitivityReviewRequest(EvidenceRequest):
     evidence_digest: str = Field(min_length=64, max_length=64)
     label: str = Field(min_length=2, max_length=2)
+
+
+class VersionDesignationRequest(EvidenceRequest):
+    selected_item_id: str = Field(min_length=36, max_length=36)
+    approval_digest: str = Field(min_length=64, max_length=64)
 
 
 class PermissionRequest(BaseModel):
@@ -446,6 +452,19 @@ def create_app(config_path: Path, token: str, port: int = 8765) -> ASGIApp:
         sessions.authenticate(request)
         return dependencies(config(), item_id, root_index=root, scan_id=scan_id,
                             direction=direction, after=after, limit=limit)
+
+    @app.get("/api/versions")
+    def version_candidates(request: Request, item_id: str, root: int = 0,
+                           scan_id: str | None = None) -> dict[str, object]:
+        sessions.authenticate(request)
+        return candidates(config(), item_id, root_index=root, scan_id=scan_id)
+
+    @app.post("/api/versions/designate")
+    def designate_version(body: VersionDesignationRequest, request: Request) -> dict[str, object]:
+        sessions.authenticate(request, write=True)
+        with analysis():
+            return designate(config(), body.item_id, body.selected_item_id, body.approval_digest,
+                             root_index=body.root, scan_id=body.scan_id, confirmed=body.confirmed)
 
     @app.post("/api/permissions")
     def inspect_permissions(body: PermissionRequest, request: Request) -> dict[str, object]:

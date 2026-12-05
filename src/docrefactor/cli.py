@@ -17,6 +17,7 @@ from .demo import initialize
 from .duplicates import duplicates
 from .extraction import extract
 from .evidence import dependencies, get_evidence, record, review
+from .versions import candidates, designate
 from .inventory import report, scan
 from .jobs import cancel_job, job_status, list_jobs, start_job, step_job
 from .query import page
@@ -88,6 +89,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             evidence_parser.add_argument("--direction", choices=["incoming", "outgoing"], default="incoming")
             evidence_parser.add_argument("--after", type=int, default=0)
             evidence_parser.add_argument("--limit", type=int, default=50)
+    for command in ("versions", "version-designate"):
+        version_parser = sub.add_parser(command)
+        version_parser.add_argument("path", type=Path)
+        version_parser.add_argument("item_id")
+        version_parser.add_argument("--root", type=int, default=0)
+        version_parser.add_argument("--scan-id")
+        if command == "version-designate":
+            version_parser.add_argument("selected_item_id")
+            version_parser.add_argument("approval_digest")
+            version_parser.add_argument("--confirm", action="store_true")
     acl_parser = sub.add_parser("permissions")
     acl_parser.add_argument("path", type=Path)
     acl_parser.add_argument("--confirm-inspect", action="store_true")
@@ -170,6 +181,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             elif args.command == "dependencies":
                 result = dependencies(config, args.item_id, root_index=args.root, scan_id=args.scan_id,
                                       direction=args.direction, after=args.after, limit=args.limit)
+            elif args.command == "versions":
+                result = candidates(config, args.item_id, root_index=args.root, scan_id=args.scan_id)
+            elif args.command == "version-designate":
+                result = designate(config, args.item_id, args.selected_item_id, args.approval_digest,
+                                   root_index=args.root, scan_id=args.scan_id, confirmed=args.confirm)
             elif args.command == "permissions":
                 result = permissions(
                     config, confirm_inspect=args.confirm_inspect, root_index=args.root,

@@ -126,7 +126,7 @@ class EvidenceTests(unittest.TestCase):
         plan = preview(self.cfg, raw)
         approve(self.cfg, raw, plan["approval_digest"], confirmed=True)
         with closing(sqlite3.connect(self.cfg.state / "inventory.sqlite3")) as db, db:
-            for table in ("sensitivity_reviews", "reference_edges", "document_evidence", "evidence_sources"):
+            for table in ("version_designations", "sensitivity_reviews", "reference_edges", "document_evidence", "evidence_sources"):
                 db.execute("DROP TABLE " + table)
             db.execute("PRAGMA user_version=4")
         cfg = load_config(self.path)

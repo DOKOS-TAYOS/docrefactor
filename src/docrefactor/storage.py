@@ -11,7 +11,7 @@ from typing import Iterator
 
 from .core import AuditError, Config, PolicyRule, is_link, parse_policies, plain_directory
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 SCHEMA = """
 CREATE TABLE scans (
     id TEXT PRIMARY KEY, started_at TEXT NOT NULL, finished_at TEXT,
@@ -109,6 +109,23 @@ CREATE TABLE sensitivity_reviews (
 """
 
 
+VERSION_SCHEMA = """
+CREATE TABLE version_designations (
+    id INTEGER PRIMARY KEY,
+    scan_id TEXT NOT NULL REFERENCES scans(id),
+    source_id TEXT NOT NULL,
+    family_key TEXT NOT NULL,
+    family_digest TEXT NOT NULL,
+    approval_digest TEXT NOT NULL UNIQUE,
+    selected_item_id TEXT NOT NULL,
+    members_json TEXT NOT NULL,
+    actor TEXT NOT NULL,
+    designated_at TEXT NOT NULL
+);
+CREATE INDEX version_family ON version_designations(scan_id,source_id,family_key,id);
+"""
+
+
 def _apply_schema(connection: sqlite3.Connection, script: str) -> None:
     for statement in script.split(";"):
         if statement.strip():
@@ -136,6 +153,9 @@ def _migrate(connection: sqlite3.Connection) -> None:
         if version == 4:
             _apply_schema(connection, EVIDENCE_SCHEMA)
             version = 5
+        if version == 5:
+            _apply_schema(connection, VERSION_SCHEMA)
+            version = 6
         if version != SCHEMA_VERSION:
             raise AuditError("unsupported_db_version")
         connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
@@ -176,7 +196,7 @@ def read_managed_policies(config: Config) -> tuple[int, tuple[PolicyRule, ...]]:
         version = db.execute("PRAGMA user_version").fetchone()[0]
         if version in {0, 1, 2, 3}:
             return 0, ()
-        if version not in {4, SCHEMA_VERSION}:
+        if version not in {4, 5, SCHEMA_VERSION}:
             raise AuditError("unsupported_db_version")
         rows = db.execute(
             "SELECT id,root_binding,rule_json FROM policy_revisions ORDER BY id LIMIT 257"
