@@ -1,6 +1,6 @@
 # Third-party dependencies
 
-No direct runtime packages, external model weights or bundled third-party assets. Python standard library (PSF license and bundled SQLite under its own public-domain terms) is supplied by the operator.
+No mandatory direct runtime packages, external model weights or bundled third-party assets. Python standard library (PSF license and bundled SQLite under its own public-domain terms) is supplied by the operator.
 
 Build-only setuptools 82.0.1: MIT according to installed distribution metadata inspected during development. Source: https://github.com/pypa/setuptools. Build dependency used for standard Python packaging, not runtime. Exact build artifact, build transitive dependency/license review and SBOM remain release gates. CI references official checkout v4 and setup-python v5 actions, not redistributed by DocRefactor; immutable action pinning and review remain CI hardening tasks.
 
@@ -32,3 +32,7 @@ FastAPI/Pydantic provide typed API contracts, validation and ASGI routing; Uvico
 ## Development-only browser test profile
 
 Playwright 1.57.0 (Apache-2.0), pyee 13.0.1 (MIT), greenlet 3.5.1 (MIT AND PSF-2.0), typing-extensions as above: installed distribution metadata inspected. Playwright downloads Chromium only in the explicit browser CI job, not in application install or startup. Browser binaries and their third-party notices are not redistributed by DocRefactor; review separately before bundling. Used for real local browser authentication, navigation, XSS smoke and logout tests.
+
+## Optional Linux PDF profile
+
+pypdf 7.2.0, BSD-3-Clause, Python >=3.10; exact release metadata and upstream security documentation reviewed: https://pypi.org/project/pypdf/7.2.0/ and https://pypdf.readthedocs.io/en/stable/user/security.html. No extras (crypto/image/fonts/brotli) selected. Python >=3.11 needs no mandatory pypdf runtime dependency. The upstream wheel SHA-256 advertised by PyPI is 5edb9b033dd55cecead9303370e6854c1a3b979669bde1c46024cde0228405b1; normal pip installs are version-pinned, not hash-locked. No code vendored. Exact installed notices/SBOM, vulnerability and adversarial parser audit remain release gates. PDF runs only on Linux with worker resource limits; encrypted documents are rejected, not decrypted. OOXML adapters use the Python standard library (zipfile/Expat).

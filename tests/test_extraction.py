@@ -78,14 +78,14 @@ class ExtractionTests(unittest.TestCase):
             extract(self.cfg, "00000000-0000-0000-0000-000000000000", confirm_read=True)
 
     def test_changed_source_and_unsupported_format(self) -> None:
-        (self.root / "document.pdf").write_bytes(b"synthetic")
+        (self.root / "document.doc").write_bytes(b"synthetic")
         scan(self.cfg)
         item_id = self.item("notes.md")
         (self.root / "engineering/project-a/notes.md").write_text("different synthetic length")
         with self.assertRaisesRegex(AuditError, "file_revision_changed"):
             extract(self.cfg, item_id, confirm_read=True)
         with self.assertRaisesRegex(AuditError, "unsupported_extraction_format"):
-            extract(self.cfg, self.item("document.pdf"), confirm_read=True)
+            extract(self.cfg, self.item("document.doc"), confirm_read=True)
 
     def test_restricted_target_not_resolved(self) -> None:
         (self.root / "engineering/project-a/notes.md").write_text("[report](report.txt)")

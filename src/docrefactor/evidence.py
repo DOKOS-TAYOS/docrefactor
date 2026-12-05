@@ -153,8 +153,9 @@ def review(config: Config, item_id: str, evidence_digest: str, label: str, *,
         # The operator approves this observation only. A changed content hash
         # or adapter/result requires a new observation, even if size/mtime agree.
         keys = ("sha256", "adapter", "signals", "references", "references_truncated",
-                "reference_coverage", "sensitivity_coverage")
-        if any(prior[k] != fresh[k] for k in keys):
+                "reference_coverage", "sensitivity_coverage", "content_coverage",
+                "format_details", "coverage_gaps")
+        if any(prior.get(k) != fresh.get(k) for k in keys):
             raise AuditError("evidence_revision_changed")
         db.execute("INSERT INTO sensitivity_reviews VALUES (?,?,?,?)",
                    (row["id"], label, "local_operator", now()))

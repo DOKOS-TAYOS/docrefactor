@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import json
 import os
 import posixpath
@@ -20,6 +21,19 @@ from .text_worker import MAX_BYTES, MAX_LINKS
 
 MAX_OUTPUT = 2 * 1024 * 1024
 WORKER_SECONDS = 10
+COMPLEX_ADAPTERS = frozenset({"docx", "xlsx", "pptx", "pdf"})
+ADAPTERS = {".txt": "text", ".md": "markdown", ".markdown": "markdown",
+            **{"." + name: name for name in COMPLEX_ADAPTERS}}
+FORMAT_ERRORS = frozenset({
+    "office_xml_encoding_unsupported", "office_xml_structure_limit", "office_xml_dtd_forbidden",
+    "office_xml_invalid", "office_archive_part_limit", "office_archive_path_forbidden",
+    "office_archive_duplicate_part", "office_encrypted_or_unsupported", "office_archive_special_part",
+    "office_archive_compression_unsupported", "office_active_or_embedded_content",
+    "office_archive_expansion_limit", "office_package_type_mismatch", "office_no_supported_text_parts",
+    "office_archive_invalid", "pdf_platform_unsupported", "pdf_extra_required", "pdf_invalid",
+    "pdf_adapter_version_mismatch", "pdf_encrypted", "pdf_page_limit", "pdf_stream_limit",
+    "pdf_invalid_or_unsupported", "parser_resource_limit", "extracted_text_limit",
+})
 
 
 def run_worker(raw: bytes, adapter: str) -> dict[str, object]:
@@ -30,7 +44,7 @@ def run_worker(raw: bytes, adapter: str) -> dict[str, object]:
            if key in os.environ}
     try:
         completed = subprocess.run(
-            [sys.executable, "-I", "-m", "docrefactor.text_worker", adapter],
+            [sys.executable, "-I", "-B", "-m", "docrefactor.text_worker", adapter],
             input=raw, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             timeout=WORKER_SECONDS, env=env, check=False,
         )
@@ -44,11 +58,16 @@ def run_worker(raw: bytes, adapter: str) -> dict[str, object]:
         raise AuditError("extraction_worker_failed") from exc
     if not isinstance(result, dict):
         raise AuditError("extraction_worker_failed")
-    if result.get("error") in {"file_size_limit", "unsupported_text_encoding",
-                               "unsupported_control_characters"}:
-        raise AuditError(str(result["error"]))
+    error = result.get("error")
+    if isinstance(error, str) and error in FORMAT_ERRORS | {
+        "file_size_limit", "unsupported_text_encoding", "unsupported_control_characters",
+    }:
+        raise AuditError(error)
+    expected = {"characters", "lines", "signals", "references", "references_truncated"}
+    if adapter in COMPLEX_ADAPTERS:
+        expected.add("format_details")
     if (
-        set(result) != {"characters", "lines", "signals", "references", "references_truncated"}
+        set(result) != expected
         or any(type(result[k]) is not int or not 0 <= result[k] <= MAX_BYTES
                for k in ("characters", "lines"))
         or not isinstance(result["signals"], dict)
@@ -64,6 +83,22 @@ def run_worker(raw: bytes, adapter: str) -> dict[str, object]:
                 or type(ref["line"]) is not int or not 1 <= ref["line"] <= result["lines"]
                 or not isinstance(ref["target"], str) or not 1 <= len(ref["target"]) <= 2048):
             raise AuditError("extraction_worker_failed")
+    if adapter in COMPLEX_ADAPTERS:
+        details = result["format_details"]
+        if (not isinstance(details, dict)
+                or set(details) != {"units_seen", "units_with_text", "external_relationships", "omitted_parts"}
+                or any(type(details[k]) is not int or not 0 <= details[k] <= MAX_BYTES
+                       for k in ("units_seen", "units_with_text"))
+                or details["units_with_text"] > details["units_seen"]
+                or result["references"] or result["references_truncated"]):
+            raise AuditError("extraction_worker_failed")
+        for key in ("external_relationships", "omitted_parts"):
+            value = details[key]
+            if adapter == "pdf":
+                if value is not None:
+                    raise AuditError("extraction_worker_failed")
+            elif type(value) is not int or not 0 <= value <= MAX_BYTES:
+                raise AuditError("extraction_worker_failed")
     return result
 
 
@@ -133,8 +168,14 @@ def extract_in_snapshot(db: sqlite3.Connection, config: Config, item_id: str, *,
     if row["kind"] != "file" or row["nlink"] != 1:
         raise AuditError("unsupported_extraction_item")
     suffix = PurePosixPath(relative).suffix.casefold()
-    if suffix not in {".txt", ".md", ".markdown"}:
+    adapter = ADAPTERS.get(suffix)
+    if adapter is None:
         raise AuditError("unsupported_extraction_format")
+    if adapter == "pdf":
+        if sys.platform != "linux":
+            raise AuditError("pdf_platform_unsupported")
+        if importlib.util.find_spec("pypdf") is None:
+            raise AuditError("pdf_extra_required")
     if row["size"] > max_file_bytes:
         raise AuditError("file_size_limit")
     root_row = db.execute(
@@ -145,13 +186,25 @@ def extract_in_snapshot(db: sqlite3.Connection, config: Config, item_id: str, *,
         raise AuditError("mount_boundary")
     with verified_open(db, scan_id, root, source, row) as stream:
         raw = read_exact(stream, row["size"])
-    adapter = "markdown" if suffix in {".md", ".markdown"} else "text"
     data = run_worker(raw, adapter)
     refs = [resolve_reference(db, config, scan_id, source, root_index, relative, ref)
             for ref in data["references"]]
+    complex_format = adapter in COMPLEX_ADAPTERS
+    coverage = (
+        {"content_coverage": "partial_pdf_text" if adapter == "pdf" else "partial_office_xml",
+         "format_details": data["format_details"],
+         "coverage_gaps": (["ocr_images", "annotations_forms", "attachments", "actions_links",
+                            "hidden_layers_metadata"] if adapter == "pdf" else
+                           ["images_ocr", "unselected_parts", "relationships_unresolved",
+                            "format_semantics_hidden_content"])}
+        if complex_format else {}
+    )
     return {
-        "status": "completed", "scan_id": scan_id, "root_index": root_index,
-        "item_id": item_id, "observed_at": now(), "adapter": adapter + "_utf8_v1",
+        "status": "partial" if complex_format else "completed",
+        "scan_id": scan_id, "root_index": root_index,
+        "item_id": item_id, "observed_at": now(),
+        "adapter": adapter + ("_partial_v1" if complex_format else "_utf8_v1"),
+        **coverage,
         "bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest(),
         "characters": data["characters"], "lines": data["lines"],
         "signals": data["signals"], "sensitivity": "unclassified",

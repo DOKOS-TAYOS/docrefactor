@@ -8,6 +8,7 @@ This adapter is intentionally not a complete Markdown or DLP parser.
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 
@@ -26,6 +27,12 @@ def analyze_bytes(raw: bytes, markdown: bool) -> dict[str, object]:
         text = raw.decode("utf-8-sig", errors="strict")
     except UnicodeError:
         return {"error": "unsupported_text_encoding"}
+    return analyze_text(text, markdown)
+
+
+def analyze_text(text: str, markdown: bool) -> dict[str, object]:
+    if len(text) > MAX_BYTES:
+        return {"error": "extracted_text_limit"}
     if any(ord(c) < 32 and c not in "\t\n\r" for c in text):
         return {"error": "unsupported_control_characters"}
     signals = {
@@ -50,11 +57,52 @@ def analyze_bytes(raw: bytes, markdown: bool) -> dict[str, object]:
     }
 
 
+def restrict_worker() -> None:
+    """Defense in depth, not a sandbox for arbitrary native code."""
+    if sys.platform == "linux":
+        import resource
+
+        for kind, requested in (
+            (resource.RLIMIT_AS, 512 * 1024**2),
+            (resource.RLIMIT_CPU, 8),
+            (resource.RLIMIT_NOFILE, 64),
+            (resource.RLIMIT_CORE, 0),
+            (resource.RLIMIT_FSIZE, 0),
+        ):
+            soft, hard = resource.getrlimit(kind)
+            ceiling = min(requested, *(x for x in (soft, hard) if x != resource.RLIM_INFINITY)) if (
+                soft != resource.RLIM_INFINITY or hard != resource.RLIM_INFINITY
+            ) else requested
+            resource.setrlimit(kind, (ceiling, ceiling))
+
+    def guard(event: str, args: tuple[object, ...]) -> None:
+        if (event.startswith(("socket.", "subprocess.", "ctypes."))
+                or event in {"os.system", "os.exec", "os.spawn", "os.posix_spawn", "os.fork",
+                             "os.forkpty", "os.remove", "os.rename", "os.mkdir", "os.rmdir",
+                             "os.chmod", "os.chown", "os.link", "os.symlink", "os.truncate",
+                             "os.utime", "os.setxattr", "os.removexattr"}):
+            raise PermissionError("parser_operation_blocked")
+        if event == "open":
+            flags = args[2]
+            if not isinstance(flags, int) or flags & (
+                os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND
+            ):
+                raise PermissionError("parser_write_blocked")
+
+    sys.addaudithook(guard)
+
+
 def main() -> int:
-    if len(sys.argv) != 2 or sys.argv[1] not in {"text", "markdown"}:
+    if len(sys.argv) != 2 or sys.argv[1] not in {"text", "markdown", "docx", "xlsx", "pptx", "pdf"}:
         return 2
+    restrict_worker()
     raw = sys.stdin.buffer.read(MAX_BYTES + 1)
-    result = analyze_bytes(raw, sys.argv[1] == "markdown")
+    if sys.argv[1] in {"text", "markdown"}:
+        result = analyze_bytes(raw, sys.argv[1] == "markdown")
+    else:
+        from .format_worker import analyze_format
+
+        result = analyze_format(raw, sys.argv[1])
     sys.stdout.write(json.dumps(result, ensure_ascii=True))
     return 0
 

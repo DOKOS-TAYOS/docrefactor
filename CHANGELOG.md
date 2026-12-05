@@ -24,3 +24,4 @@
 - Bilingual browser saved evidence, explicit revision-bound review and incoming/outgoing dependency pages with scoped evidence cleanup.
 - Preliminary filename-marker sibling version families with exact-preview, append-only metadata-only current-version designation (SQLite v6).
 - Bilingual version-family viewer, explicit current-version selection and older-version browser acceptance.
+- Partial bounded OOXML (DOCX/XLSX/PPTX) and optional Linux PDF extraction, explicit coverage gaps and worker resource/side-effect safeguards.

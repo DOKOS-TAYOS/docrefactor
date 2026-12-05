@@ -231,3 +231,35 @@ rename, move, retire or delete any other member. Native history, content
 similarity, verified owner roles and archive plans are future work.
 
 The browser Versions action opens the candidate family for a selected file and permits a deliberate selection, never a preselected newest file. The panel shows observed modification times, the current designation and exact approval digest. Decisions are cleared from the browser when the scan, scope or session changes.
+
+## Partial Office and optional PDF analysis
+
+The existing extract/evidence-record commands accept .docx, .xlsx and .pptx
+(UTF-8 transitional OOXML parts), and .pdf on Linux after explicit installation
+of the optional PDF profile:
+
+```sh
+python -m pip install ".[pdf]"
+```
+
+All formats retain the 1 MiB source input limit and 10-second worker deadline.
+Office checks archive entry count (256), per-part expanded size (2 MiB),
+aggregate declared expanded size (8 MiB), compression ratio (200), path
+and case collisions, encryption and active/embedded content; selected XML
+is streamed without DTD/entities or external resource resolution and with
+depth/node limits. No ZIP extraction to disk. DOCX selected text parts,
+XLSX shared strings/cell values/formulas, PPTX slide/notes text are sampled
+from recognized names/namespaces; external relationships are counted, not
+followed or resolved. PDF is strict text extraction of at most 100 pages,
+with a per-page decoded stream limit and encrypted-file rejection. Images,
+OCR, embedded objects, hidden/unselected data, rich format semantics,
+attachments, annotation/form content and full references are NOT covered.
+A successful complex-format observation is always partial, with explicit
+coverage gaps and no clearance, even when no signals are found.
+
+On Linux, workers also set address-space (512 MiB), CPU (8 s), file size,
+descriptor and core-dump limits; Python audit hooks block common network,
+process-launch and filesystem write operations on both platforms. This is
+defense in depth, not an OS sandbox, and Windows lacks the Linux hard
+resource caps. PDF is unavailable on Windows in this preview. Use trusted
+static copies only; adversarial parsing requires stronger isolation.
