@@ -1,0 +1,56 @@
+"""Model-free CLI. No network or source write operations."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sqlite3
+import sys
+import tomllib
+from dataclasses import asdict
+from pathlib import Path
+from typing import Sequence
+
+from . import __version__
+from .core import AuditError, Capabilities, load_config
+from .demo import initialize
+from .inventory import report, scan
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="docrefactor")
+    parser.add_argument("--version", action="version", version=__version__)
+    sub = parser.add_subparsers(dest="command", required=True)
+    for command in ("init", "demo", "check", "scan", "report"):
+        sub.add_parser(command).add_argument("path", type=Path)
+    args = parser.parse_args(argv)
+    try:
+        if args.command in {"init", "demo"}:
+            result = initialize(args.path, synthetic=args.command == "demo")
+        else:
+            config = load_config(args.path)
+            if args.command == "check":
+                result = {
+                    "status": "valid", "root_count": len(config.roots),
+                    "capabilities": asdict(Capabilities()),
+                }
+            elif args.command == "scan":
+                result = scan(config)
+            else:
+                result = report(config)
+        print(json.dumps(result, ensure_ascii=True, sort_keys=True))
+        return 3 if result.get("status") == "partial" else 0
+    except AuditError as exc:
+        category = str(exc)
+    except FileExistsError:
+        category = "destination_exists"
+    except tomllib.TOMLDecodeError:
+        category = "invalid_toml"
+    except (OSError, sqlite3.Error, UnicodeError, ValueError):
+        category = "operation_failed"
+    print(json.dumps({"status": "error", "category": category}), file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

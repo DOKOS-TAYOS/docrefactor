@@ -1,0 +1,8 @@
+# Changelog
+
+## 0.1.0a1 (unreleased)
+
+- Model-free metadata audit CLI and synthetic workspace generator.
+- Versioned SQLite observation storage and explicit coverage issues.
+- Strict no-cloud/no-source-write configuration and source path guards.
+- Synthetic baseline tests and Windows/Linux CI definition.

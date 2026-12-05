@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools==82.0.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "docrefactor"
+version = "0.1.0a1"
+description = "Local-first document inventory and refactoring"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+readme = "README.md"
+dependencies = []
+
+[project.scripts]
+docrefactor = "docrefactor.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

@@ -1,0 +1,9 @@
+schema_version = 1
+# Paths are relative to this config's directory or absolute.
+# Select trusted read-only COPIES, not live stores.
+roots = ["./copy"]
+max_depth = 64
+max_entries = 100000
+# Disabled capabilities are intentionally not configurable in this increment.
+cloud_enabled = false
+source_writes_enabled = false
