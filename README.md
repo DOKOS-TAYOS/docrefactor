@@ -2,7 +2,7 @@
 
 Local-first, human-supervised document inventory and refactoring for existing enterprise file stores.
 
-**Development preview (0.1.0a1).** The current increment is a model-free CLI for metadata-only auditing of explicitly selected, trusted, read-only copies. No content parsing, cloud requests, source writes, deletion, or AI is implemented. Do not run against production stores. See [development status](docs/DEVELOPMENT_STATUS.md) and [security](SECURITY.md).
+**Development preview (0.1.0a1).** The current increment is a model-free CLI for metadata-only auditing of explicitly selected, trusted, read-only copies. No content parsing, cloud requests, source writes, deletion, or AI is implemented. An explicit duplicate audit can read file bytes locally within bounded limits. Do not run against production stores. See [development status](docs/DEVELOPMENT_STATUS.md) and [security](SECURITY.md).
 
 ## Quick start
 
@@ -41,3 +41,11 @@ docrefactor search synthetic-demo/docrefactor.toml report --root 0
 ```
 
 Root indices start at zero. Pass `next_after` as `--after` and the response's `scan_id` as `--scan-id` for consistent subsequent pages. Tree/search output contains sensitive relative paths and must remain local. Changing roots, restrictions or scan limits requires a new scan; older-scope results are not returned by the CLI. Schema v1 upgrades on the next scan and preserves old observations, but those old observations are not queryable by the new scoped interface.
+
+## Exact sibling equality
+
+```sh
+docrefactor duplicates synthetic-demo/docrefactor.toml --confirm-read
+```
+
+This optional command reads bytes only from matching-size files in the same immediate directory of the current inventory, checks observed metadata and directory identity, hashes using SHA-256, then confirms byte equality. Limits cap per-file size, total reserved read bytes and examined sibling-size groups. Hardlinks, changed revisions and inaccessible items are not silently accepted. No content is sent or saved. The report lists equality evidence only, never permission to remove files: ACL and dependency checks are not implemented. Run only on a trusted static copy under OS-level read-only access.

@@ -24,3 +24,5 @@ jobs:
       - run: docrefactor check synthetic-demo/docrefactor.toml
       - run: docrefactor scan synthetic-demo/docrefactor.toml
       - run: docrefactor report synthetic-demo/docrefactor.toml
+      - run: docrefactor tree synthetic-demo/docrefactor.toml --limit 2
+      - run: docrefactor duplicates synthetic-demo/docrefactor.toml --confirm-read

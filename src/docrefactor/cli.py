@@ -14,6 +14,7 @@ from typing import Sequence
 from . import __version__
 from .core import AuditError, Capabilities, load_config
 from .demo import initialize
+from .duplicates import duplicates
 from .inventory import report, scan
 from .query import page
 
@@ -35,6 +36,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             query.add_argument("--parent", default=".")
         else:
             query.add_argument("term")
+    duplicate_parser = sub.add_parser("duplicates")
+    duplicate_parser.add_argument("path", type=Path)
+    duplicate_parser.add_argument("--confirm-read", action="store_true")
+    duplicate_parser.add_argument("--max-file-bytes", type=int, default=64 * 1024**2)
+    duplicate_parser.add_argument("--max-read-bytes", type=int, default=256 * 1024**2)
+    duplicate_parser.add_argument("--max-groups", type=int, default=1000)
     args = parser.parse_args(argv)
     try:
         if args.command in {"init", "demo"}:
@@ -53,6 +60,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                     config, args.root, parent=getattr(args, "parent", "."),
                     term=getattr(args, "term", None), after=args.after,
                     limit=args.limit, scan_id=args.scan_id,
+                )
+            elif args.command == "duplicates":
+                result = duplicates(
+                    config, confirm_read=args.confirm_read,
+                    max_file_bytes=args.max_file_bytes,
+                    max_read_bytes=args.max_read_bytes, max_groups=args.max_groups,
                 )
             else:
                 result = report(config)

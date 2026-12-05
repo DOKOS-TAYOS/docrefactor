@@ -150,7 +150,7 @@ def load_config(path: Path) -> Config:
 @dataclass(frozen=True)
 class Capabilities:
     metadata_inventory: bool = True
-    content_read: bool = False
+    content_read: bool = True
     acl_observation: bool = False
     cloud_egress: bool = False
     source_write: bool = False

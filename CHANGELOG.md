@@ -7,3 +7,4 @@
 - Strict no-cloud/no-source-write configuration and source path guards.
 - Synthetic baseline tests and Windows/Linux CI definition.
 - Scope-bound scan history, schema v2 migration, bounded tree/search queries and deterministic scan exclusions.
+- Explicit bounded sibling byte-equality analysis with revision checks and conservative read budgets; no removal authorization.
