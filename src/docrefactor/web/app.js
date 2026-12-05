@@ -10,7 +10,7 @@ let policyData=null, proposal=null, previewEpoch=0, compareEpoch=0, compareAfter
 let job = null, operation = null, driveRequested = false;
 let permissionData=null, permissionEpoch=0, extractionData=null, extractionEpoch=0;
 let savedContext=null,savedData=null,savedEpoch=0,dependencyContext=null,dependencyData=null,dependencyEpoch=0;
-let versionContext=null,versionData=null,versionEpoch=0;
+let versionContext=null,versionData=null,versionEpoch=0,versionComparison=null;
 let formatCapabilities=null,reviewCapabilities=null,reviewEditing=false,reviewHistoryData=null;
 Object.assign(words.en,{
   historyTitle:"Inventory history",historyHint:"Compare completed scans of the same scope. Missing paths do not prove physical deletion.",baseScan:"Base scan",targetScan:"Target scan",compare:"Compare",change:"Change",beforeBytes:"Before (bytes)",afterBytes:"After (bytes)",added:"Added",missing:"Missing",metadata_changed:"Metadata changed",noComparison:"No observed metadata changes",policiesTitle:"Operation restrictions",policiesHint:"Deny-only rules. Scan denials hide metadata and block reads; read denials retain metadata. Other operations remain unavailable.",operation:"Operation",ruleKind:"Match",pattern:"Pattern",newRule:"Add denial",op_scan:"Scan",op_read:"Read",op_ai:"AI (unavailable)",op_cloud:"Cloud (unavailable)",op_export:"Export (unavailable)",op_move:"Move (unavailable)",op_rename:"Rename (unavailable)",op_modify:"Modify (unavailable)",op_delete:"Delete (unavailable)",rule_exact:"Exact path",rule_subtree:"Subtree",rule_extension:"Extension",rule_substring:"Name substring",rule_glob:"Glob",allRoots:"All sources",previewRule:"Preview impact",previewHint:"Matches are based on observed metadata, not all possible documents. At most 20 examples are shown.",approvalDigest:"Approval digest",approvalHint:"Approval adds a persistent denial and invalidates the previous inventory. Removal is not available in this preview.",approveRule:"Approve denial",approvalConfirm:"Persist this exact denial? This invalidates the current inventory and requires a new scan.",approvedRescan:"Denial approved. Run a new scan to see the current scope.",managedRevision:"Managed revision",noRules:"No configured denials",examined:"Examined",other:"Other",legacy:"Legacy scan rule"
@@ -48,6 +48,12 @@ Object.assign(words.en,{
 Object.assign(words.es,{
   correctReview:"Corregir revisión",reviewHistory:"Historial de revisiones",orthogonalTags:"Etiquetas de revisión independientes",tagsHint:"Las etiquetas no indicadas permanecen desconocidas, no ausentes ni autorizadas. Las observaciones no conceden permisos ni derechos.",cancelReview:"Cancelar corrección",saveCorrection:"Guardar revisión corregida",correctionConfirm:"¿Volver a leer el documento y añadir esta revisión corregida? Se conservan las anteriores y no se concede autorización.",tag_unknown:"Desconocido",tag_present:"Presente (observación del operador)",tag_suspected:"Sospechado",tag_personal_data:"Datos personales",tag_special_category_data:"Datos personales de categoría especial",tag_commercial_confidentiality:"Confidencialidad comercial",tag_technical_confidentiality:"Confidencialidad técnica",tag_credentials:"Credenciales",tag_security:"Seguridad",tag_contractual_restriction:"Restricción contractual",tag_intellectual_property:"Propiedad intelectual",tag_third_party_rights:"Derechos de terceros",tag_lifecycle_issue:"Incidencia del ciclo de vida",tag_quality_issue:"Incidencia de calidad",reviewRevision:"Revisión número",noReviewHistory:"No hay revisiones",noPositiveTags:"Todas las etiquetas independientes son desconocidas"
 });
+Object.assign(words.en,{
+  compareMember:"Compare with selected candidate",compareVersionContent:"Compare content",versionComparisonHint:"Fresh pair evidence, not proof of lineage or semantic similarity. No current version, archive or removal is authorized by this comparison.",versionComparisonConfirm:"Read these two candidate files locally to compare their bytes and limited text features? No source changes or raw text storage.",byteEquality:"Byte equality",byteEqual:"Equal",byteDifferent:"Different",lexicalSimilarity:"Lexical similarity (word trigrams)",insufficient_text_tokens:"Insufficient text tokens",unsupported_text_encoding:"Unsupported text encoding",unsupported_control_characters:"Unsupported control characters",text_token_limit:"Text token limit",unsupported_format:"Unsupported format",bytesRead:"Bytes read",ancestor_validations:"Ancestor chain checks",ancestor_cache_hits:"Reused chains",ancestor_revalidations:"End-of-checkpoint rechecks",fallback_checkpoints:"Retried checkpoints",efficiencyHint:"Metadata traversal counters, not a measured speedup"
+});
+Object.assign(words.es,{
+  compareMember:"Comparar con candidato seleccionado",compareVersionContent:"Comparar contenido",versionComparisonHint:"Evidencia reciente del par, no prueba de linaje ni similitud semántica. Esta comparación no autoriza designación, archivado ni eliminación.",versionComparisonConfirm:"¿Leer localmente estos dos candidatos para comparar sus bytes y características textuales limitadas? No se modifican archivos ni se almacena texto bruto.",byteEquality:"Igualdad de bytes",byteEqual:"Iguales",byteDifferent:"Diferentes",lexicalSimilarity:"Similitud léxica (trigramas de palabras)",insufficient_text_tokens:"Cantidad de palabras insuficiente",unsupported_text_encoding:"Codificación no compatible",unsupported_control_characters:"Caracteres de control no compatibles",text_token_limit:"Límite de palabras",unsupported_format:"Formato no compatible",bytesRead:"Bytes leídos",ancestor_validations:"Comprobaciones de cadenas de ancestros",ancestor_cache_hits:"Cadenas reutilizadas",ancestor_revalidations:"Revalidaciones del checkpoint",fallback_checkpoints:"Checkpoints repetidos",efficiencyHint:"Contadores de recorrido, no medición de aceleración"
+});
 const t = key => words[lang][key] || key;
 const msg = value => { $("message").textContent = value; };
 const make = (tag, text, cls) => {const node=document.createElement(tag);node.textContent=text;if(cls)node.className=cls;return node;};
@@ -74,7 +80,8 @@ function showLogin(){
 }
 function showWorkspace(){ $("workspace").hidden=false;$("login").hidden=true;}
 function metric(label,value){const node=make("div","","metric");node.append(make("span",t(label)),make("strong",String(value)));return node;}
-function renderReport(data){lastReport=data;$("metrics").replaceChildren(metric("files",data.counts.file||0),metric("folders",data.counts.directory||0),metric("bytes",data.logical_file_bytes.toLocaleString(lang)),metric("status",t(data.status)));$("coverage").textContent="ACL: "+t("unknown")+" · "+t("unknown")+" (content)";$("issues").textContent=t("issues")+": "+(Object.entries(data.issues).map(([k,v])=>k+": "+v).join(" · ")||"0");}
+function renderEfficiency(data){const node=$("metadata-efficiency");node.hidden=!data?.metadata_efficiency;node.textContent=data?.metadata_efficiency?t("efficiencyHint")+": "+Object.entries(data.metadata_efficiency).map(([k,v])=>t(k)+": "+v.toLocaleString(lang)).join(" · "):"";}
+function renderReport(data){renderEfficiency(data);lastReport=data;$("metrics").replaceChildren(metric("files",data.counts.file||0),metric("folders",data.counts.directory||0),metric("bytes",data.logical_file_bytes.toLocaleString(lang)),metric("status",t(data.status)));$("coverage").textContent="ACL: "+t("unknown")+" · "+t("unknown")+" (content)";$("issues").textContent=t("issues")+": "+(Object.entries(data.issues).map(([k,v])=>k+": "+v).join(" · ")||"0");}
 async function refresh(){
   const epoch=sessionEpoch, scope=scopeEpoch;
   try{
@@ -167,6 +174,8 @@ function renderJob(){
   document.querySelectorAll("#review-tags select").forEach(select=>{select.disabled=busy||active;});
   $("dependencies-direction").disabled=busy||active||!dependencyContext;
   $("dependencies-more").disabled=busy||active||!dependencyData?.next_after;
+  $("version-comparison-select").disabled=busy||active||!versionData?.designation_available;
+  $("version-comparison-submit").disabled=busy||active||!versionData?.designation_available||!$("version-comparison-select").value;
   $("versions-select").disabled=busy||active||!versionData?.designation_available;
   $("versions-designate").disabled=busy||active||!versionData?.designation_available||!$("versions-select").value;
   $("policy-preview").disabled=busy||active||!lastReport;
@@ -473,7 +482,17 @@ $("review-history-more").addEventListener("click",()=>run(()=>loadReviewHistory(
 $("dependencies-close").addEventListener("click",clearDependencies);
 $("dependencies-direction").addEventListener("change",()=>run(()=>loadDependencies(false)));
 $("dependencies-more").addEventListener("click",()=>run(()=>loadDependencies(true)));
+function clearVersionComparison(){versionComparison=null;renderVersionComparison();}
+function renderVersionComparison(){
+  $("version-comparison-result").hidden=!versionComparison;$("version-comparison-metrics").replaceChildren();$("version-comparison-hashes").replaceChildren();
+  if(!versionComparison)return;
+  const sim=versionComparison.lexical_similarity;
+  const score=sim.status==="observed"&&sim.union>0?((sim.intersection/sim.union)*100).toLocaleString(lang,{maximumFractionDigits:1})+"%":t(sim.status);
+  $("version-comparison-metrics").append(metric("byteEquality",t(versionComparison.byte_equality?"byteEqual":"byteDifferent")),metric("lexicalSimilarity",score),metric("bytesRead",versionComparison.bytes_read));
+  for(const member of versionComparison.members){const path=versionData?.members.find(m=>m.item_id===member.item_id)?.path||member.item_id;$("version-comparison-hashes").append(make("p",path+" · SHA-256: "+member.sha256,"path"));}
+}
 function clearVersions(){
+  clearVersionComparison();$("version-comparison-form").hidden=true;$("version-comparison-select").replaceChildren();
   versionEpoch++;versionContext=null;versionData=null;$("versions-panel").hidden=true;
   $("versions-name").textContent="";$("versions-status").textContent="";$("versions-entries").replaceChildren();
   $("versions-current").textContent="";$("versions-digest").textContent="";$("versions-form").hidden=true;
@@ -493,6 +512,11 @@ function renderVersions(){
   $("versions-current").textContent=selected?t("currentDesignation")+": "+selected.path:t("noDesignation");
   $("versions-digest").textContent=t("approvalDigest")+": "+versionData.approval_digest;
   $("versions-form").hidden=!versionData.designation_available;
+  $("version-comparison-form").hidden=!versionData.designation_available;
+  const other=$("version-comparison-select"),previousOther=other.value,placeholderOther=make("option",t("chooseMember"));placeholderOther.value="";
+  other.replaceChildren(placeholderOther,...versionData.members.filter(m=>m.item_id!==versionContext.item.item_id).map(member=>{const option=make("option",member.path);option.value=member.item_id;return option;}));
+  if(versionData.members.some(m=>m.item_id===previousOther&&m.item_id!==versionContext.item.item_id))other.value=previousOther;
+  renderVersionComparison();
   const previous=$("versions-select").value,placeholder=make("option",t("chooseMember"));placeholder.value="";
   $("versions-select").replaceChildren(placeholder,...versionData.members.map(member=>{const option=make("option",member.path);option.value=member.item_id;return option;}));
   $("versions-select").value=versionData.members.some(member=>member.item_id===previous)?previous:"";
@@ -517,6 +541,19 @@ async function designateVersion(){
     versionData=result;$("versions-select").value="";renderVersions();
   });
 }
+async function compareVersionContent(){
+  if(operation!==null||job?.state==="active"||!versionContext||!versionData?.designation_available||!$("version-comparison-select").value||!window.confirm(t("versionComparisonConfirm")))return;
+  const ctx=versionContext,stamp=versionEpoch,other=$("version-comparison-select").value;
+  clearVersionComparison();
+  const body={...evidenceBody(ctx),other_item_id:other,family_digest:versionData.family_digest};
+  await analysis(async()=>{
+    const result=await api("/api/versions/compare",body);
+    if(stamp!==versionEpoch||ctx.root!==Number($("root").value)||other!==$("version-comparison-select").value)return;
+    versionComparison=result;renderVersionComparison();
+  });
+}
+$("version-comparison-select").addEventListener("change",()=>{clearVersionComparison();renderJob();});
+$("version-comparison-form").addEventListener("submit",event=>{event.preventDefault();run(compareVersionContent);});
 $("versions-close").addEventListener("click",clearVersions);
 $("versions-select").addEventListener("change",renderJob);
 $("versions-form").addEventListener("submit",event=>{event.preventDefault();run(designateVersion);});
@@ -570,7 +607,7 @@ async function approvePolicy(){
     await api("/api/policies/approve",{...accepted.rule,approval_digest:accepted.approval_digest,confirmed:true});
     scopeEpoch++;viewEpoch++;lastReport=null;scanId=null;job=null;
     clearResults();clearProposal();clearComparison();
-    $("metrics").replaceChildren();$("entries").replaceChildren();
+    $("metrics").replaceChildren();renderEfficiency(null);$("entries").replaceChildren();
     $("coverage").textContent="";$("issues").textContent="";$("path").textContent=".";
     $("more").hidden=true;$("policy-pattern").value="";
     $("compare-base").replaceChildren();$("compare-target").replaceChildren();

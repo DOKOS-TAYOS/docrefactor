@@ -51,6 +51,7 @@
         </div>
         <div id="metrics" class="metrics"></div>
         <p id="coverage" class="sub"></p>
+        <p id="metadata-efficiency" class="sub" hidden></p>
         <p id="issues" class="sub"></p>
       </section>
       <section class="panel">
@@ -153,6 +154,15 @@
         <p id="versions-status" role="status" aria-live="polite"></p>
         <div class="table-wrap"><table><thead><tr><th data-t="name">Name</th><th data-t="size">Bytes</th><th data-t="observedModified">Observed modification time</th></tr></thead>
           <tbody id="versions-entries"></tbody></table></div>
+        <form id="version-comparison-form" class="rule-form" hidden>
+          <label><span data-t="compareMember">Compare with selected candidate</span><select id="version-comparison-select" required></select></label>
+          <button id="version-comparison-submit" data-t="compareVersionContent">Compare content</button>
+        </form>
+        <div id="version-comparison-result" class="format-details" hidden>
+          <p class="sub" data-t="versionComparisonHint">Fresh pair evidence, not proof of lineage or semantic similarity. No current version, archive or removal is authorized by this comparison.</p>
+          <div class="metrics" id="version-comparison-metrics"></div>
+          <div id="version-comparison-hashes"></div>
+        </div>
         <p id="versions-current" role="status"></p>
         <p id="versions-digest" class="path"></p>
         <form id="versions-form" class="rule-form" hidden>

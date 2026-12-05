@@ -62,3 +62,5 @@ Next priorities: reliable incremental inventory optimization without inferring u
 Prior documentation head 4025c04fa360fe116d98605b2ff9528fc0a5792d passed push 47515924309. Schema v8 checkpoint-local ancestor caching adds three synthetic regressions for wide directories, fresh metadata, rollback/retry and concurrent ancestor changes. Full per-item stat and enumeration retained; no delta-only or journal-based scanning. Metrics count chain checks, not measured speedup. Fresh CI required.
 
 Version comparison increment adds five synthetic core and one API regression for bounded explicit pair reads, exact byte equality, lexical observation/abstention, scope, family digest, stale revision and policy enforcement. No semantic/lineage inference, automatic designation or persistence. Fresh CI required.
+
+Ancestor-cache commit ebc1158b47d137032d2a47517b62caaaf11d586b passed push 47516742347 and PR 47516746034. Version-pair UI adds explicit comparison, abstention display, hashes and metadata counters, plus browser cleanup and no-automatic-current regression. Fresh CI required.
