@@ -555,3 +555,31 @@ pattern=".secret"
             expect(page.locator("#job-event-coverage")).to_be_empty()
             self.assertEqual(dialogs, [])
             self.assertEqual(outside, [])
+
+    def test_initial_session_probe_gates_login_in_both_processes(self) -> None:
+        for setup_mode in (False, True):
+            with self.subTest(setup_mode=setup_mode):
+                with self.browser_case(active=False, setup_mode=setup_mode) as (page, token, dialogs, outside, _):
+                    expect(page.locator("#login-submit")).to_be_enabled()
+                    observed = []
+
+                    def intercept(route: object) -> None:
+                        if route.request.method != "GET":
+                            route.continue_()
+                            return
+                        # Evaluate the form while the startup session probe is
+                        # still outstanding, before returning its 401 response.
+                        observed.append((page.locator("#token").is_disabled(),
+                                         page.locator("#login-submit").is_disabled()))
+                        route.fulfill(status=401, content_type="application/json",
+                                      body='{"error":"authentication_required"}')
+
+                    page.route("**/api/session", intercept)
+                    page.reload()
+                    expect(page.locator("#login-submit")).to_be_enabled()
+                    self.assertEqual(observed, [(True, True)])
+                    page.locator("#token").fill(token)
+                    page.locator("#login-submit").click()
+                    expect(page.locator("#workspace")).to_be_visible()
+                    self.assertEqual(dialogs, [])
+                    self.assertEqual(outside, [])

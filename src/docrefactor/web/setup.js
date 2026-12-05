@@ -10,6 +10,7 @@ function message(value){$("message").textContent=value;}
 function element(tag,value){const node=document.createElement(tag);node.textContent=value;return node;}
 function indices(){return [...$("root-list").querySelectorAll("input:checked")].map(node=>Number(node.value));}
 function controls(){
+  $("token").disabled=busy;$("login-submit").disabled=busy;
   $("candidates").disabled=busy||completed;
   $("preview").disabled=busy||completed||!indices().length;
   $("create").disabled=busy||completed||!proposal||!$("confirm").checked;

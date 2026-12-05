@@ -6,6 +6,8 @@ import {createDiagnosticsUI} from "./diagnostics-ui.js";
 const $ = id => document.getElementById(id);
 let lang = "en", csrf = "", parent = ".", term = "", after = null, scanId = null, lastReport = null;
 let sessionEpoch = 0, viewEpoch = 0, scopeEpoch = 0;
+let loginReady=false, loginBusy=false;
+function loginControls(){const disabled=!loginReady||loginBusy;$("token").disabled=disabled;$("login-submit").disabled=disabled;}
 let policyData=null, proposal=null, previewEpoch=0, compareEpoch=0, compareAfter=null, compareData=null;
 let job = null, operation = null, driveRequested = false;
 const t = key => translateKey(lang, key);
@@ -41,7 +43,7 @@ function showLogin(){
   for(const id of ["root","policy-root","compare-root","compare-base","compare-target","metrics","entries","duplicate-results","policy-rules"])$(id).replaceChildren();
   evidenceUI.setCapabilities(null,null);policyData=null;$("policy-revision").textContent="";$("policy-pattern").value="";clearProposal();clearComparison();clearEvidence();
   renderEfficiency(null);$("coverage").textContent="";$("issues").textContent="";$("path").textContent=".";
-  $("duplicate-panel").hidden=true;$("more").hidden=true;msg("");
+  $("duplicate-panel").hidden=true;$("more").hidden=true;loginControls();msg("");
 }
 function showWorkspace(){ $("workspace").hidden=false;$("login").hidden=true;}
 function metric(label,value){const node=make("div","","metric");node.append(make("span",t(label)),make("strong",String(value)));return node;}
@@ -306,7 +308,15 @@ $("compare-form").addEventListener("submit",event=>{event.preventDefault();run((
 $("compare-form").addEventListener("change",clearComparison);
 $("compare-more").addEventListener("click",()=>run(()=>loadComparison(false)));
 $("lang").addEventListener("change",()=>{lang=$("lang").value;translate();if(scanId&&!$("workspace").hidden)run(()=>loadPage(true));});
-$("login-form").addEventListener("submit",event=>{event.preventDefault();run(async()=>{const token=$("token").value;$("token").value="";csrf=(await api("/api/session",{token})).csrf;await setup();});});
+$("login-form").addEventListener("submit",event=>{
+  event.preventDefault();
+  if(!loginReady||loginBusy)return;
+  loginBusy=true;loginControls();
+  run(async()=>{
+    try{const token=$("token").value;$("token").value="";csrf=(await api("/api/session",{token})).csrf;await setup();}
+    finally{loginBusy=false;loginControls();}
+  });
+});
 $("logout").addEventListener("click",()=>run(async()=>{await api("/api/logout",{});showLogin();}));
 $("scan").addEventListener("click",()=>run(()=>driveScan(true)));
 $("resume").addEventListener("click",()=>run(()=>driveScan(false)));
@@ -319,4 +329,4 @@ $("search-form").addEventListener("submit",event=>{event.preventDefault();term=$
 $("clear").addEventListener("click",()=>{term="";$("term").value="";run(()=>loadPage(true));});
 $("more").addEventListener("click",()=>run(()=>loadPage(false)));
 translate();
-(async()=>{try{csrf=(await api("/api/session")).csrf;await setup();}catch{showLogin();}})();
+(async()=>{try{csrf=(await api("/api/session")).csrf;await setup();}catch{showLogin();}finally{loginReady=true;loginControls();}})();
