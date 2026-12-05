@@ -26,6 +26,8 @@ jobs:
       - run: docrefactor report synthetic-demo/docrefactor.toml
       - run: docrefactor tree synthetic-demo/docrefactor.toml --limit 2
       - run: docrefactor duplicates synthetic-demo/docrefactor.toml --confirm-read
+      - if: matrix.python == '3.12'
+        run: python -m docrefactor.benchmark synthetic-scale --files 1000 --modified 100
       - run: python -m pip install ".[server]"
       - run: python -m pip check
       - run: python -m unittest discover -s tests -p test_api.py -v
