@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -103,11 +102,23 @@ class ExtractionTests(unittest.TestCase):
         self.assertTrue(result["references_truncated"])
 
     def test_worker_timeout_and_invalid_result(self) -> None:
-        with patch("docrefactor.extraction.subprocess.run",
-                   side_effect=subprocess.TimeoutExpired("synthetic", 10)):
+        with patch("docrefactor.extraction.bounded_worker",
+                   side_effect=AuditError("extraction_timeout")):
             with self.assertRaisesRegex(AuditError, "extraction_timeout"):
                 run_worker(b"synthetic", "text")
-        with patch("docrefactor.extraction.subprocess.run",
-                   return_value=subprocess.CompletedProcess([], 0, b'{"signals":{}}')):
+        with patch("docrefactor.extraction.bounded_worker", return_value=b'{"signals":{}}'):
             with self.assertRaisesRegex(AuditError, "extraction_worker_failed"):
                 run_worker(b"synthetic", "text")
+
+    def test_worker_json_duplicate_nested_and_nonfinite_rejected(self) -> None:
+        for raw in (b'{"error":"unsupported_text_encoding","error":"file_size_limit"}',
+                    b"[" * 2000 + b"]" * 2000, b'{"characters":NaN}'):
+            with self.subTest(length=len(raw)), patch("docrefactor.extraction.bounded_worker", return_value=raw):
+                with self.assertRaisesRegex(AuditError, "extraction_worker_failed"):
+                    run_worker(b"synthetic", "text")
+        with patch("docrefactor.extraction.bounded_worker") as child:
+            with self.assertRaisesRegex(AuditError, "invalid_extraction_worker_request"):
+                run_worker(b"x" * (1024**2 + 1), "text")
+            with self.assertRaisesRegex(AuditError, "invalid_extraction_worker_request"):
+                run_worker(b"synthetic", "unsupported")
+            child.assert_not_called()

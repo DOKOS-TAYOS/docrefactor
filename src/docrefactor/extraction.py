@@ -9,7 +9,6 @@ import json
 import os
 import posixpath
 import sqlite3
-import subprocess
 import sys
 import uuid
 from pathlib import PurePosixPath
@@ -19,6 +18,7 @@ from .duplicates import read_exact, verified_open
 from .inventory import now, select_scan, source_id
 from .storage import database
 from .text_worker import MAX_BYTES, MAX_LINKS
+from .worker_transport import bounded_worker
 
 MAX_OUTPUT = 2 * 1024 * 1024
 WORKER_SECONDS = 10
@@ -59,6 +59,8 @@ def extraction_capabilities() -> dict[str, object]:
         "pdf_status": pdf_status,
         "max_file_bytes": MAX_BYTES,
         "worker_seconds": WORKER_SECONDS,
+        "worker_output_bytes": MAX_OUTPUT,
+        "parent_output_bounded": True,
         "linux_resource_limits": sys.platform == "linux",
         "os_sandbox": False,
     }
@@ -70,19 +72,27 @@ def run_worker(raw: bytes, adapter: str) -> dict[str, object]:
     # OS sandbox; parser code is trusted, pure Python and format-limited.
     env = {key: os.environ[key] for key in ("SYSTEMROOT", "WINDIR", "TEMP", "TMP")
            if key in os.environ}
+    if adapter not in ADAPTERS.values() or len(raw) > MAX_BYTES:
+        raise AuditError("invalid_extraction_worker_request")
+    output = bounded_worker(
+        [sys.executable, "-I", "-B", "-m", "docrefactor.text_worker", adapter],
+        raw, env, max_output=MAX_OUTPUT, timeout=WORKER_SECONDS,
+    )
+
+    def unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+        result: dict[str, object] = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("duplicate_worker_key")
+            result[key] = value
+        return result
+
+    def reject_constant(value: str) -> object:
+        raise ValueError("invalid_worker_constant")
+
     try:
-        completed = subprocess.run(
-            [sys.executable, "-I", "-B", "-m", "docrefactor.text_worker", adapter],
-            input=raw, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            timeout=WORKER_SECONDS, env=env, check=False,
-        )
-    except subprocess.TimeoutExpired as exc:
-        raise AuditError("extraction_timeout") from exc
-    if completed.returncode != 0 or len(completed.stdout) > MAX_OUTPUT:
-        raise AuditError("extraction_worker_failed")
-    try:
-        result = json.loads(completed.stdout)
-    except (ValueError, UnicodeError) as exc:
+        result = json.loads(output, object_pairs_hook=unique_object, parse_constant=reject_constant)
+    except (ValueError, UnicodeError, RecursionError) as exc:
         raise AuditError("extraction_worker_failed") from exc
     if not isinstance(result, dict):
         raise AuditError("extraction_worker_failed")
