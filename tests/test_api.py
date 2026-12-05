@@ -475,3 +475,21 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(code, 409)
         self.assertEqual(json.loads(raw)["error"], "setup_identity_changed")
         self.assertFalse(destination.exists())
+
+    def test_issue_view_requires_authentication_and_redacts_paths(self) -> None:
+        from docrefactor.demo import CONFIG
+
+        self.assertEqual(self.request("/api/issues")[0], 401)
+        path = self.workspace / "copy" / "hidden.secret"
+        path.write_text("synthetic")
+        (self.workspace / "docrefactor.toml").write_text(
+            CONFIG + '\n[[deny]]\noperation="scan"\nkind="extension"\npattern=".secret"\n')
+        self.login()
+        self.assertEqual(self.request("/api/scan", "POST", {})[0], 200)
+        code, _, raw = self.request("/api/issues")
+        self.assertEqual(code, 200, raw)
+        self.assertNotIn(b"hidden.secret", raw)
+        self.assertIn({"relative_path": None, "category": "restricted", "path_redacted": True},
+                      json.loads(raw)["items"])
+        self.assertEqual(self.request("/api/issues?parent=hidden.secret")[0], 409)
+        self.assertEqual(self.request("/api/issues?limit=101")[0], 409)

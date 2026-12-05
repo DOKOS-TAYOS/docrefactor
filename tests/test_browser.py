@@ -29,7 +29,7 @@ except ModuleNotFoundError as error:
 @unittest.skipIf(sync_playwright is None, "optional browser test dependencies not installed")
 class BrowserTests(unittest.TestCase):
     @contextmanager
-    def browser_case(self, *, active=True, two_roots=False, dismiss_confirmations=False, setup_mode=False):
+    def browser_case(self, *, active=True, two_roots=False, dismiss_confirmations=False, setup_mode=False, issue_fixture=False):
         with tempfile.TemporaryDirectory() as temp:
             workspace = Path(temp).resolve() / "workspace"
             initialize(workspace, synthetic=True)
@@ -52,6 +52,10 @@ class BrowserTests(unittest.TestCase):
                 (second / "other.txt").write_text("fictional second source")
                 config_path.write_text(config_path.read_text().replace(
                     'roots = ["./copy"]', 'roots = ["./copy", "./second"]'), encoding="utf-8")
+            if issue_fixture:
+                (workspace / "copy/engineering/project-a/hidden.secret").write_text("synthetic")
+                with config_path.open("a", encoding="utf-8") as stream:
+                    stream.write('\\n[[deny]]\\noperation="scan"\\nkind="extension"\\npattern=".secret"\\n')
             config = load_config(config_path)
             if setup_mode:
                 pass
@@ -516,5 +520,31 @@ class BrowserTests(unittest.TestCase):
             expect(page.locator("#login")).to_be_visible()
             expect(page.locator("#destination")).to_be_empty()
             expect(page.locator("#root-list")).to_be_empty()
+            self.assertEqual(dialogs, [])
+            self.assertEqual(outside, [])
+
+    def test_source_and_issue_diagnostics_clear_on_navigation_and_logout(self) -> None:
+        with self.browser_case(active=False, two_roots=True, issue_fixture=True) as (page, token, dialogs, outside, _):
+            self.login(page, token)
+            page.locator("#source-status-load").click()
+            expect(page.locator("#source-status-result")).to_contain_text("Matches recorded observation")
+            page.locator("#issue-load").click()
+            expect(page.locator("#issue-results")).to_contain_text("Restricted path (hidden)")
+            expect(page.locator("#issue-results")).not_to_contain_text("hidden.secret")
+            page.locator("#job-events-load").click()
+            expect(page.locator("#job-event-results")).to_contain_text("Finished")
+            page.locator("#root").select_option("1")
+            expect(page.locator("#entries")).to_contain_text("other.txt")
+            expect(page.locator("#issue-results")).to_be_empty()
+            expect(page.locator("#source-status-result")).to_be_empty()
+            expect(page.locator("#job-event-results")).to_be_empty()
+            page.locator("#issue-load").click()
+            expect(page.locator("#issue-empty")).to_be_visible()
+            page.locator("#source-status-load").click()
+            expect(page.locator("#source-status-result")).to_contain_text("Matches recorded observation")
+            page.get_by_role("button", name="Sign out").click()
+            expect(page.locator("#source-status-result")).to_be_empty()
+            expect(page.locator("#issue-results")).to_be_empty()
+            expect(page.locator("#job-event-coverage")).to_be_empty()
             self.assertEqual(dialogs, [])
             self.assertEqual(outside, [])

@@ -2,6 +2,7 @@ import {translateKey} from "./translations.js";
 import {createOrganizationUI} from "./organization-ui.js";
 import {createEvidenceUI} from "./evidence-ui.js";
 import {createVersionsUI} from "./versions-ui.js";
+import {createDiagnosticsUI} from "./diagnostics-ui.js";
 const $ = id => document.getElementById(id);
 let lang = "en", csrf = "", parent = ".", term = "", after = null, scanId = null, lastReport = null;
 let sessionEpoch = 0, viewEpoch = 0, scopeEpoch = 0;
@@ -13,6 +14,7 @@ const controllerServices = {$, t, make: (...args)=>make(...args), metric, api, a
 const organizationUI = createOrganizationUI(controllerServices);
 const evidenceUI = createEvidenceUI(controllerServices);
 const versionsUI = createVersionsUI(controllerServices);
+const diagnosticsUI = createDiagnosticsUI({...controllerServices,getParent:()=>parent,getTerm:()=>term});
 const {clearOrganization, renderOrganization, renderAnswer} = organizationUI;
 const {supportedExtension,renderFormatCapabilities,clearPermissions,clearExtraction,clearSaved,clearDependencies,
   renderPermissions,renderExtraction,renderSaved,renderDependencies,extractItem,openSaved,openDependencies} = evidenceUI;
@@ -20,7 +22,7 @@ const {clearVersions,renderVersions,openVersions} = versionsUI;
 function clearEvidence(){clearPermissions();clearExtraction();clearSaved();clearDependencies();clearVersions();clearOrganization();}
 const msg = value => { $("message").textContent = value; };
 const make = (tag, text, cls) => {const node=document.createElement(tag);node.textContent=text;if(cls)node.className=cls;return node;};
-function translate(){document.documentElement.lang=lang;document.querySelectorAll("[data-t]").forEach(node=>{node.textContent=t(node.dataset.t);});$("term").placeholder=t("search");$("term").setAttribute("aria-label",t("search"));if(lastReport)renderReport(lastReport);renderJob();renderPolicies();renderProposal();renderComparisonSummary();renderPermissions();renderExtraction();renderSaved();renderDependencies();renderVersions();renderFormatCapabilities();renderOrganization();renderAnswer();const all=$("policy-root").querySelector("option[value=\"\"]");if(all)all.textContent=t("allRoots");}
+function translate(){document.documentElement.lang=lang;document.querySelectorAll("[data-t]").forEach(node=>{node.textContent=t(node.dataset.t);});$("term").placeholder=t("search");$("term").setAttribute("aria-label",t("search"));if(lastReport)renderReport(lastReport);renderJob();renderPolicies();renderProposal();renderComparisonSummary();renderPermissions();renderExtraction();renderSaved();renderDependencies();renderVersions();renderFormatCapabilities();renderOrganization();renderAnswer();diagnosticsUI.render();const all=$("policy-root").querySelector("option[value=\"\"]");if(all)all.textContent=t("allRoots");}
 async function api(path, body) {
   const epoch=sessionEpoch, scope=scopeEpoch;
   const options = {credentials:"same-origin",cache:"no-store"};
@@ -34,7 +36,7 @@ async function api(path, body) {
 }
 function showLogin(){
   sessionEpoch++;scopeEpoch++;viewEpoch++;csrf="";lastReport=null;scanId=null;parent=".";term="";after=null;
-  job=null;operation=null;driveRequested=false;renderJob();
+  job=null;operation=null;driveRequested=false;diagnosticsUI.clear();renderJob();
   $("workspace").hidden=true;$("login").hidden=false;$("token").value="";$("term").value="";
   for(const id of ["root","policy-root","compare-root","compare-base","compare-target","metrics","entries","duplicate-results","policy-rules"])$(id).replaceChildren();
   evidenceUI.setCapabilities(null,null);policyData=null;$("policy-revision").textContent="";$("policy-pattern").value="";clearProposal();clearComparison();clearEvidence();
@@ -47,6 +49,7 @@ function renderEfficiency(data){const node=$("metadata-efficiency");node.hidden=
 function renderReport(data){renderEfficiency(data);lastReport=data;$("metrics").replaceChildren(metric("files",data.counts.file||0),metric("folders",data.counts.directory||0),metric("bytes",data.logical_file_bytes.toLocaleString(lang)),metric("status",t(data.status)));$("coverage").textContent="ACL: "+t("unknown")+" · "+t("unknown")+" (content)";$("issues").textContent=t("issues")+": "+(Object.entries(data.issues).map(([k,v])=>k+": "+v).join(" · ")||"0");}
 async function refresh(){
   const epoch=sessionEpoch, scope=scopeEpoch;
+  diagnosticsUI.clear();
   try{
     const data=await api("/api/report");renderReport(data);scanId=data.scan_id;await loadPage(true);
   }catch(error){
@@ -70,10 +73,10 @@ async function setup(){
     if(epoch===sessionEpoch)showWorkspace();
   }finally{if(epoch===sessionEpoch){operation=null;renderJob();}}
 }
-function clearResults(){parent=".";term="";after=null;$("term").value="";$("duplicate-panel").hidden=true;$("duplicate-results").replaceChildren();clearEvidence();}
+function clearResults(){diagnosticsUI.clear();parent=".";term="";after=null;$("term").value="";$("duplicate-panel").hidden=true;$("duplicate-results").replaceChildren();clearEvidence();}
 async function loadPage(reset){
   const view=++viewEpoch;
-  if(reset){after=null;$("entries").replaceChildren();}
+  if(reset){diagnosticsUI.clear();after=null;$("entries").replaceChildren();}
   $("more").hidden=true;
   const params=new URLSearchParams({root:$("root").value,limit:"100",after:after||""});
   if(scanId)params.set("scan_id",scanId);
@@ -124,6 +127,7 @@ function renderJob(){
   const active=job?.state==="active", busy=operation!==null;
   $("job-panel").hidden=!job;
   $("scan").disabled=busy||active;
+  diagnosticsUI.updateControls(busy);
   organizationUI.updateControls(busy,active,lastReport);
   evidenceUI.updateControls(busy,active,lastReport);
   versionsUI.updateControls(busy,active);
@@ -151,7 +155,7 @@ async function refreshJobs(){
 async function driveScan(create){
   if(operation!==null)return;
   const epoch=sessionEpoch;
-  operation="scan";driveRequested=true;renderJob();
+  diagnosticsUI.clear();operation="scan";driveRequested=true;renderJob();
   try{
     if(create){
       job=await api("/api/jobs/start",{});
@@ -176,7 +180,7 @@ async function driveScan(create){
 async function cancelScan(){
   if(operation!==null||job?.state!=="active"||!window.confirm(t("cancelConfirm")))return;
   const epoch=sessionEpoch;
-  operation="cancel";renderJob();
+  diagnosticsUI.clear();operation="cancel";renderJob();
   try{
     job=await api("/api/jobs/"+encodeURIComponent(job.scan_id)+"/cancel",{});
   }finally{

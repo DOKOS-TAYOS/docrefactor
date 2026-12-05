@@ -30,6 +30,7 @@ from .recovery import backup, verify, stage, rehearse
 from .retention import preview as retention_preview
 from .sources import preview as source_preview, create as source_create, status as source_status
 from .changeset import inspect_changes
+from .diagnostics import issues
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -38,6 +39,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     for command in ("init", "demo", "check", "scan", "report"):
         sub.add_parser(command).add_argument("path", type=Path)
+    issue_parser = sub.add_parser("issues")
+    issue_parser.add_argument("path", type=Path)
+    issue_parser.add_argument("--root", type=int, default=0)
+    issue_parser.add_argument("--scan-id")
+    issue_parser.add_argument("--parent", default=".")
+    issue_parser.add_argument("--after", type=int, default=0)
+    issue_parser.add_argument("--limit", type=int, default=50)
     changes = sub.add_parser("inspect-changes")
     changes.add_argument("path", type=Path)
     changes.add_argument("baseline")
@@ -231,6 +239,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "extraction": extraction_capabilities(),
                     "sensitivity_review": review_capabilities(),
                 }
+            elif args.command == "issues":
+                result = issues(config, args.root, scan_id=args.scan_id, parent=args.parent,
+                                after=args.after, limit=args.limit)
             elif args.command == "inspect-changes":
                 result = inspect_changes(config, args.baseline, args.item, root_index=args.root,
                                          confirmed=args.confirm)

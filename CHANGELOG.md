@@ -53,3 +53,4 @@
 - Report observed root identity and reject comparison/materialization across changed or unknown root identities.
 - Add bounded targeted metadata change observations against the latest complete inventory without publishing a partial snapshot.
 - Add a separate authenticated graphical setup process for a new workspace from launch-authorized source candidates.
+- Expose scoped source identity, directory issue and job-event diagnostics with redaction and view lifecycle cleanup.

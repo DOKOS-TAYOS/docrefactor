@@ -27,6 +27,7 @@ from .extraction import extract, extraction_capabilities
 from .evidence import dependencies, get_evidence, record, review, review_history, review_capabilities
 from .versions import candidates, compare_content, designate
 from .inventory import report, scan
+from .diagnostics import issues
 from .jobs import MAX_BATCH, cancel_job, job_events, job_status, list_jobs, start_job, step_job
 from .query import page
 from .policy import approve, describe, preview
@@ -99,7 +100,8 @@ def create_app(config_path: Path, token: str, port: int = 8765) -> ASGIApp:
     def asset(name: str) -> Response:
         allowed = {"app.js": "text/javascript", "translations.js": "text/javascript",
                    "organization-ui.js": "text/javascript", "evidence-ui.js": "text/javascript",
-                   "versions-ui.js": "text/javascript", "style.css": "text/css"}
+                   "versions-ui.js": "text/javascript", "diagnostics-ui.js": "text/javascript",
+                   "style.css": "text/css"}
         if name not in allowed:
             raise HTTPException(404)
         return Response(files("docrefactor").joinpath("web", name).read_bytes(),
@@ -176,6 +178,12 @@ def create_app(config_path: Path, token: str, port: int = 8765) -> ASGIApp:
     def get_report(request: Request) -> dict[str, object]:
         sessions.authenticate(request)
         return report(config())
+
+    @app.get("/api/issues")
+    def inventory_issues(request: Request, root: int = 0, scan_id: str | None = None,
+                         parent: str = ".", after: int = 0, limit: int = 50) -> dict[str, object]:
+        sessions.authenticate(request)
+        return issues(config(), root, scan_id=scan_id, parent=parent, after=after, limit=limit)
 
     @app.get("/api/tree")
     def tree(

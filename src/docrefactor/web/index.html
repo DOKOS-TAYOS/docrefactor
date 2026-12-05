@@ -53,6 +53,10 @@
         <p id="coverage" class="sub"></p>
         <p id="metadata-efficiency" class="sub" hidden></p>
         <p id="issues" class="sub"></p>
+        <div class="actions"><button id="job-events-load" class="secondary" data-t="jobEvents">Load job events</button></div>
+        <p id="job-event-coverage" class="sub"></p>
+        <div class="table-wrap"><table><thead><tr><th data-t="event">Event</th><th data-t="checkpoints">Checkpoint</th><th data-t="attempted">Attempted</th><th data-t="pending">Pending</th><th data-t="elapsedMs">Elapsed (ms)</th><th data-t="fallback">Fallback</th></tr></thead><tbody id="job-event-results"></tbody></table></div>
+        <button id="job-event-more" class="secondary" data-t="more" hidden>Load more</button>
       </section>
       <section class="panel">
         <div class="heading"><h2 data-t="explore">Explore</h2>
@@ -68,6 +72,11 @@
             <button id="clear" type="button" class="secondary" data-t="clear">Clear</button>
           </form>
         </div>
+        <div class="actions"><button id="source-status-load" class="secondary" data-t="loadSourceStatus">Check source identity</button><button id="issue-load" class="secondary" data-t="loadIssues">Load directory issues</button></div>
+        <p id="source-status-result" class="sub" role="status"></p>
+        <p id="issue-location" class="path"></p><p id="issue-empty" class="sub" data-t="noRecordedIssues" hidden>No recorded issues in this directory.</p>
+        <div class="table-wrap"><table><thead><tr><th data-t="name">Name</th><th data-t="issueCategory">Issue</th></tr></thead><tbody id="issue-results"></tbody></table></div>
+        <button id="issue-more" class="secondary" data-t="more" hidden>Load more</button>
         <p id="format-capabilities" class="sub"></p>
         <div class="table-wrap">
           <table><thead><tr><th data-t="name">Name</th><th data-t="kind">Type</th><th data-t="size">Bytes</th><th data-t="analysisAction">Analysis</th></tr></thead>
