@@ -28,6 +28,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from .core import AuditError, Config, load_config
 from .duplicates import duplicates
 from .extraction import extract
+from .evidence import dependencies, get_evidence, record, review
 from .inventory import report, scan
 from .jobs import MAX_BATCH, cancel_job, job_status, list_jobs, start_job, step_job
 from .query import page
@@ -208,6 +209,19 @@ class ExtractionRequest(BaseModel):
     root: int = Field(default=0, ge=0)
     scan_id: str | None = Field(default=None, max_length=36)
     max_file_bytes: int = Field(default=1024**2, ge=0, le=1024**2)
+
+
+class EvidenceRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    confirmed: bool
+    item_id: str = Field(min_length=36, max_length=36)
+    root: int = Field(default=0, ge=0)
+    scan_id: str | None = Field(default=None, max_length=36)
+
+
+class SensitivityReviewRequest(EvidenceRequest):
+    evidence_digest: str = Field(min_length=64, max_length=64)
+    label: str = Field(min_length=2, max_length=2)
 
 
 class PermissionRequest(BaseModel):
@@ -404,6 +418,34 @@ def create_app(config_path: Path, token: str, port: int = 8765) -> ASGIApp:
                 config(), body.item_id, root_index=body.root, scan_id=body.scan_id,
                 confirm_read=body.confirmed, max_file_bytes=body.max_file_bytes,
             )
+
+    @app.post("/api/evidence/record")
+    def record_evidence(body: EvidenceRequest, request: Request) -> dict[str, object]:
+        sessions.authenticate(request, write=True)
+        with analysis():
+            return record(config(), body.item_id, root_index=body.root,
+                          scan_id=body.scan_id, confirmed=body.confirmed)
+
+    @app.get("/api/evidence")
+    def read_evidence(request: Request, item_id: str, root: int = 0,
+                      scan_id: str | None = None) -> dict[str, object]:
+        sessions.authenticate(request)
+        return get_evidence(config(), item_id, root_index=root, scan_id=scan_id)
+
+    @app.post("/api/evidence/review")
+    def review_evidence(body: SensitivityReviewRequest, request: Request) -> dict[str, object]:
+        sessions.authenticate(request, write=True)
+        with analysis():
+            return review(config(), body.item_id, body.evidence_digest, body.label,
+                          root_index=body.root, scan_id=body.scan_id, confirmed=body.confirmed)
+
+    @app.get("/api/dependencies")
+    def get_dependencies(request: Request, item_id: str, root: int = 0,
+                         scan_id: str | None = None, direction: str = "incoming",
+                         after: int = 0, limit: int = 50) -> dict[str, object]:
+        sessions.authenticate(request)
+        return dependencies(config(), item_id, root_index=root, scan_id=scan_id,
+                            direction=direction, after=after, limit=limit)
 
     @app.post("/api/permissions")
     def inspect_permissions(body: PermissionRequest, request: Request) -> dict[str, object]:

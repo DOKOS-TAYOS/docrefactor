@@ -108,48 +108,56 @@ def extract(config: Config, item_id: str, *, root_index: int = 0,
     if (not valid_id or not 0 <= root_index < len(config.roots)
             or type(max_file_bytes) is not int or not 0 <= max_file_bytes <= MAX_BYTES):
         raise AuditError("invalid_extraction_request")
+    with database(config.state, create=False, config=config) as db:
+        return extract_in_snapshot(db, config, item_id, root_index=root_index,
+                                   scan_id=scan_id, max_file_bytes=max_file_bytes)
+
+
+def extract_in_snapshot(db: sqlite3.Connection, config: Config, item_id: str, *,
+                        root_index: int, scan_id: str | None,
+                        max_file_bytes: int = MAX_BYTES) -> dict[str, object]:
+    """Internal adapter; caller owns confirmation and scoped DB transaction."""
     root = config.roots[root_index]
     source = source_id(root)
-    with database(config.state, create=False, config=config) as db:
-        snapshot = select_scan(db, config, scan_id)
-        scan_id = snapshot["id"]
-        row = db.execute(
-            "SELECT * FROM entries WHERE scan_id=? AND source_id=? AND item_id=?",
-            (scan_id, source, item_id),
-        ).fetchone()
-        if row is None:
-            raise AuditError("unknown_item_for_current_scope")
-        relative = row["relative_path"]
-        if not config.allows("read", root_index, relative, directory=row["kind"] == "directory"):
-            raise AuditError("read_restricted")
-        if row["kind"] != "file" or row["nlink"] != 1:
-            raise AuditError("unsupported_extraction_item")
-        suffix = PurePosixPath(relative).suffix.casefold()
-        if suffix not in {".txt", ".md", ".markdown"}:
-            raise AuditError("unsupported_extraction_format")
-        if row["size"] > max_file_bytes:
-            raise AuditError("file_size_limit")
-        root_row = db.execute(
-            "SELECT device FROM entries WHERE scan_id=? AND source_id=? AND relative_path='.'",
-            (scan_id, source),
-        ).fetchone()
-        if root_row is None or root_row["device"] != row["device"]:
-            raise AuditError("mount_boundary")
-        with verified_open(db, scan_id, root, source, row) as stream:
-            raw = read_exact(stream, row["size"])
-        adapter = "markdown" if suffix in {".md", ".markdown"} else "text"
-        data = run_worker(raw, adapter)
-        refs = [resolve_reference(db, config, scan_id, source, root_index, relative, ref)
-                for ref in data["references"]]
-        return {
-            "status": "completed", "scan_id": scan_id, "root_index": root_index,
-            "item_id": item_id, "observed_at": now(), "adapter": adapter + "_utf8_v1",
-            "bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest(),
-            "characters": data["characters"], "lines": data["lines"],
-            "signals": data["signals"], "sensitivity": "unclassified",
-            "sensitivity_coverage": "heuristic_only", "requires_human_review": True,
-            "reference_coverage": "limited_inline_markdown" if adapter == "markdown" else "not_evaluated",
-            "references_truncated": data["references_truncated"], "references": refs,
-            "inventory_status": snapshot["status"], "content_persisted": False,
-            "external_access": False, "egress_authorized": False, "eligible_for_removal": False,
-        }
+    snapshot = select_scan(db, config, scan_id)
+    scan_id = snapshot["id"]
+    row = db.execute(
+        "SELECT * FROM entries WHERE scan_id=? AND source_id=? AND item_id=?",
+        (scan_id, source, item_id),
+    ).fetchone()
+    if row is None:
+        raise AuditError("unknown_item_for_current_scope")
+    relative = row["relative_path"]
+    if not config.allows("read", root_index, relative, directory=row["kind"] == "directory"):
+        raise AuditError("read_restricted")
+    if row["kind"] != "file" or row["nlink"] != 1:
+        raise AuditError("unsupported_extraction_item")
+    suffix = PurePosixPath(relative).suffix.casefold()
+    if suffix not in {".txt", ".md", ".markdown"}:
+        raise AuditError("unsupported_extraction_format")
+    if row["size"] > max_file_bytes:
+        raise AuditError("file_size_limit")
+    root_row = db.execute(
+        "SELECT device FROM entries WHERE scan_id=? AND source_id=? AND relative_path='.'",
+        (scan_id, source),
+    ).fetchone()
+    if root_row is None or root_row["device"] != row["device"]:
+        raise AuditError("mount_boundary")
+    with verified_open(db, scan_id, root, source, row) as stream:
+        raw = read_exact(stream, row["size"])
+    adapter = "markdown" if suffix in {".md", ".markdown"} else "text"
+    data = run_worker(raw, adapter)
+    refs = [resolve_reference(db, config, scan_id, source, root_index, relative, ref)
+            for ref in data["references"]]
+    return {
+        "status": "completed", "scan_id": scan_id, "root_index": root_index,
+        "item_id": item_id, "observed_at": now(), "adapter": adapter + "_utf8_v1",
+        "bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest(),
+        "characters": data["characters"], "lines": data["lines"],
+        "signals": data["signals"], "sensitivity": "unclassified",
+        "sensitivity_coverage": "heuristic_only", "requires_human_review": True,
+        "reference_coverage": "limited_inline_markdown" if adapter == "markdown" else "not_evaluated",
+        "references_truncated": data["references_truncated"], "references": refs,
+        "inventory_status": snapshot["status"], "content_persisted": False,
+        "external_access": False, "egress_authorized": False, "eligible_for_removal": False,
+    }

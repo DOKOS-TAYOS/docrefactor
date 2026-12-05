@@ -219,3 +219,26 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(status, 200, body)
         self.assertEqual(json.loads(body)["sensitivity"], "unclassified")
         self.assertFalse(json.loads(body)["egress_authorized"])
+
+    def test_evidence_review_and_dependencies_boundaries(self) -> None:
+        self.assertEqual(self.request("/api/evidence?item_id=x")[0], 401)
+        self.login()
+        self.assertEqual(self.request("/api/scan", "POST", {})[0], 200)
+        item = json.loads(self.request("/api/search?term=notes.md")[2])["items"][0]["item_id"]
+        request = {"item_id": item, "confirmed": True}
+        self.assertEqual(self.request("/api/evidence/record", "POST", request, csrf=False)[0], 403)
+        self.assertEqual(self.request("/api/evidence/record", "POST", {**request, "confirmed": False})[0], 409)
+        status, _, body = self.request("/api/evidence/record", "POST", request)
+        self.assertEqual(status, 200, body)
+        result = json.loads(body)
+        self.assertEqual(json.loads(self.request("/api/evidence?item_id=" + item)[2]), result)
+        review = {**request, "evidence_digest": result["evidence_digest"], "label": "S3"}
+        self.assertEqual(self.request("/api/evidence/review", "POST", review, csrf=False)[0], 403)
+        self.assertEqual(self.request("/api/evidence/review", "POST", {**review, "label": "S0"})[0], 409)
+        status, _, body = self.request("/api/evidence/review", "POST", review)
+        self.assertEqual(status, 200, body)
+        self.assertEqual(json.loads(body)["review"]["label"], "S3")
+        self.assertFalse(json.loads(body)["egress_authorized"])
+        route = "/api/dependencies?item_id=" + item
+        self.assertEqual(self.request(route, authenticated=False)[0], 401)
+        self.assertFalse(json.loads(self.request(route)[2])["absence_proven"])

@@ -73,6 +73,8 @@ pattern = ".txt"
         cfg = load_config(self.config)
         scan(cfg)
         with closing(sqlite3.connect(cfg.state / "inventory.sqlite3")) as db, db:
+            for table in ("sensitivity_reviews", "reference_edges", "document_evidence", "evidence_sources"):
+                db.execute("DROP TABLE " + table)
             db.execute("DROP TABLE policy_revisions")
             db.execute("DROP TABLE scan_queue")
             db.execute("DROP TABLE scan_roots")
@@ -82,5 +84,5 @@ pattern = ".txt"
             db.execute("PRAGMA user_version=1")
         scan(cfg)
         with closing(sqlite3.connect(cfg.state / "inventory.sqlite3")) as db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 4)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 5)
             self.assertEqual(db.execute("SELECT COUNT(*) FROM scans").fetchone()[0], 2)

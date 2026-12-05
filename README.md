@@ -176,3 +176,32 @@ files and unsupported encodings/formats are rejected or marked unresolved.
 The authenticated POST /api/extract endpoint requires CSRF and confirmation.
 
 The bilingual browser now exposes permission pages for the selected source and a per-file Analyze text button in the inventory tree/search for supported extensions. Each action requires explicit confirmation. Results are rendered as text, cleared on logout, source changes, completed rescans and managed policy approval, and are not persisted by these inspection endpoints.
+
+## Persistent derived evidence and sensitivity review
+
+After a scan, select an item ID and explicitly record a new local text
+analysis. This stores only derived evidence (including hash, metadata
+revision, bounded signal counts and reference statuses/target IDs), not
+document text, secret values or raw reference destinations.
+
+```sh
+docrefactor evidence-record synthetic-demo/docrefactor.toml ITEM_ID --confirm
+docrefactor evidence synthetic-demo/docrefactor.toml ITEM_ID
+docrefactor dependencies synthetic-demo/docrefactor.toml ITEM_ID --direction incoming
+docrefactor sensitivity-review synthetic-demo/docrefactor.toml ITEM_ID EVIDENCE_DIGEST S3 --confirm
+```
+
+The current scope and latest finalized scan are required. A rescan or
+policy change does not transfer historical reviews to the new inventory.
+An explicit new observation supersedes the previous observation in
+queries; earlier evidence remains stored privately. Human review is bound
+to the exact evidence digest and re-reads the document to verify its hash
+and analysis result. One review per observation; record a new observation
+to change it. Labels S2 (indeterminate), S3 (confidential), S4 (restricted)
+are available; S0/S1 are blocked while coverage is insufficient. Neither
+review nor an empty graph grants egress, access or removal. Historical
+evidence is not a live revalidation. No raw reference destination or
+dependency rewrite capability is stored. The authenticated API provides
+the same scoped operations. The state database contains sensitive derived
+evidence and must remain private; retention and deletion management are
+not yet implemented.
