@@ -78,3 +78,27 @@ class GoldCorpusTests(unittest.TestCase):
                            result["baseline_by_split"]["holdout"][label]["tp"])
         self.assertEqual(result["candidate_by_split"]["holdout"][label]["fp"],
                          result["baseline_by_split"]["holdout"][label]["fp"])
+
+    def test_v3_extended_coverage_and_unsupported_pii(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp).resolve() / "corpus-v3"
+            result = run(path, version=3)
+            self.assertTrue(result["contract_matches"], result["cases"])
+            self.assertEqual(len(result["cases"]), 55)
+            self.assertEqual(len(cases(2)), 39)
+            self.assertEqual(cases(3)[:39], cases(2))
+            self.assertEqual(result["pii_coverage"]["person_name"]["positive_documents"], 2)
+            self.assertEqual(result["pii_coverage"]["telephone_number"]["positive_documents"], 2)
+            for coverage in result["pii_coverage"].values():
+                self.assertFalse(coverage["supported"])
+                self.assertIsNone(coverage["recall"])
+                self.assertIsNone(coverage["precision"])
+            self.assertFalse(result["clearance_authorized"])
+            self.assertEqual(json.loads((path / "corpus-result.json").read_text()), result)
+            from docrefactor.extraction import pdf_availability
+            if pdf_availability() == "available":
+                rows = {row["name"]: row for row in result["cases"]}
+                for name in ("en-v3-annotation.pdf", "en-v3-metadata.pdf"):
+                    self.assertEqual(rows[name]["actual_status"], "partial")
+                    self.assertNotIn("credential_assignment", rows[name]["detected"])
+                self.assertEqual(rows["v3-page-limit.pdf"]["actual_error"], "pdf_page_limit")

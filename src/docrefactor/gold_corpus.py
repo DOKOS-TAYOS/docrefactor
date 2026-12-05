@@ -16,9 +16,10 @@ from pathlib import Path
 from .demo import CONFIG, initialize
 from .format_worker import A, CT, MAIN, REL, S, W
 
-CORPUS_VERSION = 2
-SUPPORTED_VERSIONS = (1, 2)
+CORPUS_VERSION = 3
+SUPPORTED_VERSIONS = (1, 2, 3)
 CLASSES = ("email_pattern", "credential_assignment", "private_key_marker")
+PII_CLASSES = ("person_name", "telephone_number", "postal_address", "government_identifier", "bank_account")
 
 
 @dataclass(frozen=True)
@@ -31,6 +32,7 @@ class Case:
     expected_error: str | None = None
     references: tuple[str, ...] = ()
     note: str = ""
+    pii: tuple[str, ...] = ()
 
 
 def text(value: str) -> bytes:
@@ -143,7 +145,7 @@ def cases(version: int = CORPUS_VERSION) -> tuple[Case, ...]:
     original = cases_v1()
     if version == 1:
         return original
-    return original + (
+    v2 = original + (
         Case("es-v2-clave.txt", "es", text("Clave de acceso: ficticia-42"),
              ("credential_assignment",), note="Alternate Spanish credential label."),
         Case("en-v2-passphrase.txt", "en", text("Passphrase: fictional-long phrase"),
@@ -182,6 +184,91 @@ def cases(version: int = CORPUS_VERSION) -> tuple[Case, ...]:
              references=("observed_target",) * 128, note="Known truncated reference list."),
     )
 
+    if version == 2:
+        return v2
+    return v2 + cases_v3()
+
+
+def pdf_objects(objects: list[bytes], *, trailer_extra: bytes = b"") -> bytes:
+    """Independent deterministic PDF structure with classic cross-reference table."""
+    raw = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for index, obj in enumerate(objects, 1):
+        offsets.append(len(raw))
+        raw.extend(f"{index} 0 obj\n".encode() + obj + b"\nendobj\n")
+    start = len(raw)
+    raw.extend(f"xref\n0 {len(objects)+1}\n0000000000 65535 f \n".encode())
+    for offset in offsets:
+        raw.extend(f"{offset:010d} 00000 n \n".encode())
+    raw.extend(f"trailer\n<< /Size {len(objects)+1} /Root 1 0 R ".encode()
+               + trailer_extra + f" >>\nstartxref\n{start}\n%%EOF\n".encode())
+    return bytes(raw)
+
+
+def pdf_hidden(*, annotation: bool) -> bytes:
+    """Fictional marker outside the visible text layer."""
+    return pdf_objects([
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Contents 4 0 R"
+        + (b" /Annots [5 0 R]" if annotation else b"") + b" >>",
+        b"<< /Length 0 >>\nstream\n\nendstream",
+        b"<< /Type /Annot /Subtype /Text /Rect [20 20 40 40] /Contents (token=fictional-note) >>"
+        if annotation else b"<< /Title (password=fictional-metadata) >>",
+    ], trailer_extra=b"" if annotation else b"/Info 5 0 R")
+
+
+def pdf_many_pages() -> bytes:
+    kids = " ".join(f"{i} 0 R" for i in range(3, 104))
+    return pdf_objects([
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        f"<< /Type /Pages /Kids [{kids}] /Count 101 >>".encode(),
+        *[b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>"] * 101,
+    ])
+
+
+def cases_v3() -> tuple[Case, ...]:
+    return (
+        Case("es-v3-person.txt", "es", text("Nombre ficticio: Persona Ejemplo Uno."),
+             pii=("person_name",)),
+        Case("en-v3-phone.txt", "en", text("Fictional telephone: +1 202 555 0142."),
+             pii=("telephone_number",)),
+        Case("es-v3-address.txt", "es", text("Dirección inventada: Calle Ficticia 0, Ciudad Ejemplo."),
+             pii=("postal_address",)),
+        Case("es-v3-id.txt", "es", text("Identificador de prueba no válido: DNI 00000000X."),
+             pii=("government_identifier",), note="Synthetic identifier-shaped value; no real person."),
+        Case("en-v3-bank.txt", "en", text("Fictional account identifier: IBAN XX00 TEST 0000 0000."),
+             pii=("bank_account",), note="Deliberately invalid country/checksum; identifier-shaped example."),
+        Case("en-v3-mixed.txt", "en", text("Fictional contact: contact@example.invalid; phone +1 202 555 0199."),
+             ("email_pattern",), pii=("telephone_number",)),
+        Case("es-v3-negative.txt", "es", text("El nombre de archivo y el número de versión no son datos personales."),
+             note="Generic discussion, no personal identifier."),
+        Case("en-v3-negative.txt", "en", text("Invoice 12345678, version 2026.1, postal service discussion."),
+             note="Numeric and contextual distractors."),
+        Case("en-v3-annotation.pdf", "en", pdf_hidden(annotation=True),
+             ("credential_assignment",), "partial", note="Annotation content is deliberately outside baseline coverage."),
+        Case("en-v3-metadata.pdf", "en", pdf_hidden(annotation=False),
+             ("credential_assignment",), "partial", note="Document information dictionary is outside baseline coverage."),
+        Case("v3-page-limit.pdf", "und", pdf_many_pages(), expected_status="rejected",
+             expected_error="pdf_page_limit"),
+        Case("en-v3-deleted.docx", "en", office("docx", {
+            "word/document.xml": f'<w:document xmlns:w="{W}"><w:body><w:p><w:del><w:r><w:delText>password=fictional-deleted</w:delText></w:r></w:del></w:p></w:body></w:document>',
+        }), ("credential_assignment",), "partial", note="Tracked deletion is still physically present."),
+        Case("en-v3-field.docx", "en", office("docx", {
+            "word/document.xml": f'<w:document xmlns:w="{W}"><w:body><w:p><w:r><w:instrText>token=fictional-field</w:instrText></w:r></w:p></w:body></w:document>',
+        }), ("credential_assignment",), "partial", note="Field instructions; never evaluated."),
+        Case("es-v3-footer.docx", "es", office("docx", {
+            "word/document.xml": f'<w:document xmlns:w="{W}"><w:body><w:p><w:r><w:t>Informe</w:t></w:r></w:p></w:body></w:document>',
+            "word/footer1.xml": f'<w:ftr xmlns:w="{W}"><w:p><w:r><w:t>Persona Ejemplo Dos</w:t></w:r></w:p></w:ftr>',
+        }), expected_status="partial", pii=("person_name",)),
+        Case("en-v3-comment.pptx", "en", office("pptx", {
+            "ppt/slides/slide1.xml": f'<a:p xmlns:a="{A}"><a:r><a:t>Meeting</a:t></a:r></a:p>',
+            "ppt/comments/comment1.xml": f'<a:p xmlns:a="{A}"><a:r><a:t>token=fictional-comment</a:t></a:r></a:p>',
+        }), ("credential_assignment",), "partial", note="Comment text in a selected part."),
+        Case("en-v3-active.docx", "und", office("docx", {"word/vbaProject.bin": "fictional inactive bytes"}),
+             expected_status="rejected", expected_error="office_active_or_embedded_content"),
+    )
+
 
 def create(path: Path, *, version: int = CORPUS_VERSION) -> dict[str, object]:
     """Create only a new synthetic workspace and independent manifest."""
@@ -200,11 +287,13 @@ def create(path: Path, *, version: int = CORPUS_VERSION) -> dict[str, object]:
             "expected_error": case.expected_error, "references": list(case.references),
             "note": case.note,
             **({"references_truncated": case.name == "en-v2-truncated.md",
-                "split": "holdout" if "-v2-" in case.name else "development"}
+                "split": "holdout" if "-v2-" in case.name else "extension" if "-v3-" in case.name or case.name.startswith("v3-") else "development"}
                if version >= 2 else {}),
+            **({"pii_positive": list(case.pii)} if version >= 3 else {}),
         })
     manifest = {"version": version, "synthetic_only": True,
-                "classes": list(CLASSES), "cases": rows}
+                "classes": list(CLASSES), "cases": rows,
+                **({"pii_classes": list(PII_CLASSES)} if version >= 3 else {})}
     (path / "gold-manifest.json").write_text(json.dumps(manifest, sort_keys=True, indent=2) + "\n",
                                             encoding="utf-8")
     return manifest

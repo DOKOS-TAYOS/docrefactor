@@ -16,7 +16,7 @@ from pathlib import Path
 
 from .core import AuditError, load_config
 from .extraction import extract, extraction_capabilities, pdf_availability
-from .gold_corpus import CLASSES, CORPUS_VERSION, SUPPORTED_VERSIONS, create
+from .gold_corpus import CLASSES, PII_CLASSES, CORPUS_VERSION, SUPPORTED_VERSIONS, create
 from .inventory import scan
 from .query import page
 
@@ -90,6 +90,7 @@ def run(path: Path, *, version: int = CORPUS_VERSION) -> dict[str, object]:
                                 and truncated == case.get("references_truncated", False),
             **({"references_truncated": truncated, "split": case["split"]}
                if version >= 2 else {}),
+            **({"pii_positive": case["pii_positive"]} if version >= 3 else {}),
             "seconds": round(elapsed, 6),
         })
     by_format = {}
@@ -111,6 +112,19 @@ def run(path: Path, *, version: int = CORPUS_VERSION) -> dict[str, object]:
         "source_bytes_verified_after_analysis": True, "model_calls": 0,
         "clearance_authorized": False,
     }
+    if version >= 3:
+        # Unsupported classes are not detector negatives. No precision,
+        # recall or clearance inference for an unimplemented capability.
+        result["pii_coverage"] = {
+            label: {"status": "not_evaluated", "positive_documents": sum(
+                label in row["pii_positive"] for row in rows),
+                "precision": None, "recall": None, "supported": False}
+            for label in PII_CLASSES
+        }
+        result["by_split"] = {
+            split: score([row for row in rows if row["split"] == split])
+            for split in ("development", "holdout", "extension")
+        }
     (path / "corpus-result.json").write_text(json.dumps(result, sort_keys=True, indent=2) + "\n",
                                              encoding="utf-8")
     return result

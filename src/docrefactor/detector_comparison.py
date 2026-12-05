@@ -13,7 +13,9 @@ import time
 from pathlib import Path
 
 from .corpus_benchmark import score
-from .gold_corpus import CORPUS_VERSION, cases
+from .gold_corpus import cases
+
+CORPUS_VERSION = 2
 from .text_worker import analyze_bytes
 
 # Compare a conservative additive lexical detector, not a placeholder
