@@ -132,3 +132,5 @@ SQLite v11 adds a scoped, paginated diagnostic event window: committed job state
 The optional HTTP server separates LocalGuard/Sessions and security headers into http_security.py, strict Pydantic request types into api_models.py, and routing/orchestration into server.py. Existing names remain imported by server.py for compatibility; no endpoint or security semantics changed. Focused security tests complement existing ASGI and browser tests.
 
 The state activation/retention design is recorded in STATE_RECOVERY_AND_RETENTION.md. A staged backup cannot safely establish an independent current policy/revocation anchor; active recovery and state deletion remain blocked pending the specified validation and approval gates.
+
+Frontend uses native ES modules served from an explicit same-origin asset allowlist: translations.js holds the bilingual dictionary, organization-ui.js owns organization/query view state and controls, app.js owns the shared session, operation gate and other controllers. No bundler, new dependency or API contract change.

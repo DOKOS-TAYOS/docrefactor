@@ -395,3 +395,14 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(result["items"][0]["event"], "started")
         self.assertFalse(result["includes_source_paths"])
         self.assertEqual(self.request(route + "?limit=0")[0], 409)
+
+    def test_frontend_module_allowlist_and_headers(self) -> None:
+        for name in ("app.js", "translations.js", "organization-ui.js"):
+            status, headers, raw = self.request("/assets/" + name)
+            self.assertEqual(status, 200)
+            self.assertIn("javascript", headers["content-type"])
+            self.assertEqual(headers["x-content-type-options"], "nosniff")
+            self.assertIn("script-src 'self'", headers["content-security-policy"])
+            self.assertTrue(raw)
+        self.assertEqual(self.request("/assets/unknown.js")[0], 404)
+        self.assertIn(b'type="module"', self.request("/")[2])
