@@ -1,0 +1,3 @@
+# Exact CPython 3.12 Linux x86_64 wheel; research only.
+# https://pypi.org/project/RapidFuzz/3.14.7/#files
+rapidfuzz==3.14.7 --hash=sha256:0dab0fd94a80613a9f3f5425e1f3dd4e0227c95deba776d64c1d4a7ac749bd45

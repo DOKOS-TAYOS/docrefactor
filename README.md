@@ -443,3 +443,5 @@ Corpus v3 (55 cases) adds explicitly unsupported PII categories, PDF annotation/
 Run python -m docrefactor.family_benchmark for the fictional 24-document/276-pair family evaluation. It compares current explicit version-marker name hints, an additive standard-library fuzzy name candidate, and word-trigram similarity at predeclared thresholds. Unknown lineage and content abstention remain distinct; no threshold is adopted or current version inferred.
 
 Run python -m docrefactor.pii_benchmark for the research-only comparison of shape and contextual identifier recognition on 20 exact-span fictional fixtures and the 55-document gold v3 corpus. Person names and postal addresses remain unsupported; no actual identifier validity or clearance is inferred.
+
+The Linux research-family profile (bash research/family/run.sh) compares hash-locked RapidFuzz with the standard-library name candidate on identical fictional pairs in a restricted offline runtime. No production dependency or selected threshold.
