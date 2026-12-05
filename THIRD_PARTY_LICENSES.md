@@ -36,3 +36,5 @@ Playwright 1.57.0 (Apache-2.0), pyee 13.0.1 (MIT), greenlet 3.5.1 (MIT AND PSF-2
 ## Optional Linux PDF profile
 
 pypdf 7.2.0, BSD-3-Clause, Python >=3.10; exact release metadata and upstream security documentation reviewed: https://pypi.org/project/pypdf/7.2.0/ and https://pypdf.readthedocs.io/en/stable/user/security.html. No extras (crypto/image/fonts/brotli) selected. Python >=3.11 needs no mandatory pypdf runtime dependency. The upstream wheel SHA-256 advertised by PyPI is 5edb9b033dd55cecead9303370e6854c1a3b979669bde1c46024cde0228405b1; normal pip installs are version-pinned, not hash-locked. No code vendored. Exact installed notices/SBOM, vulnerability and adversarial parser audit remain release gates. PDF runs only on Linux with worker resource limits; encrypted documents are rejected, not decrypted. OOXML adapters use the Python standard library (zipfile/Expat).
+
+Linux CI at 3f746126a2bdf5759af39c17ee2f1dbd5ef8299e installed the pinned PDF profile and passed pip check and all 11 format tests after install (including encrypted and blank PDF cases). This verifies installation and behavior, not a complete license/security audit of the installed artifact.

@@ -2,12 +2,12 @@
 
 The target is a modular Python application with SQLite, authenticated FastAPI/Pydantic API and locally served HTML/CSS/TypeScript. Analysis workers have read-only scoped access; parsers run with resource limits and isolation; models provide typed suggestions only. A deterministic egress gateway owns optional cloud credentials, authorization and budget. A separate executor owns explicitly approved reversible writes with durable intent/recovery. No mandatory external service or paid inference.
 
-Current code: core configuration/capabilities, storage schema v6, durable metadata scan jobs, synthetic fixture builder, CLI and optional local server. Each checkpoint commits atomically; interrupted scans can resume from the last committed checkpoint. Only finalized observations are exposed through inventory queries. Source identity derives from the configured canonical path, item identity from relative path; renames, replacements and physical aliases need later reconciliation. Logical bytes count every file name, including hardlink aliases. Issues mean partial coverage. Root directories count as entries. Unknown ACL/content are explicit. Scan limit counts attempted entries. SQLite is local only; filesystem topology cannot be certified automatically.
+Current code: core configuration/capabilities, storage schema v7, durable metadata scan jobs, synthetic fixture builder, CLI and optional local server. Each checkpoint commits atomically; interrupted scans can resume from the last committed checkpoint. Only finalized observations are exposed through inventory queries. Source identity derives from the configured canonical path, item identity from relative path; renames, replacements and physical aliases need later reconciliation. Logical bytes count every file name, including hardlink aliases. Issues mean partial coverage. Root directories count as entries. Unknown ACL/content are explicit. Scan limit counts attempted entries. SQLite is local only; filesystem topology cannot be certified automatically.
 
 Decisions:
 - Standard library runtime only for the foundation; defer web and parser dependencies until implemented and reviewed. unittest instead of pytest initially to avoid test dependencies; migrate when richer fixture/property tests justify it.
 - Python 3.11 minimum for tomllib; Windows/Linux CI targets. No support guarantee until CI passes.
-- Explicit duplicate analysis permits bounded local reads with metadata and directory revision checks; limited explicit UTF-8 text/Markdown analysis is available; no general-purpose content extraction. No executable actions, cloud adapters or simulated AI output.
+- Explicit duplicate analysis permits bounded local reads with metadata and directory revision checks; limited explicit UTF-8 text/Markdown and partial Office/PDF analysis are available; no general-purpose content extraction. No executable actions, cloud adapters or simulated AI output.
 - Local read-only trusted copies only; native permission observation and limited inline references are available, but effective ACL evaluation and complete dependency checks are future work. No source mutation based on metadata or hash alone.
 - Future connector methods must declare native identity, pagination, revision, ACL and conditional operation/recovery capabilities. Read and write credentials separated. Unsupported operations fail closed.
 - Do not copy private source or reuse unreviewed dependencies, model weights or assets.
@@ -83,8 +83,7 @@ observed, read-permitted relative targets can resolve to item IDs. No raw
 reference destinations or matched secret values leave the local analysis
 result. No model, network fetch, persistence of extracted content or
 authorization decision. Text signal counts are heuristics, never clearance.
-No PDF/Office/OCR/archive/HTML parsing yet; full adapters require additional
-format coverage, isolation and adversarial tests.
+The original text adapter does not parse PDF/Office/OCR/archive/HTML; later partial Office and optional Linux PDF adapters are documented below. Full format coverage, OCR, archive/HTML adapters and hardened isolation remain future work.
 
 The browser exposes native permission pages and single-item text analysis. It pins the inventory ID, confirms each request, shows native metadata as literal text and clears evidence on scope/source/session changes. Results are not a persistent graph or ACL history; no raw document text is rendered.
 
