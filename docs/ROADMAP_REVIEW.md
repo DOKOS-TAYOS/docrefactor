@@ -81,3 +81,7 @@ Code `1a2434bdc85c420cf89ba24ee75752fe1bfe4f4f`, push [47551017177](https://gith
 | DB bytes (three scans + delta) | 18,575,360 / 18,677,760 | 18,849,792 / 18,849,792 |
 
 The 10k synthetic file target is demonstrated; the full audit exit is not met. CLI new-workspace source selection and recorded-root comparison safeguards are initial increments, not enterprise identity or effective access assurance. Subsequent changes must continue to respect the original gates.
+
+## Revision 2 delivery plan
+
+[DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md) revision 2.0 is the current execution sequence and resumption checkpoint. This file remains the historical first review and benchmark evidence. Revision 2 preserves the architecture and owner requirements, recognizes the completed restricted preview consolidation and varied 10k acceptance, separates targeted change hints from trusted incremental discovery, and makes B1–B3 and C evaluation explicit. No merge or deployment authorization implied.
