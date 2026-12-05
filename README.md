@@ -354,3 +354,5 @@ The audit interface can explicitly load source identity status, recorded issue d
 ## Native path and permission capability boundaries
 
 See [native path, identity and ACL capability contract](docs/NATIVE_PATH_AND_ACL_CAPABILITIES.md) for the B2 capability and synthetic acceptance matrix. A foreign-device regular file is recorded as partial coverage; explicit content reads refuse recorded foreign-device leaves and ancestors. This does not detect same-device aliases or certify effective access or locality. No source mutation or new dependency.
+
+The native path test matrix now includes distinct case and Unicode names, long paths, Windows junctions and alternate-case hints, cross-root hardlinks, injected inaccessible metadata and interrupted enumeration. Platform-dependent creation tests report skips when unavailable. This is synthetic evidence, not a live network or filesystem certification.
