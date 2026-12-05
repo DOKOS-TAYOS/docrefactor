@@ -445,3 +445,5 @@ Run python -m docrefactor.family_benchmark for the fictional 24-document/276-pai
 Run python -m docrefactor.pii_benchmark for the research-only comparison of shape and contextual identifier recognition on 20 exact-span fictional fixtures and the 55-document gold v3 corpus. Person names and postal addresses remain unsupported; no actual identifier validity or clearance is inferred.
 
 The Linux research-family profile (bash research/family/run.sh) compares hash-locked RapidFuzz with the standard-library name candidate on identical fictional pairs in a restricted offline runtime. No production dependency or selected threshold.
+
+The Linux research PDF profile (bash research/pdf/run.sh) compares the current text-layer adapter with an additive bounded metadata/annotation candidate on fixed synthetic PDFs and a generated encrypted fixture. Same pinned pypdf, no production adapter change or clearance.
