@@ -9,10 +9,11 @@ from .core import AuditError, Config
 from .inventory import select_scan, source_id
 from .organization import current_entries
 from .storage import database
+from .versions import name_key
 
 MAX_ROWS = 25_000
 MAX_RESULTS = 20
-INTENTS = ("summary", "extensions", "largest", "search", "context")
+INTENTS = ("summary", "extensions", "largest", "search", "context", "folders", "patterns")
 
 
 def parse_question(question: str) -> tuple[str, str | None]:
@@ -26,6 +27,8 @@ def parse_question(question: str) -> tuple[str, str | None]:
         "extensions": "extensions", "extensiones": "extensions",
         "largest files": "largest", "archivos más grandes": "largest",
         "context": "context", "contexto": "context",
+        "folders": "folders", "carpetas": "folders",
+        "naming patterns": "patterns", "patrones de nombres": "patterns",
     }
     if normalized in aliases:
         return aliases[normalized], None
@@ -59,6 +62,9 @@ def ask(config: Config, question: str, *, root_index: int = 0,
             return result
         kinds: Counter[str] = Counter()
         extensions: Counter[str] = Counter()
+        folder_counts: Counter[str] = Counter()
+        folder_bytes: Counter[str] = Counter()
+        pattern_counts: Counter[str] = Counter()
         logical_bytes = 0
         examined = 0
         omitted = 0
@@ -92,6 +98,27 @@ def ask(config: Config, question: str, *, root_index: int = 0,
             if row["kind"] == "file":
                 ext = PurePosixPath(path).suffix.casefold()
                 extensions[ext or "(none)"] += 1
+                if intent == "folders":
+                    top = path.split("/", 1)[0] if "/" in path else "."
+                    folder_counts[top] += 1
+                    folder_bytes[top] += row["size"] or 0
+                if intent == "patterns":
+                    filename = PurePosixPath(path).name
+                    stem = PurePosixPath(path).stem
+                    _, _, marked = name_key(path)
+                    pattern_counts["files_observed"] += 1
+                    if marked:
+                        pattern_counts["explicit_version_marker"] += 1
+                    if not ext:
+                        pattern_counts["no_extension"] += 1
+                    if any(c.isspace() for c in stem):
+                        pattern_counts["whitespace"] += 1
+                    if "_" in stem:
+                        pattern_counts["underscore"] += 1
+                    if "-" in stem:
+                        pattern_counts["hyphen"] += 1
+                    if filename.startswith("."):
+                        pattern_counts["leading_dot"] += 1
             if ((intent == "largest" and row["kind"] == "file") or
                     (intent == "search" and term.casefold() in path.casefold())):
                 matched += 1
@@ -106,6 +133,18 @@ def ask(config: Config, question: str, *, root_index: int = 0,
             ordered = sorted(extensions.items(), key=lambda pair: (-pair[1], pair[0]))
             result["items"] = [{"extension": ext, "count": count} for ext, count in ordered[:MAX_RESULTS]]
             result["results_truncated"] = len(ordered) > MAX_RESULTS
+        elif intent == "folders":
+            ordered = sorted(folder_counts.items(), key=lambda pair: (-pair[1], pair[0]))
+            result["items"] = [{"folder": name, "count": count, "bytes": folder_bytes[name]}
+                               for name, count in ordered[:MAX_RESULTS]]
+            result["results_truncated"] = len(ordered) > MAX_RESULTS
+            result["grouping"] = "top_level_path_component_of_permitted_files"
+        elif intent == "patterns":
+            codes = ("files_observed", "explicit_version_marker", "no_extension",
+                     "whitespace", "underscore", "hyphen", "leading_dot")
+            result["items"] = [{"pattern": code, "count": pattern_counts[code]} for code in codes]
+            result["patterns_overlap"] = True
+            result["taxonomy_inferred"] = False
         elif intent in {"search", "largest"}:
             result.update(items=items, matched=matched, results_truncated=matched > MAX_RESULTS)
         return result

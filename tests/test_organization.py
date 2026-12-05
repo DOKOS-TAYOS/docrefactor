@@ -107,3 +107,25 @@ class OrganizationTests(unittest.TestCase):
         scan(self.cfg)
         with self.assertRaisesRegex(AuditError, "stale_analytics_scan"):
             ask(self.cfg, "summary", scan_id=first)
+
+    def test_guided_topics_and_scoped_folder_pattern_counts(self) -> None:
+        topics = current(self.cfg)["interview_topics"]
+        self.assertEqual(len(topics), 7)
+        self.assertIn({"key": "constraints", "category": "policy_note"}, topics)
+        folder = self.workspace / "copy/administration"
+        (folder / "synthetic_v1.txt").write_text("fictional")
+        scan(self.cfg)
+        groups = ask(self.cfg, "carpetas")
+        self.assertEqual(groups["grouping"], "top_level_path_component_of_permitted_files")
+        self.assertEqual(sum(row["count"] for row in groups["items"]), groups["counts"]["file"])
+        patterns = ask(self.cfg, "patrones de nombres")
+        counts = {row["pattern"]: row["count"] for row in patterns["items"]}
+        self.assertGreaterEqual(counts["explicit_version_marker"], 1)
+        self.assertTrue(patterns["patterns_overlap"])
+        self.assertFalse(patterns["taxonomy_inferred"])
+        self.path.write_text(CONFIG + '\n[[deny]]\noperation="ai"\nkind="subtree"\npattern="administration"\n')
+        cfg = load_config(self.path)
+        scan(cfg)
+        groups = ask(cfg, "folders")
+        self.assertFalse(any(row["folder"] == "administration" for row in groups["items"]))
+        self.assertGreater(groups["omitted"], 0)

@@ -10,6 +10,15 @@ from .inventory import now, source_id
 from .storage import assert_policy_current, database
 
 CATEGORIES = ("fact", "preference", "policy_note", "hypothesis")
+INTERVIEW_TOPICS = (
+    {"key": "business", "category": "fact"},
+    {"key": "departments", "category": "fact"},
+    {"key": "projects", "category": "fact"},
+    {"key": "historical_conventions", "category": "hypothesis"},
+    {"key": "desired_structure", "category": "preference"},
+    {"key": "constraints", "category": "policy_note"},
+    {"key": "goals", "category": "preference"},
+)
 MAX_KEYS = 100
 MAX_REVISIONS = 1000
 KEY = re.compile(r"[a-z][a-z0-9_-]{0,63}", re.ASCII)
@@ -39,6 +48,7 @@ def _entry(row: sqlite3.Row) -> dict[str, object]:
 def _result(config: Config, root_index: int, entries: list[dict[str, object]]) -> dict[str, object]:
     return {"scope_digest": config.scope_digest, "root_index": root_index,
             "entries": entries, "categories": list(CATEGORIES),
+            "interview_topics": [dict(topic) for topic in INTERVIEW_TOPICS],
             "authorization_changed": False, "egress_authorized": False}
 
 

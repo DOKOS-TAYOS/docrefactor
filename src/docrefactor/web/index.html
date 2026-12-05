@@ -82,6 +82,8 @@
         <div id="context-panel" hidden>
           <p id="context-scope" class="path"></p>
           <div id="context-entries"></div>
+          <label><span data-t="interviewTopic">Guided interview topic</span><select id="interview-topic"><option value="" data-t="interviewChoose">Choose a topic</option></select></label>
+          <p id="interview-prompt" class="sub"></p>
           <form id="context-form" class="context-form">
             <label><span data-t="contextKey">Entry key</span><input id="context-key" required maxlength="64" pattern="[a-z][a-z0-9_\-]{0,63}"></label>
             <label><span data-t="contextCategory">Category</span><select id="context-category">
@@ -106,7 +108,7 @@
       </section>
       <section class="panel">
         <h2 data-t="askTitle">Model-free query console</h2>
-        <p class="sub" data-t="askHint">Use supported commands: summary, extensions, largest files, search: TERM, context. No model or document content read. Results are historical, scoped metadata, not live access verification.</p>
+        <p class="sub" data-t="askHint">Use supported commands: summary, extensions, largest files, folders, naming patterns, search: TERM, context. No model or document content read. Results are historical, scoped metadata, not live access verification.</p>
         <form id="ask-form" class="rule-form">
           <label><span data-t="askQuestion">Question</span><input id="ask-question" maxlength="300" required autocomplete="off"></label>
           <button id="ask-submit" data-t="askSubmit">Ask</button>
@@ -116,6 +118,8 @@
           <button type="button" class="secondary ask-example" data-query="extensions" data-t="askExtensions">Extensions</button>
           <button type="button" class="secondary ask-example" data-query="largest files" data-t="askLargest">Largest files</button>
           <button type="button" class="secondary ask-example" data-query="context" data-t="askContext">Context</button>
+          <button type="button" class="secondary ask-example" data-query="folders" data-t="askFolders">Folders</button>
+          <button type="button" class="secondary ask-example" data-query="naming patterns" data-t="askPatterns">Naming patterns</button>
         </div>
         <div id="ask-answer" hidden>
           <p id="ask-status" role="status"></p><div id="ask-metrics" class="metrics"></div>

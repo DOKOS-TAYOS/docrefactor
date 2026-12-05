@@ -56,10 +56,16 @@ Object.assign(words.es,{
   compareMember:"Comparar con candidato seleccionado",compareVersionContent:"Comparar contenido",versionComparisonHint:"Evidencia reciente del par, no prueba de linaje ni similitud semántica. Esta comparación no autoriza designación, archivado ni eliminación.",versionComparisonConfirm:"¿Leer localmente estos dos candidatos para comparar sus bytes y características textuales limitadas? No se modifican archivos ni se almacena texto bruto.",byteEquality:"Igualdad de bytes",byteEqual:"Iguales",byteDifferent:"Diferentes",lexicalSimilarity:"Similitud léxica (trigramas de palabras)",insufficient_text_tokens:"Cantidad de palabras insuficiente",unsupported_text_encoding:"Codificación no compatible",unsupported_control_characters:"Caracteres de control no compatibles",text_token_limit:"Límite de palabras",unsupported_format:"Formato no compatible",bytesRead:"Bytes leídos",ancestor_validations:"Comprobaciones de cadenas de ancestros",ancestor_cache_hits:"Cadenas reutilizadas",ancestor_revalidations:"Revalidaciones del checkpoint",fallback_checkpoints:"Checkpoints repetidos",efficiencyHint:"Contadores de recorrido, no medición de aceleración"
 });
 Object.assign(words.en,{
-  organizationTitle:"Organization context",loadContext:"Load context",contextHint:"Local operator declarations for the selected source. Facts are not independently verified; policy notes never change effective policies.",contextKey:"Entry key",contextCategory:"Category",context_fact:"Declared fact",context_preference:"Preference",context_policy_note:"Policy note",context_hypothesis:"Hypothesis",contextStatement:"Statement",contextProvenance:"Provenance",saveContext:"Record revision",newContext:"New entry",withdrawContext:"Withdraw entry",contextHistory:"Revision history",contextEdit:"Edit entry",contextConfirm:"Record this local context revision? This cannot change effective policies or authorize operations.",contextWithdrawConfirm:"Withdraw this entry from current context? Historical revisions remain stored.",contextEmpty:"No active context entries",contextWithdrawn:"Withdrawn",contextScope:"Scope",askTitle:"Model-free query console",askHint:"Use supported commands: summary, extensions, largest files, search: TERM, context. No model or document content read. Results are historical, scoped metadata, not live access verification.",askQuestion:"Question",askSubmit:"Ask",askSummary:"Summary",askExtensions:"Extensions",askLargest:"Largest files",askContext:"Context",askHistorical:"Historical permitted metadata",askContextOnly:"Operator-declared context",askExamined:"Rows examined",askOmitted:"Rows omitted",askTruncated:"Result or row limit reached",askNoResults:"No matching permitted observations",askExtension:"Extension",askCount:"Count",askModelCalls:"Model calls"
+  organizationTitle:"Organization context",loadContext:"Load context",contextHint:"Local operator declarations for the selected source. Facts are not independently verified; policy notes never change effective policies.",contextKey:"Entry key",contextCategory:"Category",context_fact:"Declared fact",context_preference:"Preference",context_policy_note:"Policy note",context_hypothesis:"Hypothesis",contextStatement:"Statement",contextProvenance:"Provenance",saveContext:"Record revision",newContext:"New entry",withdrawContext:"Withdraw entry",contextHistory:"Revision history",contextEdit:"Edit entry",contextConfirm:"Record this local context revision? This cannot change effective policies or authorize operations.",contextWithdrawConfirm:"Withdraw this entry from current context? Historical revisions remain stored.",contextEmpty:"No active context entries",contextWithdrawn:"Withdrawn",contextScope:"Scope",askTitle:"Model-free query console",askHint:"Use supported commands: summary, extensions, largest files, folders, naming patterns, search: TERM, context. No model or document content read. Results are historical, scoped metadata, not live access verification.",askQuestion:"Question",askSubmit:"Ask",askSummary:"Summary",askExtensions:"Extensions",askLargest:"Largest files",askContext:"Context",askHistorical:"Historical permitted metadata",askContextOnly:"Operator-declared context",askExamined:"Rows examined",askOmitted:"Rows omitted",askTruncated:"Result or row limit reached",askNoResults:"No matching permitted observations",askExtension:"Extension",askCount:"Count",askModelCalls:"Model calls"
 });
 Object.assign(words.es,{
-  organizationTitle:"Contexto empresarial",loadContext:"Cargar contexto",contextHint:"Declaraciones del operador local para el origen seleccionado. Los hechos no están verificados independientemente; las notas de política no cambian las políticas efectivas.",contextKey:"Clave de entrada",contextCategory:"Categoría",context_fact:"Hecho declarado",context_preference:"Preferencia",context_policy_note:"Nota de política",context_hypothesis:"Hipótesis",contextStatement:"Declaración",contextProvenance:"Procedencia",saveContext:"Registrar revisión",newContext:"Nueva entrada",withdrawContext:"Retirar entrada",contextHistory:"Historial de revisiones",contextEdit:"Editar entrada",contextConfirm:"¿Registrar esta revisión del contexto local? No modifica las políticas efectivas ni autoriza operaciones.",contextWithdrawConfirm:"¿Retirar esta entrada del contexto vigente? Las revisiones históricas se conservan.",contextEmpty:"No hay entradas vigentes",contextWithdrawn:"Retirada",contextScope:"Ámbito",askTitle:"Consola de consultas sin modelos",askHint:"Comandos admitidos: resumen, extensiones, archivos más grandes, buscar: TÉRMINO, contexto. Sin modelos ni lectura del contenido. Resultados de metadatos históricos permitidos, no verificación de acceso en vivo.",askQuestion:"Pregunta",askSubmit:"Consultar",askSummary:"Resumen",askExtensions:"Extensiones",askLargest:"Archivos más grandes",askContext:"Contexto",askHistorical:"Metadatos históricos permitidos",askContextOnly:"Contexto declarado por el operador",askExamined:"Filas examinadas",askOmitted:"Filas omitidas",askTruncated:"Límite de resultados o filas alcanzado",askNoResults:"No hay observaciones permitidas coincidentes",askExtension:"Extensión",askCount:"Cantidad",askModelCalls:"Llamadas a modelos"
+  organizationTitle:"Contexto empresarial",loadContext:"Cargar contexto",contextHint:"Declaraciones del operador local para el origen seleccionado. Los hechos no están verificados independientemente; las notas de política no cambian las políticas efectivas.",contextKey:"Clave de entrada",contextCategory:"Categoría",context_fact:"Hecho declarado",context_preference:"Preferencia",context_policy_note:"Nota de política",context_hypothesis:"Hipótesis",contextStatement:"Declaración",contextProvenance:"Procedencia",saveContext:"Registrar revisión",newContext:"Nueva entrada",withdrawContext:"Retirar entrada",contextHistory:"Historial de revisiones",contextEdit:"Editar entrada",contextConfirm:"¿Registrar esta revisión del contexto local? No modifica las políticas efectivas ni autoriza operaciones.",contextWithdrawConfirm:"¿Retirar esta entrada del contexto vigente? Las revisiones históricas se conservan.",contextEmpty:"No hay entradas vigentes",contextWithdrawn:"Retirada",contextScope:"Ámbito",askTitle:"Consola de consultas sin modelos",askHint:"Comandos admitidos: resumen, extensiones, archivos más grandes, carpetas, patrones de nombres, buscar: TÉRMINO, contexto. Sin modelos ni lectura del contenido. Resultados de metadatos históricos permitidos, no verificación de acceso en vivo.",askQuestion:"Pregunta",askSubmit:"Consultar",askSummary:"Resumen",askExtensions:"Extensiones",askLargest:"Archivos más grandes",askContext:"Contexto",askHistorical:"Metadatos históricos permitidos",askContextOnly:"Contexto declarado por el operador",askExamined:"Filas examinadas",askOmitted:"Filas omitidas",askTruncated:"Límite de resultados o filas alcanzado",askNoResults:"No hay observaciones permitidas coincidentes",askExtension:"Extensión",askCount:"Cantidad",askModelCalls:"Llamadas a modelos"
+});
+Object.assign(words.en,{
+  interviewTopic:"Guided interview topic",interviewChoose:"Choose a topic",topic_business:"Business",topic_departments:"Departments and units",topic_projects:"Projects",topic_historical_conventions:"Historical conventions",topic_desired_structure:"Desired structure",topic_constraints:"Constraints",topic_goals:"Goals",prompt_business:"What does the organization do, and what business activities does this source support?",prompt_departments:"Which departments or units use this source, and what is their declared responsibility?",prompt_projects:"Which projects or workstreams are represented here?",prompt_historical_conventions:"What might explain existing naming or folder conventions? Keep unverified explanations as hypotheses.",prompt_desired_structure:"What structure or naming convention would you prefer?",prompt_constraints:"What constraints should be considered? This note does not create an effective rule.",prompt_goals:"Which outcomes and priorities matter for the audit?",askFolders:"Folders",askPatterns:"Naming patterns",askFolder:"Top-level folder",askPattern:"Observed pattern",pattern_files_observed:"Files observed",pattern_explicit_version_marker:"Explicit version suffix",pattern_no_extension:"No extension",pattern_whitespace:"Whitespace in name",pattern_underscore:"Underscore in name",pattern_hyphen:"Hyphen in name",pattern_leading_dot:"Leading dot",patternOverlap:"Patterns may overlap; these counts do not infer a taxonomy."
+});
+Object.assign(words.es,{
+  interviewTopic:"Tema de entrevista guiada",interviewChoose:"Elige un tema",topic_business:"Actividad empresarial",topic_departments:"Departamentos y unidades",topic_projects:"Proyectos",topic_historical_conventions:"Convenciones históricas",topic_desired_structure:"Estructura deseada",topic_constraints:"Restricciones",topic_goals:"Objetivos",prompt_business:"¿A qué se dedica la organización y qué actividades respalda este origen?",prompt_departments:"¿Qué departamentos o unidades usan este origen y cuál es su responsabilidad declarada?",prompt_projects:"¿Qué proyectos o líneas de trabajo están representados?",prompt_historical_conventions:"¿Qué podría explicar las convenciones de nombres o carpetas existentes? Conserva las explicaciones no verificadas como hipótesis.",prompt_desired_structure:"¿Qué estructura o convención de nombres prefieres?",prompt_constraints:"¿Qué restricciones conviene tener en cuenta? Esta nota no crea una regla efectiva.",prompt_goals:"¿Qué resultados y prioridades importan en la auditoría?",askFolders:"Carpetas",askPatterns:"Patrones de nombres",askFolder:"Carpeta de primer nivel",askPattern:"Patrón observado",pattern_files_observed:"Archivos observados",pattern_explicit_version_marker:"Sufijo explícito de versión",pattern_no_extension:"Sin extensión",pattern_whitespace:"Espacios en nombre",pattern_underscore:"Guion bajo en nombre",pattern_hyphen:"Guion en nombre",pattern_leading_dot:"Punto inicial",patternOverlap:"Los patrones pueden solaparse; estos recuentos no infieren una taxonomía."
 });
 const t = key => words[lang][key] || key;
 const msg = value => { $("message").textContent = value; };
@@ -170,6 +176,7 @@ function renderJob(){
   $("scan").disabled=busy||active;
   $("context-load").disabled=busy||active;
   $("context-save").disabled=busy||active||!organizationData;
+  $("interview-topic").disabled=busy||active||!organizationData;
   $("context-withdraw").disabled=busy||active||!organizationEdit;
   $("context-history-load").disabled=busy||active||!organizationData;
   $("context-history-more").disabled=busy||active||!organizationHistory?.next_after;
@@ -575,10 +582,12 @@ function resetOrganizationEditor(){
   organizationEdit=null;$("context-key").value="";$("context-key").readOnly=false;
   $("context-category").value="fact";$("context-category").disabled=false;
   $("context-statement").value="";$("context-provenance").value="";$("context-withdraw").hidden=true;
+  $("interview-topic").value="";$("interview-prompt").textContent="";
 }
 function clearOrganization(){
   organizationEpoch++;organizationData=null;organizationHistory=null;answerData=null;
   $("context-panel").hidden=true;$("context-scope").textContent="";$("context-entries").replaceChildren();
+  $("interview-topic").replaceChildren();$("interview-prompt").textContent="";
   $("context-history-key").value="";$("context-history-results").replaceChildren();$("context-history-more").hidden=true;
   resetOrganizationEditor();$("ask-question").value="";renderAnswer();
 }
@@ -602,10 +611,28 @@ function editOrganization(entry){
 function renderOrganization(){
   if(!organizationData)return;
   $("context-panel").hidden=false;$("context-scope").textContent=t("contextScope")+": "+organizationData.scope_digest;
+  renderInterview();
   $("context-entries").replaceChildren(...(organizationData.entries.length?organizationData.entries.map(e=>contextCard(e,true)):[make("p",t("contextEmpty"))]));
   $("context-history-results").replaceChildren(...(organizationHistory?.entries||[]).map(e=>contextCard(e,true)));
   $("context-history-more").hidden=!organizationHistory?.next_after;
 }
+function renderInterview(){
+  const select=$("interview-topic"),previous=select.value,placeholder=make("option",t("interviewChoose"));placeholder.value="";
+  select.replaceChildren(placeholder,...organizationData.interview_topics.map(topic=>{const option=make("option",t("topic_"+topic.key));option.value=topic.key;return option;}));
+  select.value=organizationData.interview_topics.some(topic=>topic.key===previous)?previous:"";
+  $("interview-prompt").textContent=select.value?t("prompt_"+select.value):"";
+}
+function chooseInterview(){
+  if(operation!==null||!organizationData)return;
+  const topic=organizationData.interview_topics.find(item=>item.key===$("interview-topic").value);
+  if(!topic){resetOrganizationEditor();renderJob();return;}
+  const existing=organizationData.entries.find(item=>item.entry_key===topic.key);
+  resetOrganizationEditor();
+  if(existing)editOrganization(existing);
+  else{$("context-key").value=topic.key;$("context-category").value=topic.category;}
+  $("interview-topic").value=topic.key;$("interview-prompt").textContent=t("prompt_"+topic.key);
+}
+$("interview-topic").addEventListener("change",chooseInterview);
 async function loadOrganization(){
   if(operation!==null||job?.state==="active")return;
   const root=Number($("root").value),stamp=++organizationEpoch;
@@ -658,14 +685,16 @@ function renderAnswer(){
   if(!data.items)return;
   if(!data.items.length){$("ask-results").append(make("p",t("askNoResults")));return;}
   const table=document.createElement("table"),head=document.createElement("thead"),header=document.createElement("tr"),body=document.createElement("tbody");
-  for(const key of data.intent==="extensions"?["askExtension","askCount"]:["name","kind","size"])header.append(make("th",t(key)));
+  const headers={extensions:["askExtension","askCount"],folders:["askFolder","askCount","size"],patterns:["askPattern","askCount"]};
+  for(const key of headers[data.intent]||["name","kind","size"])header.append(make("th",t(key)));
   head.append(header);table.append(head,body);
   for(const item of data.items){
-    const row=document.createElement("tr"),values=data.intent==="extensions"?[item.extension,item.count]:[item.relative_path,t(item.kind),item.size??"—"];
+    const row=document.createElement("tr"),values=data.intent==="extensions"?[item.extension,item.count]:data.intent==="folders"?[item.folder,item.count,item.bytes]:data.intent==="patterns"?[t("pattern_"+item.pattern),item.count]:[item.relative_path,t(item.kind),item.size??"—"];
     for(const value of values)row.append(make("td",String(value)));
     body.append(row);
   }
   $("ask-results").append(table);
+  if(data.patterns_overlap)$("ask-results").append(make("p",t("patternOverlap"),"sub"));
 }
 async function askInventory(){
   if(operation!==null||job?.state==="active"||!scanId)return;

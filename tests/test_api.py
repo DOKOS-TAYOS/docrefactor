@@ -363,3 +363,6 @@ class ApiTests(unittest.TestCase):
         status, _, raw = self.request("/api/ask", "POST", {"question": "contexto"})
         self.assertEqual(status, 200, raw)
         self.assertEqual(json.loads(raw)["entries"], [entry])
+        status, _, raw = self.request("/api/ask", "POST", {"question": "folders"})
+        self.assertEqual(status, 200, raw)
+        self.assertTrue(json.loads(raw)["items"])
