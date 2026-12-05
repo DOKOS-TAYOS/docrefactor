@@ -5,19 +5,28 @@ const words = {
   es:{preview:"Auditoría local preliminar",language:"Idioma",login:"Acceso al espacio",tokenhelp:"Introduce el token de acceso configurado al iniciar el servidor local.",token:"Token de acceso",enter:"Entrar",safe:"Origen de solo lectura · sin nube · sin borrado",logout:"Cerrar sesión",overview:"Resumen del inventario",scan:"Escanear",duplicates:"Comprobar igualdad entre hermanos",explore:"Explorar",source:"Origen",up:"Subir",search:"Buscar",clear:"Limpiar",name:"Nombre",kind:"Tipo",size:"Bytes",more:"Cargar más",equality:"Evidencia de igualdad entre hermanos",warning:"La igualdad no autoriza eliminar archivos. ACL y dependencias no evaluadas.",footer:"Versión preliminar. Utiliza solo una copia estática de confianza, nunca documentos de producción.",files:"Archivos",folders:"Directorios",bytes:"Bytes lógicos",status:"Cobertura",completed:"Metadatos completos",partial:"Parcial",noScan:"Ejecuta un escaneo para empezar.",busy:"Análisis en curso…",confirm:"¿Leer bytes localmente de esta copia estática de confianza? No es posible eliminar ni transferir a la nube.",noGroups:"No se han encontrado grupos de igualdad.",directory:"Directorio",file:"Archivo",link:"Enlace",unsupported:"No compatible",unknown:"No evaluado",restrictions:"Restricciones de escaneo",issues:"Incidencias de cobertura",empty:"No hay elementos en esta vista",duplicatePartial:"Cobertura de igualdad parcial"}
 };
 let lang = "en", csrf = "", parent = ".", term = "", after = null, scanId = null, lastReport = null;
+let sessionEpoch = 0, viewEpoch = 0;
 const t = key => words[lang][key] || key;
 const msg = value => { $("message").textContent = value; };
 const make = (tag, text, cls) => {const node=document.createElement(tag);node.textContent=text;if(cls)node.className=cls;return node;};
 function translate(){document.documentElement.lang=lang;document.querySelectorAll("[data-t]").forEach(node=>{node.textContent=t(node.dataset.t);});$("term").placeholder=t("search");$("term").setAttribute("aria-label",t("search"));if(lastReport)renderReport(lastReport);}
 async function api(path, body) {
+  const epoch=sessionEpoch;
   const options = {credentials:"same-origin",cache:"no-store"};
   if(body!==undefined){options.method="POST";options.headers={"Content-Type":"application/json","X-CSRF-Token":csrf};options.body=JSON.stringify(body);}
   const response=await fetch(path,options);
   const data=await response.json();
+  if(epoch!==sessionEpoch)throw new Error("session_changed");
   if(!response.ok){if(response.status===401 && path!=="/api/session"){showLogin();}throw new Error(data.error||data.detail||"request_failed");}
   return data;
 }
-function showLogin(){csrf="";$("workspace").hidden=true;$("login").hidden=false;$("token").value="";}
+function showLogin(){
+  sessionEpoch++;viewEpoch++;csrf="";lastReport=null;scanId=null;parent=".";term="";after=null;
+  $("workspace").hidden=true;$("login").hidden=false;$("token").value="";$("term").value="";
+  for(const id of ["root","metrics","entries","duplicate-results"])$(id).replaceChildren();
+  $("coverage").textContent="";$("issues").textContent="";$("path").textContent=".";
+  $("duplicate-panel").hidden=true;$("more").hidden=true;msg("");
+}
 function showWorkspace(){ $("workspace").hidden=false;$("login").hidden=true;}
 function metric(label,value){const node=make("div","","metric");node.append(make("span",t(label)),make("strong",String(value)));return node;}
 function renderReport(data){lastReport=data;$("metrics").replaceChildren(metric("files",data.counts.file||0),metric("folders",data.counts.directory||0),metric("bytes",data.logical_file_bytes.toLocaleString(lang)),metric("status",t(data.status)));$("coverage").textContent="ACL: "+t("unknown")+" · "+t("unknown")+" (content)";$("issues").textContent=t("issues")+": "+(Object.entries(data.issues).map(([k,v])=>k+": "+v).join(" · ")||"0");}
@@ -25,11 +34,14 @@ async function refresh(){try{const data=await api("/api/report");renderReport(da
 async function setup(){const data=await api("/api/config");$("root").replaceChildren(...data.roots.map(r=>{const option=make("option",String(r.index+1)+": "+r.name);option.value=r.index;return option;}));showWorkspace();await refresh();}
 function clearResults(){parent=".";term="";after=null;$("term").value="";$("duplicate-panel").hidden=true;}
 async function loadPage(reset){
+  const view=++viewEpoch;
   if(reset){after=null;$("entries").replaceChildren();}
+  $("more").hidden=true;
   const params=new URLSearchParams({root:$("root").value,limit:"100",after:after||""});
   if(scanId)params.set("scan_id",scanId);
   if(term)params.set("term",term);else params.set("parent",parent);
   const data=await api((term?"/api/search":"/api/tree")+"?"+params.toString());
+  if(view!==viewEpoch)return;
   scanId=data.scan_id;after=data.next_after;
   $("path").textContent=term?t("search")+": "+term:parent;
   $("up").disabled=Boolean(term)||parent===".";

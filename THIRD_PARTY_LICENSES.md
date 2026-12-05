@@ -28,3 +28,7 @@ Core CLI has no direct runtime packages. Server extra uses the following exact p
 | Colorama (Windows) | 0.4.6 | BSD-3-Clause | https://pypi.org/project/colorama/0.4.6/ |
 
 FastAPI/Pydantic provide typed API contracts, validation and ASGI routing; Uvicorn provides a maintained HTTP server. The remaining packages are pinned transitive dependencies. Earlier FastAPI/Starlette versions were not selected because the newer security fixes are relevant (see https://github.com/fastapi/fastapi/security/advisories/GHSA-f56c-v883-vx8r and https://github.com/Kludex/starlette/security).
+
+## Development-only browser test profile
+
+Playwright 1.57.0 (Apache-2.0), pyee 13.0.1 (MIT), greenlet 3.5.1 (MIT AND PSF-2.0), typing-extensions as above: installed distribution metadata inspected. Playwright downloads Chromium only in the explicit browser CI job, not in application install or startup. Browser binaries and their third-party notices are not redistributed by DocRefactor; review separately before bundling. Used for real local browser authentication, navigation, XSS smoke and logout tests.

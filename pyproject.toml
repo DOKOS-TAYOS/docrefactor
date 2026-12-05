@@ -31,6 +31,13 @@ server = [
     "colorama==0.4.6; sys_platform == 'win32'",
 ]
 
+browser-test = [
+    "playwright==1.57.0",
+    "pyee==13.0.1",
+    "greenlet==3.5.1",
+    "typing-extensions==4.16.0",
+]
+
 [project.scripts]
 docrefactor = "docrefactor.cli:main"
 
