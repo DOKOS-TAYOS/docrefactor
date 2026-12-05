@@ -75,7 +75,7 @@ function showLogin(){
   $("workspace").hidden=true;$("login").hidden=false;$("token").value="";$("term").value="";
   for(const id of ["root","policy-root","compare-root","compare-base","compare-target","metrics","entries","duplicate-results","policy-rules"])$(id).replaceChildren();
   formatCapabilities=null;reviewCapabilities=null;renderFormatCapabilities();policyData=null;$("policy-revision").textContent="";$("policy-pattern").value="";clearProposal();clearComparison();clearEvidence();
-  $("coverage").textContent="";$("issues").textContent="";$("path").textContent=".";
+  renderEfficiency(null);$("coverage").textContent="";$("issues").textContent="";$("path").textContent=".";
   $("duplicate-panel").hidden=true;$("more").hidden=true;msg("");
 }
 function showWorkspace(){ $("workspace").hidden=false;$("login").hidden=true;}
@@ -89,7 +89,7 @@ async function refresh(){
   }catch(error){
     if(epoch!==sessionEpoch||scope!==scopeEpoch)return;
     lastReport=null;scanId=null;viewEpoch++;$("more").hidden=true;clearEvidence();
-    $("metrics").replaceChildren(make("p",t("noScan")));$("entries").replaceChildren();
+    renderEfficiency(null);$("metrics").replaceChildren(make("p",t("noScan")));$("entries").replaceChildren();
     $("coverage").textContent="";$("issues").textContent="";msg(error.message);
   }
 }
