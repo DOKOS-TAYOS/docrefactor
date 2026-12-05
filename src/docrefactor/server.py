@@ -28,7 +28,9 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from .core import AuditError, Config, load_config
 from .duplicates import duplicates
 from .inventory import report, scan
+from .jobs import MAX_BATCH, cancel_job, job_status, list_jobs, start_job, step_job
 from .query import page
+from .reconcile import compare, history
 
 COOKIE = "docrefactor_session"
 MAX_BODY = 4096
@@ -178,6 +180,11 @@ class Login(BaseModel):
     token: str = Field(min_length=1, max_length=256)
 
 
+class StepRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    batch_size: int = Field(default=100, ge=1, le=MAX_BATCH)
+
+
 class DuplicateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     confirmed: bool
@@ -284,6 +291,51 @@ def create_app(config_path: Path, token: str, port: int = 8765) -> ASGIApp:
     ) -> dict[str, object]:
         sessions.authenticate(request)
         return page(config(), root, term=term, after=after, limit=limit, scan_id=scan_id)
+
+    @app.get("/api/jobs")
+    def jobs(request: Request) -> dict[str, object]:
+        sessions.authenticate(request)
+        return list_jobs(config())
+
+    @app.get("/api/jobs/{scan_id}")
+    def get_job(scan_id: str, request: Request) -> dict[str, object]:
+        sessions.authenticate(request)
+        return job_status(config(), scan_id)
+
+    @app.post("/api/jobs/start")
+    def create_job(request: Request) -> dict[str, object]:
+        sessions.authenticate(request, write=True)
+        with analysis():
+            return start_job(config())
+
+    @app.post("/api/jobs/{scan_id}/step")
+    def advance_job(
+        scan_id: str, body: StepRequest, request: Request,
+    ) -> dict[str, object]:
+        sessions.authenticate(request, write=True)
+        with analysis():
+            return step_job(config(), scan_id, batch_size=body.batch_size)
+
+    @app.post("/api/jobs/{scan_id}/cancel")
+    def stop_job(scan_id: str, request: Request) -> dict[str, object]:
+        sessions.authenticate(request, write=True)
+        with analysis():
+            return cancel_job(config(), scan_id)
+
+    @app.get("/api/history")
+    def get_history(request: Request, limit: int = 100) -> dict[str, object]:
+        sessions.authenticate(request)
+        return history(config(), limit=limit)
+
+    @app.get("/api/compare")
+    def compare_scans(
+        request: Request, base_id: str, target_id: str, root: int = 0,
+        after: str = "", limit: int = 100,
+    ) -> dict[str, object]:
+        sessions.authenticate(request)
+        return compare(
+            config(), base_id, target_id, root_index=root, after=after, limit=limit,
+        )
 
     @app.post("/api/scan")
     def run_scan(request: Request) -> dict[str, object]:

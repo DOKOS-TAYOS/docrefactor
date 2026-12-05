@@ -13,6 +13,8 @@ from pathlib import Path
 from urllib.request import urlopen
 
 from docrefactor.demo import initialize
+from docrefactor.core import load_config
+from docrefactor.jobs import start_job, step_job
 
 try:
     from playwright.sync_api import expect, sync_playwright
@@ -32,6 +34,9 @@ class BrowserTests(unittest.TestCase):
             # This fixture is supported on POSIX; the browser CI job runs Linux.
             if os.name != "nt":
                 (workspace / "copy" / malicious_name).write_text("fictional")
+            config = load_config(workspace / "docrefactor.toml")
+            job = start_job(config)
+            step_job(config, job["scan_id"], batch_size=1)
             with socket.socket() as sock:
                 sock.bind(("127.0.0.1", 0))
                 port = sock.getsockname()[1]
@@ -75,7 +80,15 @@ class BrowserTests(unittest.TestCase):
                         page.locator("#token").fill(token)
                         page.get_by_role("button", name="Sign in").click()
                         expect(page.locator("#workspace")).to_be_visible()
+                        expect(page.get_by_role("button", name="Resume scan")).to_be_visible()
+                        expect(page.locator("#job-progress")).to_contain_text("Attempted: 1")
+                        page.reload()
+                        expect(page.get_by_role("button", name="Resume scan")).to_be_visible()
+                        page.get_by_role("button", name="Resume scan").click()
+                        expect(page.locator("#entries")).to_contain_text("engineering")
+                        expect(page.locator("#job-progress")).to_contain_text("Finished")
                         page.get_by_role("button", name="Run scan").click()
+                        expect(page.get_by_role("button", name="Run scan")).to_be_enabled()
                         expect(page.locator("#entries")).to_contain_text("engineering")
                         if os.name != "nt":
                             expect(page.locator("#entries")).to_contain_text(malicious_name)
@@ -95,6 +108,7 @@ class BrowserTests(unittest.TestCase):
                         expect(page.locator("#entries")).to_be_empty()
                         expect(page.locator("#duplicate-results")).to_be_empty()
                         expect(page.locator("#metrics")).to_be_empty()
+                        expect(page.locator("#job-progress")).to_be_empty()
                         self.assertEqual(outside, [])
                     finally:
                         browser.close()

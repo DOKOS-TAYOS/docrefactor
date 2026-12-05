@@ -113,11 +113,16 @@ class ApiTests(unittest.TestCase):
 
     def test_duplicate_confirmation_and_no_write_endpoint(self) -> None:
         self.login()
-        self.request("/api/scan", "POST", {})
+        status, _, inventory = self.request("/api/scan", "POST", {})
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(inventory)["status"], "completed", inventory)
         self.assertEqual(self.request("/api/duplicates", "POST", {"confirmed": False})[0], 409)
         status, _, body = self.request("/api/duplicates", "POST", {"confirmed": True})
         self.assertEqual(status, 200)
-        self.assertFalse(json.loads(body)["groups"][0]["eligible_for_removal"])
+        result = json.loads(body)
+        self.assertEqual(result["status"], "completed", result)
+        self.assertEqual(len(result["groups"]), 1, result)
+        self.assertFalse(result["groups"][0]["eligible_for_removal"])
         self.assertEqual(self.request("/api/apply", "POST", {})[0], 404)
 
     def test_validation_does_not_echo_secret_and_body_is_bounded(self) -> None:
@@ -131,3 +136,43 @@ class ApiTests(unittest.TestCase):
         for _ in range(10):
             self.assertEqual(self.request("/api/session", "POST", {"token": "wrong"})[0], 401)
         self.assertEqual(self.request("/api/session", "POST", {"token": "wrong"})[0], 429)
+
+    def test_scoped_jobs_authentication_and_checkpoints(self) -> None:
+        self.assertEqual(self.request("/api/jobs")[0], 401)
+        self.assertEqual(self.request("/api/jobs/start", "POST", {})[0], 401)
+        self.login()
+        self.assertEqual(json.loads(self.request("/api/jobs")[2]), {"jobs": []})
+        self.assertEqual(self.request("/api/jobs/start", "POST", {}, csrf=False)[0], 403)
+        status, _, body = self.request("/api/jobs/start", "POST", {})
+        self.assertEqual(status, 200)
+        row = json.loads(body)
+        path = "/api/jobs/" + row["scan_id"]
+        self.assertEqual(self.request(path, authenticated=False)[0], 401)
+        self.assertEqual(self.request(path + "/step", "POST", {}, csrf=False)[0], 403)
+        self.assertEqual(self.request(path + "/step", "POST", {"batch_size": 0})[0], 422)
+        self.assertEqual(self.request(path + "/cancel", "POST", {}, csrf=False)[0], 403)
+        row = json.loads(self.request(path + "/step", "POST", {"batch_size": 1})[2])
+        self.assertEqual(row["attempted"], 1)
+        self.assertEqual(self.request("/api/report")[0], 409)
+        self.assertEqual(json.loads(self.request(path)[2]), row)
+        row = json.loads(self.request(path + "/step", "POST", {"batch_size": 100})[2])
+        self.assertEqual(row["state"], "finished")
+        self.assertEqual(self.request("/api/report")[0], 200)
+
+    def test_cancelled_jobs_and_history_comparison(self) -> None:
+        self.login()
+        first = json.loads(self.request("/api/scan", "POST", {})[2])["scan_id"]
+        job = json.loads(self.request("/api/jobs/start", "POST", {})[2])["scan_id"]
+        path = "/api/jobs/" + job
+        self.assertEqual(self.request(path + "/cancel", "POST", {})[0], 200)
+        self.assertEqual(self.request(path + "/step", "POST", {})[0], 409)
+        second = json.loads(self.request("/api/scan", "POST", {})[2])["scan_id"]
+        status, _, body = self.request("/api/history")
+        self.assertEqual(status, 200)
+        self.assertEqual([x["scan_id"] for x in json.loads(body)["scans"]], [second, first])
+        route = "/api/compare?base_id=" + first + "&target_id=" + second
+        self.assertEqual(self.request(route, authenticated=False)[0], 401)
+        status, _, body = self.request(route)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["items"], [])
+        self.assertEqual(self.request("/api/history", authenticated=False)[0], 401)

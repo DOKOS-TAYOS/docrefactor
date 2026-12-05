@@ -37,6 +37,18 @@
             <button id="duplicates" class="secondary" data-t="duplicates">Check sibling equality</button>
           </div>
         </div>
+        <div id="job-panel" class="job-panel" hidden>
+          <div class="heading">
+            <h3 data-t="jobTitle">Scan checkpoint</h3>
+            <div class="actions">
+              <button id="pause" class="secondary" data-t="pause" hidden>Pause after checkpoint</button>
+              <button id="resume" data-t="resume" hidden>Resume scan</button>
+              <button id="cancel" class="secondary" data-t="cancel" hidden>Cancel scan</button>
+            </div>
+          </div>
+          <p id="job-progress" role="status" aria-live="polite"></p>
+          <p class="sub" data-t="lastFinished">The inventory below is the last finalized scan.</p>
+        </div>
         <div id="metrics" class="metrics"></div>
         <p id="coverage" class="sub"></p>
         <p id="issues" class="sub"></p>

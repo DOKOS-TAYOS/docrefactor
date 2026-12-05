@@ -97,3 +97,11 @@ or unfinished inventory is rejected rather than interpreting omissions as
 missing files. Equal metadata is not proof of equal bytes; renames and physical
 deletions are not inferred. This is snapshot reconciliation after a full
 metadata rescan, not an IO-optimized incremental connector.
+
+The local browser now uses durable checkpoints for scans. A paused or
+disconnected client stops scheduling new checkpoints; a request already
+accepted by the server may finish. Sign in again or reload to find the active
+job and resume or cancel it explicitly. Progress shows counts, not a percent
+of an unknown tree. The prior finalized inventory remains queryable. The
+authenticated API also exposes job history and completed-snapshot comparison;
+the dedicated visual comparison panel remains future work.

@@ -40,3 +40,10 @@ metadata-changed paths (including directories), not a rename or removal plan.
 Incomplete observations cannot be used for missing-path inference. All paths
 are still observed in a rescan; change-token/incremental IO optimization and
 content fingerprint reconciliation are future work.
+
+The browser drives scan jobs via authenticated and CSRF-protected POST
+start/step/cancel endpoints; GET status/history/compare expose only the
+current configuration scope. No unattended scheduler is introduced.
+Pausing stops future client requests after the current checkpoint, logout
+clears rendered job state, and reloading discovers a persisted active job.
+The existing synchronous scan endpoint remains supported for compatibility.

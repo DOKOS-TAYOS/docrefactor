@@ -49,6 +49,15 @@ def job_status(config: Config, scan_id: str) -> dict[str, object]:
 
 
 def list_jobs(config: Config) -> dict[str, object]:
+    try:
+        config.state.lstat()
+    except FileNotFoundError:
+        return {"jobs": []}
+    plain_directory(config.state)
+    try:
+        (config.state / "inventory.sqlite3").lstat()
+    except FileNotFoundError:
+        return {"jobs": []}
     with database(config.state, create=False) as db:
         rows = db.execute(
             "SELECT j.*,s.status,s.started_at,s.finished_at "
