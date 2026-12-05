@@ -29,6 +29,7 @@ from .analytics import ask
 from .recovery import backup, verify, stage, rehearse
 from .retention import preview as retention_preview
 from .sources import preview as source_preview, create as source_create, status as source_status
+from .changeset import inspect_changes
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -37,6 +38,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     for command in ("init", "demo", "check", "scan", "report"):
         sub.add_parser(command).add_argument("path", type=Path)
+    changes = sub.add_parser("inspect-changes")
+    changes.add_argument("path", type=Path)
+    changes.add_argument("baseline")
+    changes.add_argument("--item", action="append", required=True, help="relative path; repeat up to 128 times")
+    changes.add_argument("--root", type=int, default=0)
+    changes.add_argument("--confirm", action="store_true")
     source_status_parser = sub.add_parser("source-status")
     source_status_parser.add_argument("path", type=Path)
     source_status_parser.add_argument("--scan-id")
@@ -211,6 +218,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "extraction": extraction_capabilities(),
                     "sensitivity_review": review_capabilities(),
                 }
+            elif args.command == "inspect-changes":
+                result = inspect_changes(config, args.baseline, args.item, root_index=args.root,
+                                         confirmed=args.confirm)
             elif args.command == "source-status":
                 result = source_status(config, scan_id=args.scan_id)
             elif args.command == "state-backup":
