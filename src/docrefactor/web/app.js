@@ -8,16 +8,23 @@ let lang = "en", csrf = "", parent = ".", term = "", after = null, scanId = null
 let sessionEpoch = 0, viewEpoch = 0, scopeEpoch = 0;
 let policyData=null, proposal=null, previewEpoch=0, compareEpoch=0, compareAfter=null, compareData=null;
 let job = null, operation = null, driveRequested = false;
+let permissionData=null, permissionEpoch=0, extractionData=null, extractionEpoch=0;
 Object.assign(words.en,{
   historyTitle:"Inventory history",historyHint:"Compare completed scans of the same scope. Missing paths do not prove physical deletion.",baseScan:"Base scan",targetScan:"Target scan",compare:"Compare",change:"Change",beforeBytes:"Before (bytes)",afterBytes:"After (bytes)",added:"Added",missing:"Missing",metadata_changed:"Metadata changed",noComparison:"No observed metadata changes",policiesTitle:"Operation restrictions",policiesHint:"Deny-only rules. Scan denials hide metadata and block reads; read denials retain metadata. Other operations remain unavailable.",operation:"Operation",ruleKind:"Match",pattern:"Pattern",newRule:"Add denial",op_scan:"Scan",op_read:"Read",op_ai:"AI (unavailable)",op_cloud:"Cloud (unavailable)",op_export:"Export (unavailable)",op_move:"Move (unavailable)",op_rename:"Rename (unavailable)",op_modify:"Modify (unavailable)",op_delete:"Delete (unavailable)",rule_exact:"Exact path",rule_subtree:"Subtree",rule_extension:"Extension",rule_substring:"Name substring",rule_glob:"Glob",allRoots:"All sources",previewRule:"Preview impact",previewHint:"Matches are based on observed metadata, not all possible documents. At most 20 examples are shown.",approvalDigest:"Approval digest",approvalHint:"Approval adds a persistent denial and invalidates the previous inventory. Removal is not available in this preview.",approveRule:"Approve denial",approvalConfirm:"Persist this exact denial? This invalidates the current inventory and requires a new scan.",approvedRescan:"Denial approved. Run a new scan to see the current scope.",managedRevision:"Managed revision",noRules:"No configured denials",examined:"Examined",other:"Other",legacy:"Legacy scan rule"
 });
 Object.assign(words.es,{
   historyTitle:"Historial de inventarios",historyHint:"Compara escaneos completos del mismo ámbito. Las rutas ausentes no demuestran eliminación física.",baseScan:"Escaneo base",targetScan:"Escaneo objetivo",compare:"Comparar",change:"Cambio",beforeBytes:"Antes (bytes)",afterBytes:"Después (bytes)",added:"Nuevos",missing:"Ausentes",metadata_changed:"Metadatos modificados",noComparison:"No hay cambios de metadatos observados",policiesTitle:"Restricciones por operación",policiesHint:"Reglas de denegación. Las de escaneo ocultan metadatos y bloquean la lectura; las de lectura conservan los metadatos. Las demás operaciones no están disponibles.",operation:"Operación",ruleKind:"Coincidencia",pattern:"Patrón",newRule:"Añadir restricción",op_scan:"Escaneo",op_read:"Lectura",op_ai:"IA (no disponible)",op_cloud:"Nube (no disponible)",op_export:"Exportación (no disponible)",op_move:"Mover (no disponible)",op_rename:"Renombrar (no disponible)",op_modify:"Modificar (no disponible)",op_delete:"Eliminar (no disponible)",rule_exact:"Ruta exacta",rule_subtree:"Subárbol",rule_extension:"Extensión",rule_substring:"Texto en nombre",rule_glob:"Glob",allRoots:"Todos los orígenes",previewRule:"Previsualizar impacto",previewHint:"Las coincidencias se basan en metadatos observados, no en todos los documentos posibles. Se muestran hasta 20 ejemplos.",approvalDigest:"Huella de aprobación",approvalHint:"La aprobación añade una restricción persistente e invalida el inventario anterior. No se permite eliminar reglas en esta versión.",approveRule:"Aprobar restricción",approvalConfirm:"¿Guardar esta restricción exacta? Invalida el inventario actual y exige un nuevo escaneo.",approvedRescan:"Restricción aprobada. Ejecuta un nuevo escaneo para consultar el ámbito vigente.",managedRevision:"Revisión gestionada",noRules:"No hay restricciones configuradas",examined:"Examinados",other:"Otros",legacy:"Regla de escaneo anterior"
 });
+Object.assign(words.en,{
+  inspectPermissions:"Inspect permissions",analysisAction:"Analysis",permissionsTitle:"Native permission observations",permissionsHint:"Current native metadata only. Effective access, share permissions and SACL are not evaluated. This is not authorization.",closeEvidence:"Close",nextEvidencePage:"Next page",permissionsConfirm:"Inspect native permission metadata for this inventory page? Owner and group identifiers may be sensitive.",extractionTitle:"Local text analysis",extractionHint:"Heuristic signals and limited references only. Sensitivity remains unclassified. No egress or removal is authorized.",analyzeText:"Analyze text",extractConfirm:"Read and analyze this selected text file locally? No content is sent or persisted.",referencesTitle:"Reference observations",line:"Line",targetItem:"Target item ID",characters:"Characters",lines:"Lines",email_pattern:"Email patterns",credential_assignment:"Credential assignments",private_key_marker:"Private key markers",observed_target:"Observed target",not_observed:"Not observed",outside_scope:"Outside scope",absolute_or_external_unresolved:"Absolute/external unresolved",anchor_unverified:"Anchor unverified",unsupported_reference_syntax:"Unsupported syntax",restricted_or_unsupported:"Restricted or unsupported",noReferences:"No inline references reported",unclassified:"Unclassified",referenceCoverage:"Reference coverage",truncated:"Truncated",observed:"Observed",not_present:"Not present",not_applicable:"Not applicable",unavailable:"Unavailable",evidencePage:"Current page"
+});
+Object.assign(words.es,{
+  inspectPermissions:"Inspeccionar permisos",analysisAction:"Análisis",permissionsTitle:"Observaciones de permisos nativos",permissionsHint:"Solo metadatos nativos actuales. No se evalúan acceso efectivo, permisos del recurso compartido ni SACL. Esto no es una autorización.",closeEvidence:"Cerrar",nextEvidencePage:"Página siguiente",permissionsConfirm:"¿Inspeccionar los permisos nativos de esta página del inventario? Los identificadores de propietario y grupo pueden ser sensibles.",extractionTitle:"Análisis local de texto",extractionHint:"Solo señales heurísticas y referencias limitadas. La sensibilidad permanece sin clasificar. No se autoriza transferencia ni eliminación.",analyzeText:"Analizar texto",extractConfirm:"¿Leer y analizar localmente este archivo de texto seleccionado? El contenido no se envía ni se almacena.",referencesTitle:"Observaciones de referencias",line:"Línea",targetItem:"ID del elemento destino",characters:"Caracteres",lines:"Líneas",email_pattern:"Patrones de correo",credential_assignment:"Asignaciones de credenciales",private_key_marker:"Marcadores de clave privada",observed_target:"Destino observado",not_observed:"No observado",outside_scope:"Fuera del ámbito",absolute_or_external_unresolved:"Absoluta/externa sin resolver",anchor_unverified:"Ancla sin verificar",unsupported_reference_syntax:"Sintaxis no compatible",restricted_or_unsupported:"Restringido o no compatible",noReferences:"No se han detectado referencias en línea",unclassified:"Sin clasificar",referenceCoverage:"Cobertura de referencias",truncated:"Truncado",observed:"Observado",not_present:"No presente",not_applicable:"No aplicable",unavailable:"No disponible",evidencePage:"Página actual"
+});
 const t = key => words[lang][key] || key;
 const msg = value => { $("message").textContent = value; };
 const make = (tag, text, cls) => {const node=document.createElement(tag);node.textContent=text;if(cls)node.className=cls;return node;};
-function translate(){document.documentElement.lang=lang;document.querySelectorAll("[data-t]").forEach(node=>{node.textContent=t(node.dataset.t);});$("term").placeholder=t("search");$("term").setAttribute("aria-label",t("search"));if(lastReport)renderReport(lastReport);renderJob();renderPolicies();renderProposal();renderComparisonSummary();const all=$("policy-root").querySelector("option[value=\"\"]");if(all)all.textContent=t("allRoots");}
+function translate(){document.documentElement.lang=lang;document.querySelectorAll("[data-t]").forEach(node=>{node.textContent=t(node.dataset.t);});$("term").placeholder=t("search");$("term").setAttribute("aria-label",t("search"));if(lastReport)renderReport(lastReport);renderJob();renderPolicies();renderProposal();renderComparisonSummary();renderPermissions();renderExtraction();const all=$("policy-root").querySelector("option[value=\"\"]");if(all)all.textContent=t("allRoots");}
 async function api(path, body) {
   const epoch=sessionEpoch, scope=scopeEpoch;
   const options = {credentials:"same-origin",cache:"no-store"};
@@ -34,7 +41,7 @@ function showLogin(){
   job=null;operation=null;driveRequested=false;renderJob();
   $("workspace").hidden=true;$("login").hidden=false;$("token").value="";$("term").value="";
   for(const id of ["root","policy-root","compare-root","compare-base","compare-target","metrics","entries","duplicate-results","policy-rules"])$(id).replaceChildren();
-  policyData=null;$("policy-revision").textContent="";$("policy-pattern").value="";clearProposal();clearComparison();
+  policyData=null;$("policy-revision").textContent="";$("policy-pattern").value="";clearProposal();clearComparison();clearEvidence();
   $("coverage").textContent="";$("issues").textContent="";$("path").textContent=".";
   $("duplicate-panel").hidden=true;$("more").hidden=true;msg("");
 }
@@ -47,7 +54,7 @@ async function refresh(){
     const data=await api("/api/report");renderReport(data);scanId=data.scan_id;await loadPage(true);
   }catch(error){
     if(epoch!==sessionEpoch||scope!==scopeEpoch)return;
-    lastReport=null;scanId=null;viewEpoch++;$("more").hidden=true;
+    lastReport=null;scanId=null;viewEpoch++;$("more").hidden=true;clearEvidence();
     $("metrics").replaceChildren(make("p",t("noScan")));$("entries").replaceChildren();
     $("coverage").textContent="";$("issues").textContent="";msg(error.message);
   }
@@ -65,7 +72,7 @@ async function setup(){
     if(epoch===sessionEpoch)showWorkspace();
   }finally{if(epoch===sessionEpoch){operation=null;renderJob();}}
 }
-function clearResults(){parent=".";term="";after=null;$("term").value="";$("duplicate-panel").hidden=true;$("duplicate-results").replaceChildren();}
+function clearResults(){parent=".";term="";after=null;$("term").value="";$("duplicate-panel").hidden=true;$("duplicate-results").replaceChildren();clearEvidence();}
 async function loadPage(reset){
   const view=++viewEpoch;
   if(reset){after=null;$("entries").replaceChildren();}
@@ -83,9 +90,16 @@ async function loadPage(reset){
     const tr=document.createElement("tr"), name=document.createElement("td");
     if(item.kind==="directory"){const button=make("button",item.relative_path);button.type="button";button.addEventListener("click",()=>{parent=item.relative_path;term="";$("term").value="";run(()=>loadPage(true));});name.append(button);}
     else name.textContent=item.relative_path;
-    tr.append(name,make("td",t(item.kind)),make("td",item.size===null?"—":item.size.toLocaleString(lang)));$("entries").append(tr);
+    const action=document.createElement("td");
+    if(item.kind==="file"&&/\.(txt|md|markdown)$/i.test(item.relative_path)){
+      const button=make("button",t("analyzeText"));button.type="button";button.className="extract-action";
+      button.disabled=operation!==null||job?.state==="active";
+      button.addEventListener("click",()=>run(()=>extractItem(item,data.scan_id,Number(data.root_index))));
+      action.append(button);
+    }
+    tr.append(name,make("td",t(item.kind)),make("td",item.size===null?"—":item.size.toLocaleString(lang)),action);$("entries").append(tr);
   }
-  if(reset&&!data.items.length){const tr=document.createElement("tr"),td=make("td",t("empty"));td.colSpan=3;tr.append(td);$("entries").append(tr);}
+  if(reset&&!data.items.length){const tr=document.createElement("tr"),td=make("td",t("empty"));td.colSpan=4;tr.append(td);$("entries").append(tr);}
 }
 function renderDuplicates(data){$("duplicate-panel").hidden=false;const output=$("duplicate-results");output.replaceChildren();if(data.status==="partial")output.append(make("p",t("duplicatePartial")+": "+Object.entries(data.issues).map(([k,v])=>k+": "+v).join(" · ")));if(!data.groups.length)output.append(make("p",t("noGroups")));for(const group of data.groups){const box=make("div","","group");box.append(make("strong",group.parent+" · "+group.size+" "+t("size")));for(const item of group.items)box.append(make("p",item.path));output.append(box);}}
 async function run(task){
@@ -97,6 +111,9 @@ function renderJob(){
   $("job-panel").hidden=!job;
   $("scan").disabled=busy||active;
   $("duplicates").disabled=busy||active||!lastReport;
+  $("permissions").disabled=busy||active||!lastReport;
+  $("permissions-more").disabled=busy||active||!permissionData?.next_after;
+  document.querySelectorAll(".extract-action").forEach(button=>{button.disabled=busy||active||!lastReport;});
   $("policy-preview").disabled=busy||active||!lastReport;
   $("policy-approve").disabled=busy||active||!proposal;
   $("compare").disabled=busy||$("compare-base").options.length<2;
@@ -158,6 +175,69 @@ async function analysis(task){
   try{await task();if(epoch===sessionEpoch)msg("");}
   finally{if(epoch===sessionEpoch){operation=null;renderJob();}}
 }
+function clearPermissions(){
+  permissionEpoch++;permissionData=null;$("permissions-panel").hidden=true;
+  $("permissions-summary").textContent="";$("permissions-results").replaceChildren();$("permissions-more").hidden=true;
+}
+function clearExtraction(){
+  extractionEpoch++;extractionData=null;$("extraction-panel").hidden=true;
+  $("extraction-name").textContent="";$("extraction-metrics").replaceChildren();
+  $("extraction-digest").textContent="";$("extraction-coverage").textContent="";$("extraction-references").replaceChildren();
+}
+function clearEvidence(){clearPermissions();clearExtraction();}
+function renderPermissions(){
+  if(!permissionData)return;
+  $("permissions-panel").hidden=false;
+  $("permissions-summary").textContent=t("evidencePage")+": "+permissionData.items.length+" · "+t(permissionData.status)+" · "+permissionData.observed_at;
+  const nodes=permissionData.items.map(item=>{
+    const node=make("div","","group"),obs=item.observation;
+    node.append(make("strong",item.path+" · "+t(obs.status)));
+    // Native representations and identifiers are data, never HTML.
+    node.append(make("pre",JSON.stringify(obs,null,2),"native-evidence"));
+    return node;
+  });
+  $("permissions-results").replaceChildren(...nodes);
+  $("permissions-more").hidden=!permissionData.next_after;
+}
+async function inspectPermissions(next){
+  if(operation!==null||job?.state==="active"||!scanId||!window.confirm(t("permissionsConfirm")))return;
+  const cursor=next?permissionData?.next_after:"";
+  if(next&&!cursor)return;
+  const snapshot=next?permissionData.scan_id:scanId, root=Number($("root").value);
+  clearPermissions();const epoch=permissionEpoch;
+  await analysis(async()=>{
+    const result=await api("/api/permissions",{confirmed:true,root,scan_id:snapshot,after:cursor||"",limit:20});
+    if(epoch!==permissionEpoch||root!==Number($("root").value))return;
+    permissionData=result;renderPermissions();
+  });
+}
+function renderExtraction(){
+  if(!extractionData)return;
+  const {item,data}=extractionData;
+  $("extraction-panel").hidden=false;$("extraction-name").textContent=item.relative_path+" · "+data.adapter;
+  $("extraction-metrics").replaceChildren(metric("bytes",data.bytes),metric("characters",data.characters),metric("lines",data.lines),
+    ...Object.entries(data.signals).map(([key,value])=>metric(key,value)));
+  $("extraction-digest").textContent="SHA-256: "+data.sha256;
+  $("extraction-coverage").textContent=t("unclassified")+" · "+t("referenceCoverage")+": "+data.reference_coverage+(data.references_truncated?" · "+t("truncated"):"");
+  const rows=data.references.map(ref=>{
+    const row=document.createElement("tr");row.append(make("td",String(ref.line)),make("td",t(ref.status)),make("td",ref.target_item_id||"—"));return row;
+  });
+  if(!rows.length){const row=document.createElement("tr"),td=make("td",t("noReferences"));td.colSpan=3;row.append(td);rows.push(row);}
+  $("extraction-references").replaceChildren(...rows);
+}
+async function extractItem(item,snapshot,root){
+  if(operation!==null||job?.state==="active"||!window.confirm(t("extractConfirm")))return;
+  clearExtraction();const epoch=extractionEpoch;
+  await analysis(async()=>{
+    const data=await api("/api/extract",{confirmed:true,item_id:item.item_id,root,scan_id:snapshot});
+    if(epoch!==extractionEpoch||root!==Number($("root").value))return;
+    extractionData={item,data};renderExtraction();
+  });
+}
+$("permissions").addEventListener("click",()=>run(()=>inspectPermissions(false)));
+$("permissions-more").addEventListener("click",()=>run(()=>inspectPermissions(true)));
+$("permissions-close").addEventListener("click",clearPermissions);
+$("extraction-close").addEventListener("click",clearExtraction);
 function clearProposal(){
   previewEpoch++;proposal=null;
   $("policy-impact").hidden=true;$("policy-counts").textContent="";

@@ -174,3 +174,5 @@ parser is not a full Markdown or DLP implementation and is not an OS sandbox.
 Read-denied files/targets, unknown inventory entries, hardlinks, oversized
 files and unsupported encodings/formats are rejected or marked unresolved.
 The authenticated POST /api/extract endpoint requires CSRF and confirmation.
+
+The bilingual browser now exposes permission pages for the selected source and a per-file Analyze text button in the inventory tree/search for supported extensions. Each action requires explicit confirmation. Results are rendered as text, cleared on logout, source changes, completed rescans and managed policy approval, and are not persisted by these inspection endpoints.

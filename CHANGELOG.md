@@ -19,3 +19,4 @@
 - Bilingual browser denial editor with scoped preview/approval, local view invalidation and completed-snapshot visual comparison.
 - Bounded explicit native owner/group/ACL observation for Linux and Windows, with revision checks and authenticated API.
 - Preliminary local UTF-8 text/Markdown extraction, bounded process parser, limited references and heuristic sensitivity signals without content persistence or external access.
+- Bilingual browser native permission inspection and selected text analysis, with evidence cleanup on source/scope/session changes.

@@ -85,3 +85,5 @@ result. No model, network fetch, persistence of extracted content or
 authorization decision. Text signal counts are heuristics, never clearance.
 No PDF/Office/OCR/archive/HTML parsing yet; full adapters require additional
 format coverage, isolation and adversarial tests.
+
+The browser exposes native permission pages and single-item text analysis. It pins the inventory ID, confirms each request, shows native metadata as literal text and clears evidence on scope/source/session changes. Results are not a persistent graph or ACL history; no raw document text is rendered.

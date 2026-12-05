@@ -59,6 +59,7 @@
         </div>
         <div class="toolbar">
           <button id="up" class="secondary" data-t="up">Up</button>
+          <button id="permissions" class="secondary" data-t="inspectPermissions">Inspect permissions</button>
           <span id="path" class="path">.</span>
           <form id="search-form">
             <input id="term" maxlength="256" type="search" aria-label="Search">
@@ -67,10 +68,30 @@
           </form>
         </div>
         <div class="table-wrap">
-          <table><thead><tr><th data-t="name">Name</th><th data-t="kind">Type</th><th data-t="size">Bytes</th></tr></thead>
+          <table><thead><tr><th data-t="name">Name</th><th data-t="kind">Type</th><th data-t="size">Bytes</th><th data-t="analysisAction">Analysis</th></tr></thead>
           <tbody id="entries"></tbody></table>
         </div>
         <button id="more" class="secondary" data-t="more" hidden>Load more</button>
+      </section>
+      <section class="panel" id="permissions-panel" hidden>
+        <div class="heading"><h2 data-t="permissionsTitle">Native permission observations</h2>
+          <button id="permissions-close" class="secondary" data-t="closeEvidence">Close</button></div>
+        <p class="sub" data-t="permissionsHint">Current native metadata only. Effective access, share permissions and SACL are not evaluated. This is not authorization.</p>
+        <p id="permissions-summary" role="status" aria-live="polite"></p>
+        <div id="permissions-results"></div>
+        <button id="permissions-more" class="secondary" data-t="nextEvidencePage" hidden>Next page</button>
+      </section>
+      <section class="panel" id="extraction-panel" hidden>
+        <div class="heading"><h2 data-t="extractionTitle">Local text analysis</h2>
+          <button id="extraction-close" class="secondary" data-t="closeEvidence">Close</button></div>
+        <p id="extraction-name" class="path"></p>
+        <p class="sub" data-t="extractionHint">Heuristic signals and limited references only. Sensitivity remains unclassified. No egress or removal is authorized.</p>
+        <div id="extraction-metrics" class="metrics"></div>
+        <p id="extraction-digest" class="path"></p>
+        <h3 data-t="referencesTitle">Reference observations</h3>
+        <p id="extraction-coverage" class="sub"></p>
+        <div class="table-wrap"><table><thead><tr><th data-t="line">Line</th><th data-t="status">Status</th><th data-t="targetItem">Target item ID</th></tr></thead>
+          <tbody id="extraction-references"></tbody></table></div>
       </section>
       <section class="panel">
         <h2 data-t="historyTitle">Inventory history</h2>
