@@ -42,8 +42,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     duplicate_parser.add_argument("--max-file-bytes", type=int, default=64 * 1024**2)
     duplicate_parser.add_argument("--max-read-bytes", type=int, default=256 * 1024**2)
     duplicate_parser.add_argument("--max-groups", type=int, default=1000)
+    server_parser = sub.add_parser("serve")
+    server_parser.add_argument("path", type=Path)
+    server_parser.add_argument("--port", type=int, default=8765)
     args = parser.parse_args(argv)
     try:
+        if args.command == "serve":
+            try:
+                from .server import serve
+            except ImportError as exc:
+                raise AuditError("install_server_extra") from exc
+            serve(args.path, args.port)
+            return 0
         if args.command in {"init", "demo"}:
             result = initialize(args.path, synthetic=args.command == "demo")
         else:

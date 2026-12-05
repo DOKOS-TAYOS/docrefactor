@@ -1,0 +1,133 @@
+"""HTTP/ASGI boundary tests; skipped in the intentionally dependency-free install."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from docrefactor.demo import initialize
+
+try:
+    from docrefactor.server import create_app
+except ModuleNotFoundError as error:
+    if error.name not in {"fastapi", "pydantic", "starlette"}:
+        raise
+    create_app = None
+
+
+@unittest.skipIf(create_app is None, "optional server dependencies not installed")
+class ApiTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        workspace = Path(temp.name).resolve() / "workspace"
+        initialize(workspace, synthetic=True)
+        self.token = "synthetic-only-test-token-" + "x" * 24
+        self.app = create_app(workspace / "docrefactor.toml", self.token)
+        self.cookie = ""
+        self.csrf = ""
+
+    def request(
+        self, path: str, method: str = "GET", data: object = None,
+        *, authenticated: bool = True, origin: str = "http://127.0.0.1:8765",
+        host: str = "127.0.0.1:8765", csrf: bool = True,
+        client: str = "127.0.0.1",
+    ) -> tuple[int, dict[str, str], bytes]:
+        body = json.dumps(data).encode() if data is not None else b""
+        headers = [(b"host", host.encode())]
+        if method == "POST":
+            headers.extend([
+                (b"origin", origin.encode()), (b"content-length", str(len(body)).encode()),
+                (b"content-type", b"application/json"),
+            ])
+        if authenticated and self.cookie:
+            headers.append((b"cookie", self.cookie.encode()))
+        if authenticated and csrf and self.csrf:
+            headers.append((b"x-csrf-token", self.csrf.encode()))
+        route, _, query = path.partition("?")
+        scope = {
+            "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1",
+            "method": method, "scheme": "http", "path": route, "root_path": "",
+            "raw_path": route.encode(), "query_string": query.encode(), "headers": headers,
+            "client": (client, 12345), "server": ("127.0.0.1", 8765),
+        }
+        messages = []
+        sent = False
+
+        async def receive() -> dict:
+            nonlocal sent
+            if not sent:
+                sent = True
+                return {"type": "http.request", "body": body, "more_body": False}
+            return {"type": "http.disconnect"}
+
+        async def send(message: dict) -> None:
+            messages.append(message)
+
+        asyncio.run(self.app(scope, receive, send))
+        first = messages[0]
+        return (
+            first["status"], {k.decode(): v.decode() for k, v in first["headers"]},
+            b"".join(m.get("body", b"") for m in messages[1:]),
+        )
+
+    def login(self) -> None:
+        status, headers, body = self.request("/api/session", "POST", {"token": self.token})
+        self.assertEqual(status, 200)
+        cookie = headers["set-cookie"]
+        self.assertIn("HttpOnly", cookie)
+        self.assertIn("SameSite=strict", cookie)
+        self.cookie = cookie.split(";", 1)[0]
+        self.csrf = json.loads(body)["csrf"]
+
+    def test_authentication_and_public_shell(self) -> None:
+        for path in ("/api/config", "/api/report", "/api/tree", "/api/search?term=report"):
+            self.assertEqual(self.request(path)[0], 401)
+        self.assertEqual(self.request("/api/scan", "POST", {})[0], 401)
+        status, headers, body = self.request("/")
+        self.assertEqual(status, 200)
+        self.assertIn(b"DocRefactor", body)
+        self.assertEqual(headers["cache-control"], "no-store")
+        self.assertIn("frame-ancestors 'none'", headers["content-security-policy"])
+        self.assertEqual(self.request("/assets/app.js")[0], 200)
+
+    def test_loopback_and_origin_guards(self) -> None:
+        self.assertEqual(self.request("/", host="evil.example")[0], 403)
+        self.assertEqual(self.request("/", client="192.0.2.1")[0], 403)
+        self.assertEqual(self.request("/api/session", "POST", {"token": self.token},
+                                      origin="https://evil.example")[0], 403)
+
+    def test_login_scan_tree_and_logout(self) -> None:
+        self.login()
+        self.assertEqual(self.request("/api/scan", "POST", {}, csrf=False)[0], 403)
+        self.assertEqual(self.request("/api/scan", "POST", {})[0], 200)
+        status, _, body = self.request("/api/tree?limit=1")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(json.loads(body)["items"]), 1)
+        self.assertEqual(self.request("/api/search?term=report")[0], 200)
+        self.assertEqual(self.request("/api/logout", "POST", {})[0], 200)
+        self.assertEqual(self.request("/api/config")[0], 401)
+
+    def test_duplicate_confirmation_and_no_write_endpoint(self) -> None:
+        self.login()
+        self.request("/api/scan", "POST", {})
+        self.assertEqual(self.request("/api/duplicates", "POST", {"confirmed": False})[0], 409)
+        status, _, body = self.request("/api/duplicates", "POST", {"confirmed": True})
+        self.assertEqual(status, 200)
+        self.assertFalse(json.loads(body)["groups"][0]["eligible_for_removal"])
+        self.assertEqual(self.request("/api/apply", "POST", {})[0], 404)
+
+    def test_validation_does_not_echo_secret_and_body_is_bounded(self) -> None:
+        invalid = "synthetic-secret-" + "x" * 300
+        status, _, body = self.request("/api/session", "POST", {"token": invalid})
+        self.assertEqual(status, 422)
+        self.assertNotIn(invalid.encode(), body)
+        self.assertEqual(self.request("/api/session", "POST", {"token": "x"*5000})[0], 413)
+
+    def test_login_rate_limit(self) -> None:
+        for _ in range(10):
+            self.assertEqual(self.request("/api/session", "POST", {"token": "wrong"})[0], 401)
+        self.assertEqual(self.request("/api/session", "POST", {"token": "wrong"})[0], 429)

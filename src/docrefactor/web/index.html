@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DocRefactor</title>
+  <link rel="stylesheet" href="/assets/style.css">
+  <script defer src="/assets/app.js"></script>
+</head>
+<body>
+  <header>
+    <div><h1>DocRefactor</h1><span class="sub" data-t="preview">Local audit preview</span></div>
+    <label class="locale"><span data-t="language">Language</span>
+      <select id="lang"><option value="en">English</option><option value="es">Español</option></select>
+    </label>
+  </header>
+  <main>
+    <section id="login" class="panel narrow">
+      <h2 data-t="login">Workspace access</h2>
+      <p data-t="tokenhelp">Enter the access token set when starting the local server.</p>
+      <form id="login-form">
+        <label for="token" data-t="token">Access token</label>
+        <input id="token" type="password" maxlength="256" required autocomplete="current-password">
+        <button data-t="enter">Sign in</button>
+      </form>
+    </section>
+    <div id="workspace" hidden>
+      <div class="toolbar">
+        <div class="safe" data-t="safe">Read-only source · no cloud · no deletion</div>
+        <button id="logout" class="secondary" data-t="logout">Sign out</button>
+      </div>
+      <section class="panel">
+        <div class="heading">
+          <h2 data-t="overview">Inventory overview</h2>
+          <div class="actions">
+            <button id="scan" data-t="scan">Run scan</button>
+            <button id="duplicates" class="secondary" data-t="duplicates">Check sibling equality</button>
+          </div>
+        </div>
+        <div id="metrics" class="metrics"></div>
+        <p id="coverage" class="sub"></p>
+        <p id="issues" class="sub"></p>
+      </section>
+      <section class="panel">
+        <div class="heading"><h2 data-t="explore">Explore</h2>
+          <label><span data-t="source">Source</span> <select id="root"></select></label>
+        </div>
+        <div class="toolbar">
+          <button id="up" class="secondary" data-t="up">Up</button>
+          <span id="path" class="path">.</span>
+          <form id="search-form">
+            <input id="term" maxlength="256" type="search" aria-label="Search">
+            <button data-t="search">Search</button>
+            <button id="clear" type="button" class="secondary" data-t="clear">Clear</button>
+          </form>
+        </div>
+        <div class="table-wrap">
+          <table><thead><tr><th data-t="name">Name</th><th data-t="kind">Type</th><th data-t="size">Bytes</th></tr></thead>
+          <tbody id="entries"></tbody></table>
+        </div>
+        <button id="more" class="secondary" data-t="more" hidden>Load more</button>
+      </section>
+      <section class="panel" id="duplicate-panel" hidden>
+        <h2 data-t="equality">Sibling equality evidence</h2>
+        <p data-t="warning">Equality is not permission to remove anything. ACL and dependencies are not evaluated.</p>
+        <div id="duplicate-results"></div>
+      </section>
+    </div>
+    <p id="message" role="status" aria-live="polite"></p>
+  </main>
+  <footer data-t="footer">Development preview. Use only a trusted static copy, never production documents.</footer>
+</body>
+</html>

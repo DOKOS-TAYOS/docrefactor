@@ -49,3 +49,12 @@ docrefactor duplicates synthetic-demo/docrefactor.toml --confirm-read
 ```
 
 This optional command reads bytes only from matching-size files in the same immediate directory of the current inventory, checks observed metadata and directory identity, hashes using SHA-256, then confirms byte equality. Limits cap per-file size, total reserved read bytes and examined sibling-size groups. Hardlinks, changed revisions and inaccessible items are not silently accepted. No content is sent or saved. The report lists equality evidence only, never permission to remove files: ACL and dependency checks are not implemented. Run only on a trusted static copy under OS-level read-only access.
+
+## Local browser interface (optional)
+
+```sh
+python -m pip install ".[server]"
+docrefactor serve synthetic-demo/docrefactor.toml
+```
+
+Set a strong random ASCII access token of 32–256 characters in the `DOCREFACTOR_UI_TOKEN` environment variable or enter it in the interactive startup prompt. Do not commit the token, put it in a URL, or share it in logs. Open http://127.0.0.1:8765 in a local browser. Sign in, select English or Spanish, scan the configured copy, browse/search the tree and explicitly request sibling equality. The server is loopback-only, one operator, no remote access or reverse proxy. It uses ephemeral sessions and a CSRF token. Configure source roots and exclusions in TOML; the UI selects among configured roots, not arbitrary filesystem paths. Analysis requests are synchronous and serialized in this preview. A browser E2E and security review are still required.
