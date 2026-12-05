@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import sqlite3
 import stat
+import time
 import uuid
 from pathlib import Path
 
@@ -18,6 +19,7 @@ from .storage import assert_policy_current, database
 
 DEFAULT_BATCH = 100
 MAX_BATCH = 1000
+MAX_JOB_EVENTS = 128
 
 
 def _job(db: sqlite3.Connection, config: Config, scan_id: str) -> sqlite3.Row:
@@ -41,6 +43,58 @@ def _summary(row: sqlite3.Row) -> dict[str, object]:
     if row["state"] == "cancelled":
         result["status"] = "cancelled"
     return result
+
+
+def _event(db: sqlite3.Connection, row: sqlite3.Row, event: str,
+           started: float, *, fallback: bool = False) -> None:
+    summary = _summary(row)
+    db.execute(
+        "INSERT INTO scan_events(scan_id,event,recorded_at,checkpoint,discovered,attempted,pending,"
+        "elapsed_ms,fallback,status) VALUES (?,?,?,?,?,?,?,?,?,?)",
+        (row["scan_id"], event, now(), row["checkpoints"], row["discovered"],
+         row["attempted"], summary["pending"], max(0, int((time.monotonic() - started) * 1000)),
+         int(fallback), summary["status"]),
+    )
+    # Diagnostic retention only; never prune inventory or approvals.
+    db.execute(
+        "DELETE FROM scan_events WHERE scan_id=? AND id IN ("
+        "SELECT id FROM scan_events WHERE scan_id=? ORDER BY id DESC LIMIT -1 OFFSET ?)",
+        (row["scan_id"], row["scan_id"], MAX_JOB_EVENTS),
+    )
+
+
+def job_events(config: Config, scan_id: str, *, after: int = 0,
+               limit: int = 50) -> dict[str, object]:
+    if (type(after) is not int or not 0 <= after <= 2**63 - 1
+            or type(limit) is not int or not 1 <= limit <= MAX_JOB_EVENTS):
+        raise AuditError("invalid_diagnostic_page")
+    with database(config.state, create=False, config=config) as db:
+        job = _job(db, config, scan_id)
+        rows = db.execute(
+            "SELECT id,event,recorded_at,checkpoint,discovered,attempted,pending,elapsed_ms,"
+            "fallback,status FROM scan_events WHERE scan_id=? AND id>? ORDER BY id LIMIT ?",
+            (scan_id, after, limit + 1),
+        ).fetchall()
+        first = db.execute(
+            "SELECT MIN(id) AS first_id,MIN(checkpoint) AS first_checkpoint,COUNT(*) AS total "
+            "FROM scan_events WHERE scan_id=?", (scan_id,),
+        ).fetchone()
+        started = db.execute(
+            "SELECT 1 FROM scan_events WHERE scan_id=? AND event='started'", (scan_id,),
+        ).fetchone()
+        items = [dict(row) for row in rows[:limit]]
+        for item in items:
+            item["fallback"] = bool(item["fallback"])
+        return {
+            "scan_id": scan_id, "scope_digest": config.scope_digest,
+            "state": job["state"], "items": items, "retained_events": first["total"],
+            "first_retained_id": first["first_id"],
+            "first_retained_checkpoint": first["first_checkpoint"],
+            "history_complete": started is not None,
+            "next_after": rows[limit - 1]["id"] if len(rows) > limit else None,
+            "coverage": "committed_job_events_only",
+            "includes_source_paths": False, "includes_raw_errors": False,
+        }
 
 
 def job_status(config: Config, scan_id: str) -> dict[str, object]:
@@ -73,6 +127,7 @@ def list_jobs(config: Config) -> dict[str, object]:
 
 
 def start_job(config: Config) -> dict[str, object]:
+    started = time.monotonic()
     scan_id = str(uuid.uuid4())
     with database(config.state, create=True) as db, db:
         db.execute("BEGIN IMMEDIATE")
@@ -121,7 +176,9 @@ def start_job(config: Config) -> dict[str, object]:
             "UPDATE scan_jobs SET discovered=?,limit_hit=? WHERE scan_id=?",
             (discovered, int(limit_hit), scan_id),
         )
-        return _summary(_job(db, config, scan_id))
+        row = _job(db, config, scan_id)
+        _event(db, row, "started", started)
+        return _summary(row)
 
 
 class Checkpoint:
@@ -343,6 +400,7 @@ def step_job(
 ) -> dict[str, object]:
     if type(batch_size) is not int or not 1 <= batch_size <= MAX_BATCH:
         raise AuditError("invalid_batch_size")
+    started = time.monotonic()
     with database(config.state, create=True) as db, db:
         db.execute("BEGIN IMMEDIATE")
         assert_policy_current(db, config)
@@ -350,6 +408,7 @@ def step_job(
         if row["state"] == "cancelled":
             raise AuditError("scan_cancelled")
         if row["state"] == "active":
+            fallback = False
             checkpoint = Checkpoint(db, config, row)
             db.execute("SAVEPOINT cached_checkpoint")
             try:
@@ -364,14 +423,19 @@ def step_job(
                 conservative.cache_hits += checkpoint.cache_hits
                 conservative.revalidations += checkpoint.revalidations
                 conservative.record_efficiency(fallback=True)
+                fallback = True
             else:
                 db.execute("RELEASE cached_checkpoint")
                 checkpoint.record_efficiency()
-        return _summary(_job(db, config, scan_id))
+            row = _job(db, config, scan_id)
+            _event(db, row, "finished" if row["state"] == "finished" else "checkpoint",
+                   started, fallback=fallback)
+        return _summary(row)
 
 
 def cancel_job(config: Config, scan_id: str) -> dict[str, object]:
     """Cancel permanently at a committed checkpoint; never publish its entries."""
+    started = time.monotonic()
     with database(config.state, create=True) as db, db:
         db.execute("BEGIN IMMEDIATE")
         assert_policy_current(db, config)
@@ -386,4 +450,6 @@ def cancel_job(config: Config, scan_id: str) -> dict[str, object]:
                 (timestamp, scan_id),
             )
             db.execute("UPDATE scans SET finished_at=? WHERE id=?", (timestamp, scan_id))
-        return _summary(_job(db, config, scan_id))
+            row = _job(db, config, scan_id)
+            _event(db, row, "cancelled", started)
+        return _summary(row)

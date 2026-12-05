@@ -11,7 +11,7 @@ from typing import Iterator
 
 from .core import AuditError, Config, PolicyRule, is_link, parse_policies, plain_directory
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 SCHEMA = """
 CREATE TABLE scans (
     id TEXT PRIMARY KEY, started_at TEXT NOT NULL, finished_at TEXT,
@@ -195,6 +195,24 @@ CREATE INDEX delta_counts ON inventory_delta_items(delta_id,change);
 """
 
 
+DIAGNOSTIC_SCHEMA = """
+CREATE TABLE scan_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    scan_id TEXT NOT NULL REFERENCES scan_jobs(scan_id),
+    event TEXT NOT NULL CHECK(event IN ('started','checkpoint','finished','cancelled')),
+    recorded_at TEXT NOT NULL,
+    checkpoint INTEGER NOT NULL,
+    discovered INTEGER NOT NULL,
+    attempted INTEGER NOT NULL,
+    pending INTEGER NOT NULL,
+    elapsed_ms INTEGER NOT NULL,
+    fallback INTEGER NOT NULL CHECK(fallback IN (0,1)),
+    status TEXT NOT NULL CHECK(status IN ('running','completed','partial','cancelled'))
+);
+CREATE INDEX scan_events_job ON scan_events(scan_id,id);
+"""
+
+
 def _apply_schema(connection: sqlite3.Connection, script: str) -> None:
     for statement in script.split(";"):
         if statement.strip():
@@ -237,6 +255,9 @@ def _migrate(connection: sqlite3.Connection) -> None:
         if version == 9:
             _apply_schema(connection, DELTA_SCHEMA)
             version = 10
+        if version == 10:
+            _apply_schema(connection, DIAGNOSTIC_SCHEMA)
+            version = 11
         if version != SCHEMA_VERSION:
             raise AuditError("unsupported_db_version")
         connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
@@ -277,7 +298,7 @@ def read_managed_policies(config: Config) -> tuple[int, tuple[PolicyRule, ...]]:
         version = db.execute("PRAGMA user_version").fetchone()[0]
         if version in {0, 1, 2, 3}:
             return 0, ()
-        if version not in {4, 5, 6, 7, 8, 9, SCHEMA_VERSION}:
+        if version not in {4, 5, 6, 7, 8, 9, 10, SCHEMA_VERSION}:
             raise AuditError("unsupported_db_version")
         rows = db.execute(
             "SELECT id,root_binding,rule_json FROM policy_revisions ORDER BY id LIMIT 257"

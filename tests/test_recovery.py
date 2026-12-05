@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import sqlite3
 import tempfile
@@ -120,3 +122,24 @@ class RecoveryTests(unittest.TestCase):
             self.skipTest("hard links unavailable")
         with self.assertRaisesRegex(AuditError, "unsafe_recovery_file"):
             verify(self.cfg, self.backup)
+
+    def test_v10_snapshot_stages_without_automatic_migration(self) -> None:
+        scan(self.cfg)
+        backup(self.cfg, self.backup, confirmed=True)
+        target = self.backup / "inventory.sqlite3"
+        with closing(sqlite3.connect(target)) as db, db:
+            db.execute("DROP TABLE scan_events")
+            db.execute("PRAGMA user_version=10")
+        manifest = self.backup / "manifest.json"
+        data = json.loads(manifest.read_text())
+        data["schema_version"] = 10
+        data["database_bytes"] = target.stat().st_size
+        data["database_sha256"] = hashlib.sha256(target.read_bytes()).hexdigest()
+        manifest.write_text(json.dumps(data), encoding="utf-8")
+        checked = verify(self.cfg, self.backup)
+        self.assertTrue(checked["migration_required"])
+        result = stage(self.cfg, self.backup, self.staging, checked["manifest_sha256"], confirmed=True)
+        self.assertTrue(result["migration_required"])
+        self.assertFalse(result["activated"])
+        with closing(sqlite3.connect(self.staging / "inventory.sqlite3")) as db:
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 10)

@@ -23,6 +23,7 @@ from .storage import SCHEMA_VERSION, assert_policy_current, database
 
 DB_NAME = "inventory.sqlite3"
 MANIFEST = "manifest.json"
+READABLE_BACKUP_SCHEMAS = frozenset({10, SCHEMA_VERSION})
 MAX_BYTES = 512 * 1024**2
 MAX_MANIFEST = 8192
 MAX_SECONDS = 60
@@ -111,7 +112,7 @@ def _check(db: sqlite3.Connection) -> tuple[int, int]:
     db.set_progress_handler(lambda: int(time.monotonic() > deadline), 1000)
     try:
         version = db.execute("PRAGMA user_version").fetchone()[0]
-        if version != SCHEMA_VERSION:
+        if version not in READABLE_BACKUP_SCHEMAS:
             raise AuditError("unsupported_db_version")
         if db.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
             raise AuditError("recovery_integrity_failed")
@@ -208,7 +209,7 @@ def verify(config: Config, directory: Path) -> dict[str, object]:
             "managed_revision", "database_sha256", "database_bytes"}
     if (not isinstance(data, dict) or set(data) != keys or type(data["format"]) is not int
             or data["format"] != 1 or data["kind"] != "state_backup"
-            or type(data["schema_version"]) is not int or data["schema_version"] != SCHEMA_VERSION
+            or type(data["schema_version"]) is not int or data["schema_version"] not in READABLE_BACKUP_SCHEMAS
             or type(data["managed_revision"]) is not int or data["managed_revision"] < 0
             or type(data["database_bytes"]) is not int or not 0 < data["database_bytes"] <= MAX_BYTES
             or any(not isinstance(data[k], str) or not DIGEST.fullmatch(data[k])
@@ -225,7 +226,8 @@ def verify(config: Config, directory: Path) -> dict[str, object]:
     if version != data["schema_version"] or revision != data["managed_revision"]:
         raise AuditError("recovery_state_mismatch")
     return {**data, "manifest_sha256": hashlib.sha256(raw).hexdigest(),
-            "status": "verified", "current_scope_matches": data["scope_digest"] == config.scope_digest,
+            "status": "verified", "migration_required": version != SCHEMA_VERSION,
+            "current_scope_matches": data["scope_digest"] == config.scope_digest,
             "current_policy_revision_matches": revision == config.managed_revision,
             "policy_freshness_verified": False, "source_bytes_backed_up": False, "activated": False}
 
@@ -262,5 +264,5 @@ def stage(config: Config, directory: Path, destination: Path, manifest_sha256: s
             "root_binding": config.root_binding, "activation_allowed": False}
     digest = _write_manifest(destination, data)
     return {**data, "manifest_sha256": digest, "status": "staged",
-            "activated": False, "source_bytes_restored": False,
+            "activated": False, "source_bytes_restored": False, "migration_required": version != SCHEMA_VERSION,
             "policy_freshness_verified": False}

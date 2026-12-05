@@ -31,7 +31,7 @@ from .extraction import extract, extraction_capabilities
 from .evidence import dependencies, get_evidence, record, review, review_history, review_capabilities
 from .versions import candidates, compare_content, designate
 from .inventory import report, scan
-from .jobs import MAX_BATCH, cancel_job, job_status, list_jobs, start_job, step_job
+from .jobs import MAX_BATCH, cancel_job, job_events, job_status, list_jobs, start_job, step_job
 from .query import page
 from .policy import approve, describe, preview
 from .permissions import permissions
@@ -416,6 +416,12 @@ def create_app(config_path: Path, token: str, port: int = 8765) -> ASGIApp:
     def jobs(request: Request) -> dict[str, object]:
         sessions.authenticate(request)
         return list_jobs(config())
+
+    @app.get("/api/jobs/{scan_id}/events")
+    def get_job_events(scan_id: str, request: Request, after: int = 0,
+                       limit: int = 50) -> dict[str, object]:
+        sessions.authenticate(request)
+        return job_events(config(), scan_id, after=after, limit=limit)
 
     @app.get("/api/jobs/{scan_id}")
     def get_job(scan_id: str, request: Request) -> dict[str, object]:

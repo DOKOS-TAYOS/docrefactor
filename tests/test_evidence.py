@@ -126,7 +126,7 @@ class EvidenceTests(unittest.TestCase):
         plan = preview(self.cfg, raw)
         approve(self.cfg, raw, plan["approval_digest"], confirmed=True)
         with closing(sqlite3.connect(self.cfg.state / "inventory.sqlite3")) as db, db:
-            for table in ("inventory_delta_items", "inventory_deltas", "organization_revisions", "scan_efficiency", "review_revisions", "version_designations", "sensitivity_reviews", "reference_edges", "document_evidence", "evidence_sources"):
+            for table in ("scan_events", "inventory_delta_items", "inventory_deltas", "organization_revisions", "scan_efficiency", "review_revisions", "version_designations", "sensitivity_reviews", "reference_edges", "document_evidence", "evidence_sources"):
                 db.execute("DROP TABLE " + table)
             db.execute("PRAGMA user_version=4")
         cfg = load_config(self.path)
@@ -182,6 +182,7 @@ class EvidenceTests(unittest.TestCase):
         observation = record(self.cfg, self.item, confirmed=True)
         evidence_id = observation["evidence_id"]
         with closing(sqlite3.connect(self.cfg.state / "inventory.sqlite3")) as db, db:
+            db.execute("DROP TABLE scan_events")
             db.execute("DROP TABLE inventory_delta_items")
             db.execute("DROP TABLE inventory_deltas")
             db.execute("DROP TABLE organization_revisions")

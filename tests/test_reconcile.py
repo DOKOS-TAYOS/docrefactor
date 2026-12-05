@@ -144,6 +144,7 @@ class ReconcileTests(unittest.TestCase):
         (self.root / "new.txt").write_text("fictional")
         target = scan(self.cfg)["scan_id"]
         with closing(sqlite3.connect(self.cfg.state / "inventory.sqlite3")) as db, db:
+            db.execute("DROP TABLE scan_events")
             db.execute("DROP TABLE inventory_delta_items")
             db.execute("DROP TABLE inventory_deltas")
             db.execute("PRAGMA user_version=9")

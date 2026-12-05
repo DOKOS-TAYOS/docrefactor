@@ -19,7 +19,7 @@ from .extraction import extract, extraction_capabilities
 from .evidence import dependencies, get_evidence, record, review, review_history, review_capabilities
 from .versions import candidates, compare_content, designate
 from .inventory import report, scan
-from .jobs import cancel_job, job_status, list_jobs, start_job, step_job
+from .jobs import cancel_job, job_events, job_status, list_jobs, start_job, step_job
 from .query import page
 from .policy import describe, preview
 from .permissions import permissions
@@ -42,6 +42,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             job.add_argument("scan_id")
         if command == "scan-step":
             job.add_argument("--batch-size", type=int, default=100)
+    event_parser = sub.add_parser("scan-events")
+    event_parser.add_argument("path", type=Path)
+    event_parser.add_argument("scan_id")
+    event_parser.add_argument("--after", type=int, default=0)
+    event_parser.add_argument("--limit", type=int, default=50)
     for command in ("tree", "search"):
         query = sub.add_parser(command)
         query.add_argument("path", type=Path)
@@ -211,6 +216,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 result = list_jobs(config)
             elif args.command == "scan-step":
                 result = step_job(config, args.scan_id, batch_size=args.batch_size)
+            elif args.command == "scan-events":
+                result = job_events(config, args.scan_id, after=args.after, limit=args.limit)
             elif args.command == "scan-status":
                 result = job_status(config, args.scan_id)
             elif args.command == "scan-cancel":

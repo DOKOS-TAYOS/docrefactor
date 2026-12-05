@@ -381,3 +381,17 @@ class ApiTests(unittest.TestCase):
         saved = json.loads(raw)
         self.assertTrue(saved["delta_materialized"])
         self.assertEqual(json.loads(self.request("/api/compare?base_id=" + base + "&target_id=" + target)[2]), saved)
+
+    def test_scoped_job_events_authentication(self) -> None:
+        self.login()
+        status, _, raw = self.request("/api/jobs/start", "POST", {})
+        self.assertEqual(status, 200, raw)
+        scan_id = json.loads(raw)["scan_id"]
+        route = "/api/jobs/" + scan_id + "/events"
+        self.assertEqual(self.request(route, authenticated=False)[0], 401)
+        status, _, raw = self.request(route)
+        self.assertEqual(status, 200, raw)
+        result = json.loads(raw)
+        self.assertEqual(result["items"][0]["event"], "started")
+        self.assertFalse(result["includes_source_paths"])
+        self.assertEqual(self.request(route + "?limit=0")[0], 409)
