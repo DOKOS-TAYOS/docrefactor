@@ -124,7 +124,8 @@ def create_setup_app(workspace: Path, roots: Sequence[Path], token: str,
         with lock:
             return {"workspace": str(workspace), "candidates": [
                 {"index": i, "path": str(path)} for i, path in enumerate(candidates)],
-                "max_depth": max_depth, "max_entries": max_entries, "completed": finished}
+                "max_depth": max_depth, "max_entries": max_entries, "completed": finished,
+                "config_path": str(workspace / "docrefactor.toml") if finished else None}
 
     @app.post("/api/setup/preview")
     def selection(body: Selection, request: Request) -> dict[str, object]:
@@ -145,7 +146,7 @@ def create_setup_app(workspace: Path, roots: Sequence[Path], token: str,
             result = create(workspace, selected(body.indices), body.selection_digest,
                             confirmed=True, max_depth=max_depth, max_entries=max_entries)
             finished = True
-            return result
+            return {**result, "config_path": str(workspace / "docrefactor.toml")}
 
     return LocalGuard(app, port)
 

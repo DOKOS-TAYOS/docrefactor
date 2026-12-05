@@ -55,7 +55,12 @@ class BrowserTests(unittest.TestCase):
             if issue_fixture:
                 (workspace / "copy/engineering/project-a/hidden.secret").write_text("synthetic")
                 with config_path.open("a", encoding="utf-8") as stream:
-                    stream.write('\\n[[deny]]\\noperation="scan"\\nkind="extension"\\npattern=".secret"\\n')
+                    stream.write("""
+[[deny]]
+operation="scan"
+kind="extension"
+pattern=".secret"
+""")
             config = load_config(config_path)
             if setup_mode:
                 pass
@@ -509,12 +514,14 @@ class BrowserTests(unittest.TestCase):
             page.locator("#confirm").check()
             page.locator("#create").click()
             expect(page.locator("#done")).to_be_visible()
+            expect(page.locator("#config-path")).to_have_text(str(destination / "docrefactor.toml"))
             cfg = load_config(destination / "docrefactor.toml")
             self.assertEqual(cfg.roots, (destination.parent / "workspace" / "second",))
             self.assertFalse(cfg.state.exists())
             self.assertEqual((cfg.roots[0] / "other.txt").read_text(), "fictional second source")
             page.reload()
             expect(page.locator("#done")).to_be_visible()
+            expect(page.locator("#config-path")).to_have_text(str(destination / "docrefactor.toml"))
             expect(page.locator("#preview")).to_be_disabled()
             page.locator("#logout").click()
             expect(page.locator("#login")).to_be_visible()

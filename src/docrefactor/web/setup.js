@@ -54,6 +54,7 @@ async function load(){
   }));
   $("workspace").hidden=false;$("login").hidden=true;
   $("done").hidden=!completed;
+  $("config-path").textContent=options.config_path||"";
   if(completed)message(t("completed"));
   controls();
 }
@@ -78,7 +79,7 @@ $("create").addEventListener("click",()=>run(async()=>{
   const exact=proposal;clearProposal();
   const data=await api("/api/setup/create",{indices:exact.indices,selection_digest:exact.digest,confirmed:true});
   completed=true;$("done").hidden=false;
-  $("config-path").textContent=data.workspace;
+  $("config-path").textContent=data.config_path;
 }));
 reset();
 run(async()=>{try{csrf=(await api("/api/session")).csrf;await load();}catch{reset();}});
