@@ -451,3 +451,5 @@ The Linux research PDF profile (bash research/pdf/run.sh) compares the current t
 The research dependency-review workflow resolves wheel-only MarkItDown and Presidio profiles and inspects static wheel metadata, license notices and SHA-256 digests without installing or executing candidates. Generated locks are proposed, not approved for execution. See docs/GOLD_CORPUS.md.
 
 The observed MarkItDown and Presidio wheel closures are retained as unapproved acquisition snapshots and hash locks. CI reacquires those exact artifacts, broadens static notice discovery and queries OSV for the public package/version lists. Findings or missing notices are review evidence, never automatic execution approval.
+
+An experimental internal Linux x86-64 TXT/Markdown worker uses Landlock plus a default-deny seccomp syscall allowlist (system libseccomp.so.2), before consuming input. A dedicated mandatory synthetic CI profile exercises real kernel denials. Default extraction is unchanged; no public policy route or untrusted Office/PDF admission yet.

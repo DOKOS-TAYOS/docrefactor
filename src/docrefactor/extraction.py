@@ -19,6 +19,7 @@ from .inventory import now, select_scan, source_id
 from .storage import database
 from .text_worker import MAX_BYTES, MAX_LINKS
 from .worker_transport import bounded_worker
+from .linux_text_isolation import PROFILE as LINUX_TEXT_PROFILE, platform_supported
 
 MAX_OUTPUT = 2 * 1024 * 1024
 WORKER_SECONDS = 10
@@ -63,10 +64,12 @@ def extraction_capabilities() -> dict[str, object]:
         "parent_output_bounded": True,
         "linux_resource_limits": sys.platform == "linux",
         "os_sandbox": False,
+        "experimental_text_isolation_profile": LINUX_TEXT_PROFILE if platform_supported() else None,
+        "experimental_text_isolation_active": False,
     }
 
 
-def run_worker(raw: bytes, adapter: str) -> dict[str, object]:
+def run_worker(raw: bytes, adapter: str, *, isolation: str | None = None) -> dict[str, object]:
     # The worker receives only the explicitly approved bytes via stdin.
     # No source paths or application secrets are supplied. This is not an
     # OS sandbox; parser code is trusted, pure Python and format-limited.
@@ -74,8 +77,15 @@ def run_worker(raw: bytes, adapter: str) -> dict[str, object]:
            if key in os.environ}
     if adapter not in ADAPTERS.values() or len(raw) > MAX_BYTES:
         raise AuditError("invalid_extraction_worker_request")
+    module = "docrefactor.text_worker"
+    if isolation is not None:
+        if isolation != LINUX_TEXT_PROFILE or adapter not in {"text", "markdown"}:
+            raise AuditError("unsupported_extraction_isolation_profile")
+        if not platform_supported():
+            raise AuditError("text_isolation_platform_unsupported")
+        module = "docrefactor.isolated_text_worker"
     output = bounded_worker(
-        [sys.executable, "-I", "-B", "-m", "docrefactor.text_worker", adapter],
+        [sys.executable, "-I", "-B", "-m", module, adapter],
         raw, env, max_output=MAX_OUTPUT, timeout=WORKER_SECONDS,
     )
 

@@ -57,8 +57,8 @@ def analyze_text(text: str, markdown: bool) -> dict[str, object]:
     }
 
 
-def restrict_worker() -> None:
-    """Defense in depth, not a sandbox for arbitrary native code."""
+def restrict_resources() -> None:
+    """Apply the existing Linux process resource ceilings."""
     if sys.platform == "linux":
         import resource
 
@@ -74,6 +74,12 @@ def restrict_worker() -> None:
                 soft != resource.RLIM_INFINITY or hard != resource.RLIM_INFINITY
             ) else requested
             resource.setrlimit(kind, (ceiling, ceiling))
+
+
+
+def restrict_worker() -> None:
+    """Defense in depth, not a sandbox for arbitrary native code."""
+    restrict_resources()
 
     def guard(event: str, args: tuple[object, ...]) -> None:
         if (event.startswith(("socket.", "subprocess.", "ctypes."))
