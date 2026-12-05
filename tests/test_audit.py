@@ -8,7 +8,7 @@ import os
 import sqlite3
 import tempfile
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import closing, redirect_stderr, redirect_stdout
 from pathlib import Path
 
 from docrefactor.cli import main
@@ -53,7 +53,7 @@ class AuditTests(unittest.TestCase):
         second = scan(cfg)
         self.assertNotEqual(first["scan_id"], second["scan_id"])
         self.assertEqual(report(cfg)["scan_id"], second["scan_id"])
-        with sqlite3.connect(cfg.state / "inventory.sqlite3") as db:
+        with closing(sqlite3.connect(cfg.state / "inventory.sqlite3")) as db:
             rows = db.execute(
                 "SELECT DISTINCT item_id FROM entries WHERE relative_path=?",
                 ("engineering/project-a/report.txt",),
@@ -99,7 +99,7 @@ class AuditTests(unittest.TestCase):
         result = scan(cfg)
         self.assertEqual(result["status"], "partial")
         self.assertEqual(result["issues"]["not_followed_link"], 1)
-        with sqlite3.connect(cfg.state / "inventory.sqlite3") as db:
+        with closing(sqlite3.connect(cfg.state / "inventory.sqlite3")) as db:
             self.assertEqual(db.execute(
                 "SELECT COUNT(*) FROM entries WHERE relative_path LIKE 'escape/%'"
             ).fetchone()[0], 0)
@@ -111,7 +111,7 @@ class AuditTests(unittest.TestCase):
             self.skipTest("hardlinks unavailable")
         cfg = load_config(self.config)
         scan(cfg)
-        with sqlite3.connect(cfg.state / "inventory.sqlite3") as db:
+        with closing(sqlite3.connect(cfg.state / "inventory.sqlite3")) as db:
             rows = db.execute(
                 "SELECT item_id, inode, nlink FROM entries "
                 "WHERE relative_path IN ('alias.txt','administration/registro.txt')"
