@@ -77,6 +77,8 @@ class DiagnosticTests(unittest.TestCase):
         job = start_job(self.cfg)
         scan_id = job["scan_id"]
         with closing(sqlite3.connect(self.cfg.state / "inventory.sqlite3")) as db, db:
+            db.execute("DROP TABLE extraction_batch_items")
+            db.execute("DROP TABLE extraction_batches")
             db.execute("DROP TABLE scan_events")
             db.execute("PRAGMA user_version=10")
         cfg = load_config(self.path)

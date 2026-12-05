@@ -11,7 +11,7 @@ from typing import Iterator
 
 from .core import AuditError, Config, PolicyRule, is_link, parse_policies, plain_directory
 
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 SCHEMA = """
 CREATE TABLE scans (
     id TEXT PRIMARY KEY, started_at TEXT NOT NULL, finished_at TEXT,
@@ -213,6 +213,36 @@ CREATE INDEX scan_events_job ON scan_events(scan_id,id);
 """
 
 
+EXTRACTION_BATCH_SCHEMA = """
+CREATE TABLE extraction_batches (
+    id TEXT PRIMARY KEY,
+    scan_id TEXT NOT NULL REFERENCES scans(id),
+    scope_digest TEXT NOT NULL,
+    root_index INTEGER NOT NULL,
+    approval_digest TEXT NOT NULL,
+    contract_version INTEGER NOT NULL,
+    state TEXT NOT NULL CHECK(state IN ('active','finished','cancelled')),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX extraction_batch_scope ON extraction_batches(scope_digest,state);
+CREATE INDEX extraction_batch_scan ON extraction_batches(scan_id);
+CREATE TABLE extraction_batch_items (
+    batch_id TEXT NOT NULL REFERENCES extraction_batches(id),
+    ordinal INTEGER NOT NULL,
+    item_id TEXT NOT NULL,
+    status TEXT NOT NULL CHECK(status IN ('pending','completed','partial','rejected')),
+    reason TEXT,
+    evidence_id INTEGER REFERENCES document_evidence(id),
+    PRIMARY KEY(batch_id,ordinal),
+    UNIQUE(batch_id,item_id),
+    CHECK((status IN ('completed','partial') AND evidence_id IS NOT NULL AND reason IS NULL)
+       OR (status='pending' AND evidence_id IS NULL AND reason IS NULL)
+       OR (status='rejected' AND evidence_id IS NULL AND reason IS NOT NULL))
+);
+"""
+
+
 def _apply_schema(connection: sqlite3.Connection, script: str) -> None:
     for statement in script.split(";"):
         if statement.strip():
@@ -263,6 +293,9 @@ def _migrate(connection: sqlite3.Connection) -> None:
         if version == 10:
             _apply_schema(connection, DIAGNOSTIC_SCHEMA)
             version = 11
+        if version == 11:
+            _apply_schema(connection, EXTRACTION_BATCH_SCHEMA)
+            version = 12
         if version != SCHEMA_VERSION:
             raise AuditError("unsupported_db_version")
         if original_version != SCHEMA_VERSION:
@@ -308,7 +341,7 @@ def read_managed_policies(config: Config) -> tuple[int, tuple[PolicyRule, ...]]:
         version = db.execute("PRAGMA user_version").fetchone()[0]
         if version in {0, 1, 2, 3}:
             return 0, ()
-        if version not in {4, 5, 6, 7, 8, 9, 10, SCHEMA_VERSION}:
+        if version not in {4, 5, 6, 7, 8, 9, 10, 11, SCHEMA_VERSION}:
             raise AuditError("unsupported_db_version")
         rows = db.execute(
             "SELECT id,root_binding,rule_json FROM policy_revisions ORDER BY id LIMIT 257"

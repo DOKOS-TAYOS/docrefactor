@@ -47,3 +47,7 @@ Any future deletion workflow is maintenance of private application state, never 
 Acceptance: the actual v10 historical source generated a populated synthetic fixture on Linux and Windows; the v11 rehearsal preserved all 17 prior application tables, including policy/evidence/review/context/delta records and four pending queue rows. Empty legacy sensitivity-review and version-designation tables do not establish populated-case coverage. Original active database and backup were not replaced. See DEVELOPMENT_STATUS.md for exact code SHA and CI evidence.
 
 The pre-alpha development integration candidate does not include state activation or deletion. Their hard gates remain mandatory before enabling those capabilities; see PRE_ALPHA_ACCEPTANCE.md. Continued development on trusted synthetic fixtures is not approval to restore active state or remove history.
+
+## Schema v12 batch extension
+
+Backup verification/staging/rehearsal supports v10, v11 and v12. Migration adds extraction_batches and extraction_batch_items transactionally; existing rows, including v11 diagnostic events, must be preserved exactly and no batch jobs may be invented. CI adds a real pinned v11 fixture alongside the v10 rehearsal. Retention counts both tables for the related scan and reports active extraction batches and batch dependencies as blockers. Recovered batch checkpoints remain unauthorized for active resume, as with metadata scan checkpoints. No active recovery or deletion. Exact-head acceptance pending.

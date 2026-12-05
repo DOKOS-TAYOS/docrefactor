@@ -1,4 +1,4 @@
-"""Synthetic migration fixture from the real v10 checkout, then current code.
+"""Synthetic migration fixtures from real historical checkouts, then current code.
 
 CI sets PYTHONPATH to the pinned historical source only for fixture creation.
 The current installed package is used by a separate process for rehearsal.
@@ -24,15 +24,15 @@ from docrefactor.recovery import backup, verify
 from docrefactor.storage import SCHEMA_VERSION
 
 
-def create(workspace: Path) -> None:
-    assert SCHEMA_VERSION == 10, "must run actual v10 code"
+def create(workspace: Path, version: int) -> None:
+    assert SCHEMA_VERSION == version, "must run actual historical code"
     initialize(workspace, synthetic=True)
     config_path = workspace / "docrefactor.toml"
     cfg = load_config(config_path)
     (workspace / "copy/engineering/project-a/notes.md").write_text(
         "[synthetic](report.txt)\npassword=fictional\n", encoding="utf-8")
     initial = scan(cfg)["scan_id"]
-    proposal = {"operation": "cloud", "kind": "extension", "pattern": ".txt"}
+    proposal = {"operation": "cloud" if version == 10 else "read", "kind": "extension", "pattern": ".bin"}
     approve(cfg, proposal, preview(cfg, proposal)["approval_digest"], confirmed=True)
     cfg = load_config(config_path)
     base = scan(cfg)["scan_id"]
@@ -46,34 +46,39 @@ def create(workspace: Path) -> None:
            expected_scope=cfg.scope_digest, confirmed=True)
     job = start_job(cfg)
     step_job(cfg, job["scan_id"], batch_size=1)
-    result = backup(cfg, workspace / "backup-v10", confirmed=True)
-    assert result["schema_version"] == 10
-    print(json.dumps({"status": "historical_fixture_created", "schema": 10, "synthetic": True,
+    result = backup(cfg, workspace / f"backup-v{version}", confirmed=True)
+    assert result["schema_version"] == version
+    print(json.dumps({"status": "historical_fixture_created", "schema": version, "synthetic": True,
                       "prior_inventory_created": bool(initial)}))
 
 
-def check(workspace: Path) -> None:
+def check(workspace: Path, version: int) -> None:
     from docrefactor.recovery import rehearse
 
-    assert SCHEMA_VERSION == 11
+    assert SCHEMA_VERSION == 12
     cfg = load_config(workspace / "docrefactor.toml")
     active = cfg.state / "inventory.sqlite3"
     before = hashlib.sha256(active.read_bytes()).hexdigest()
-    directory = workspace / "backup-v10"
+    directory = workspace / f"backup-v{version}"
     checked = verify(cfg, directory)
-    result = rehearse(cfg, directory, workspace / "recovery-v11",
+    result = rehearse(cfg, directory, workspace / "recovery-v12",
                       checked["manifest_sha256"], confirmed=True)
     assert result["original_rows_preserved"] and not result["activated"]
-    assert result["from_schema"] == 10 and result["schema_version"] == 11
+    assert result["from_schema"] == version and result["schema_version"] == 12
     counts = result["preserved_table_counts"]
     for name in ("policy_revisions", "document_evidence", "reference_edges",
                  "review_revisions", "organization_revisions", "inventory_delta_items",
                  "scan_queue"):
         assert counts[name] > 0, name
     assert hashlib.sha256(active.read_bytes()).hexdigest() == before
-    assert result["new_tables"] == ["scan_events"]
-    print(json.dumps({"status": "historical_rehearsal_passed", "from_schema": 10,
-                      "to_schema": 11, "preserved_table_counts": counts,
+    expected = ["extraction_batch_items", "extraction_batches"]
+    if version == 10:
+        expected.append("scan_events")
+    else:
+        assert counts["scan_events"] > 0
+    assert result["new_tables"] == expected
+    print(json.dumps({"status": "historical_rehearsal_passed", "from_schema": version,
+                      "to_schema": 12, "preserved_table_counts": counts,
                       "active_unchanged": True, "activated": False}, sort_keys=True))
 
 
@@ -81,5 +86,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=["create", "check"])
     parser.add_argument("workspace", type=Path)
+    parser.add_argument("--historical-schema", type=int, choices=[10, 11], default=10)
     args = parser.parse_args()
-    (create if args.mode == "create" else check)(args.workspace.resolve())
+    (create if args.mode == "create" else check)(args.workspace.resolve(), args.historical_schema)

@@ -111,6 +111,8 @@ class VersionTests(unittest.TestCase):
 
     def test_v5_migration(self) -> None:
         with closing(sqlite3.connect(self.cfg.state / "inventory.sqlite3")) as db, db:
+            db.execute("DROP TABLE extraction_batch_items")
+            db.execute("DROP TABLE extraction_batches")
             db.execute("DROP TABLE scan_events")
             db.execute("DROP TABLE inventory_delta_items")
             db.execute("DROP TABLE inventory_deltas")

@@ -90,3 +90,23 @@ class RetentionTests(unittest.TestCase):
         self.assertIn("recovery_not_verified", report["blockers"])
         self.assertIn("retention_authority_unverified", report["blockers"])
         self.assertFalse(report["deletion_authorized"])
+
+    def test_batch_dependencies_are_counted(self) -> None:
+        from docrefactor import extraction_batch
+
+        scan_id = scan(self.cfg)["scan_id"]
+        item = page(self.cfg, 0, term="notes.md")["items"][0]["item_id"]
+        proposal = extraction_batch.preview(self.cfg, scan_id, [item])
+        batch = extraction_batch.start(self.cfg, scan_id, [item],
+                                       proposal["approval_digest"], confirmed=True)
+        result = preview(self.cfg, scan_id)
+        self.assertIn("active_extraction_batch", result["blockers"])
+        self.assertIn("extraction_batch_dependency", result["blockers"])
+        self.assertEqual(result["related_record_counts"]["extraction_batches"], 1)
+        self.assertEqual(result["related_record_counts"]["extraction_batch_items"], 1)
+        extraction_batch.step(self.cfg, batch["batch_id"], confirmed=True)
+        result = preview(self.cfg, scan_id)
+        self.assertNotIn("active_extraction_batch", result["blockers"])
+        self.assertIn("extraction_batch_dependency", result["blockers"])
+        self.assertEqual(result["related_record_counts"]["document_evidence"], 1)
+        self.assertFalse(result["deletion_authorized"])

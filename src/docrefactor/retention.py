@@ -29,6 +29,8 @@ COUNTS = {
     "scan_efficiency": "SELECT COUNT(*) FROM scan_efficiency WHERE scan_id=?",
     "policy_revisions": "SELECT COUNT(*) FROM policy_revisions WHERE scan_id=?",
     "document_evidence": "SELECT COUNT(*) FROM document_evidence WHERE scan_id=?",
+    "extraction_batches": "SELECT COUNT(*) FROM extraction_batches WHERE scan_id=?",
+    "extraction_batch_items": "SELECT COUNT(*) FROM extraction_batch_items i JOIN extraction_batches b ON b.id=i.batch_id WHERE b.scan_id=?",
     "evidence_sources": "SELECT COUNT(*) FROM evidence_sources WHERE scan_id=?",
     "reference_edges": "SELECT COUNT(*) FROM reference_edges r JOIN document_evidence e ON e.id=r.evidence_id WHERE e.scan_id=?",
     "sensitivity_reviews": "SELECT COUNT(*) FROM sensitivity_reviews r JOIN document_evidence e ON e.id=r.evidence_id WHERE e.scan_id=?",
@@ -85,6 +87,11 @@ def preview(config: Config, scan_id: str) -> dict[str, object]:
                 "sensitivity_reviews", "review_revisions",
             )):
                 blockers.append("document_evidence_dependency")
+            if counts["extraction_batches"]:
+                blockers.append("extraction_batch_dependency")
+            if db.execute("SELECT 1 FROM extraction_batches WHERE scan_id=? AND state='active' LIMIT 1",
+                          (scan_id,)).fetchone():
+                blockers.append("active_extraction_batch")
             if counts["version_designations"]:
                 blockers.append("version_decision_dependency")
             if counts["inventory_deltas"]:

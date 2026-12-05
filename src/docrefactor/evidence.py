@@ -123,33 +123,39 @@ def record(config: Config, item_id: str, *, root_index: int = 0,
         db.execute("BEGIN IMMEDIATE")
         assert_policy_current(db, config)
         scan_id = _latest_scan(db, config, scan_id)
-        entry = _entry(db, config, scan_id, source, root_index, item_id)
-        # Re-read even on identical metadata. No cache hit grants access.
-        data = extract_in_snapshot(db, config, item_id, root_index=root_index, scan_id=scan_id)
-        payload = {
-            **data, "scope_digest": config.scope_digest,
-            "metadata_revision": {k: entry[k] for k in
-                                  ("device", "inode", "size", "mtime_ns", "mode", "nlink")},
-            "derived_evidence_persisted": True,
-        }
-        digest = hashlib.sha256(_canonical(payload).encode()).hexdigest()
-        db.execute("INSERT OR IGNORE INTO evidence_sources VALUES (?,?)", (scan_id, source))
-        cursor = db.execute(
-            "INSERT INTO document_evidence(scan_id,source_id,item_id,digest,payload_json) "
-            "VALUES (?,?,?,?,?)", (scan_id, source, item_id, digest, _canonical(payload)),
-        )
-        evidence_id = cursor.lastrowid
-        for ordinal, ref in enumerate(data["references"]):
-            db.execute(
-                "INSERT INTO reference_edges VALUES (?,?,?,?,?,?)",
-                (evidence_id, ordinal, ref["line"], ref["status"],
-                 ref.get("target_item_id"), int(ref.get("fragment_unverified", False))),
-            )
-        row = _latest(db, scan_id, source, item_id)
-        if row is None:
-            raise AuditError("evidence_record_failed")
-        return _result(db, row)
+        return record_in_snapshot(db, config, item_id, root_index=root_index, scan_id=scan_id)
 
+
+def record_in_snapshot(db: sqlite3.Connection, config: Config, item_id: str, *,
+                       root_index: int, scan_id: str) -> dict[str, object]:
+    """Internal: caller owns confirmation, current-policy lock and transaction."""
+    source = _identity(config, root_index, item_id)
+    entry = _entry(db, config, scan_id, source, root_index, item_id)
+    # Re-read even on identical metadata. No cache hit grants access.
+    data = extract_in_snapshot(db, config, item_id, root_index=root_index, scan_id=scan_id)
+    payload = {
+        **data, "scope_digest": config.scope_digest,
+        "metadata_revision": {k: entry[k] for k in
+                              ("device", "inode", "size", "mtime_ns", "mode", "nlink")},
+        "derived_evidence_persisted": True,
+    }
+    digest = hashlib.sha256(_canonical(payload).encode()).hexdigest()
+    db.execute("INSERT OR IGNORE INTO evidence_sources VALUES (?,?)", (scan_id, source))
+    cursor = db.execute(
+        "INSERT INTO document_evidence(scan_id,source_id,item_id,digest,payload_json) "
+        "VALUES (?,?,?,?,?)", (scan_id, source, item_id, digest, _canonical(payload)),
+    )
+    evidence_id = cursor.lastrowid
+    for ordinal, ref in enumerate(data["references"]):
+        db.execute(
+            "INSERT INTO reference_edges VALUES (?,?,?,?,?,?)",
+            (evidence_id, ordinal, ref["line"], ref["status"],
+             ref.get("target_item_id"), int(ref.get("fragment_unverified", False))),
+        )
+    row = _latest(db, scan_id, source, item_id)
+    if row is None:
+        raise AuditError("evidence_record_failed")
+    return _result(db, row)
 
 def get_evidence(config: Config, item_id: str, *, root_index: int = 0,
                  scan_id: str | None = None) -> dict[str, object]:

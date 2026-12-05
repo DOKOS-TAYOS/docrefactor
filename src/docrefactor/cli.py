@@ -16,6 +16,7 @@ from .core import AuditError, Capabilities, load_config
 from .demo import initialize
 from .duplicates import duplicates
 from .extraction import extract, extraction_capabilities
+from . import extraction_batch
 from .evidence import dependencies, get_evidence, record, review, review_history, review_capabilities
 from .versions import candidates, compare_content, designate
 from .inventory import report, scan
@@ -125,6 +126,21 @@ def main(argv: Sequence[str] | None = None) -> int:
     extract_parser.add_argument("--scan-id")
     extract_parser.add_argument("--confirm-read", action="store_true")
     extract_parser.add_argument("--max-file-bytes", type=int, default=1024**2)
+    for command in ("extraction-batch-preview", "extraction-batch-start"):
+        batch_parser = sub.add_parser(command)
+        batch_parser.add_argument("path", type=Path)
+        batch_parser.add_argument("scan_id")
+        batch_parser.add_argument("--root", type=int, default=0)
+        batch_parser.add_argument("--item", action="append", required=True)
+        if command == "extraction-batch-start":
+            batch_parser.add_argument("--approval-digest", required=True)
+            batch_parser.add_argument("--confirm", action="store_true")
+    for command in ("extraction-batch-status", "extraction-batch-step", "extraction-batch-cancel"):
+        batch_parser = sub.add_parser(command)
+        batch_parser.add_argument("path", type=Path)
+        batch_parser.add_argument("batch_id")
+        if command != "extraction-batch-status":
+            batch_parser.add_argument("--confirm", action="store_true")
     for command in ("evidence-record", "evidence", "sensitivity-review", "review-history", "dependencies"):
         evidence_parser = sub.add_parser(command)
         evidence_parser.add_argument("path", type=Path)
@@ -326,6 +342,17 @@ def main(argv: Sequence[str] | None = None) -> int:
                     config, args.item_id, root_index=args.root, scan_id=args.scan_id,
                     confirm_read=args.confirm_read, max_file_bytes=args.max_file_bytes,
                 )
+            elif args.command == "extraction-batch-preview":
+                result = extraction_batch.preview(config, args.scan_id, args.item, root_index=args.root)
+            elif args.command == "extraction-batch-start":
+                result = extraction_batch.start(config, args.scan_id, args.item, args.approval_digest,
+                                                root_index=args.root, confirmed=args.confirm)
+            elif args.command == "extraction-batch-status":
+                result = extraction_batch.status(config, args.batch_id)
+            elif args.command == "extraction-batch-step":
+                result = extraction_batch.step(config, args.batch_id, confirmed=args.confirm)
+            elif args.command == "extraction-batch-cancel":
+                result = extraction_batch.cancel(config, args.batch_id, confirmed=args.confirm)
             elif args.command == "evidence-record":
                 result = record(config, args.item_id, root_index=args.root, scan_id=args.scan_id,
                                 confirmed=args.confirm)

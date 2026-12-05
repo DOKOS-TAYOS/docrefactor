@@ -114,6 +114,11 @@ jobs:
           ref: 6874fc20e63bed34b6595fc82a0e416e26554895
           path: .historical-v10
           persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: 76760bd1ee6274727c07344dce958359143aadb3
+          path: .historical-v11
+          persist-credentials: false
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.12'
@@ -123,6 +128,11 @@ jobs:
         run: PYTHONPATH=.historical-v10/src python scripts/historical_rehearsal.py create historical-fixture
       - name: Rehearse migration with installed current code
         run: python scripts/historical_rehearsal.py check historical-fixture
+      - name: Generate synthetic database with actual v11 code
+        shell: bash
+        run: PYTHONPATH=.historical-v11/src python scripts/historical_rehearsal.py create historical-v11-fixture --historical-schema 11
+      - name: Rehearse v11 migration with installed current code
+        run: python scripts/historical_rehearsal.py check historical-v11-fixture --historical-schema 11
 
   advisory-check:
     runs-on: ubuntu-24.04
