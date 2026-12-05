@@ -30,6 +30,7 @@ from .recovery import backup, verify, stage, rehearse
 from .retention import preview as retention_preview
 from .sources import preview as source_preview, create as source_create, status as source_status
 from .changeset import inspect_changes
+from .change_source import refresh_status, capabilities as change_capabilities
 from .diagnostics import issues, scoped_report
 
 
@@ -52,6 +53,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     issue_parser.add_argument("--after", type=int, default=0)
     issue_parser.add_argument("--limit", type=int, default=50)
     issue_parser.add_argument("--category")
+    sub.add_parser("change-status").add_argument("path", type=Path)
     changes = sub.add_parser("inspect-changes")
     changes.add_argument("path", type=Path)
     changes.add_argument("baseline")
@@ -244,12 +246,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "capabilities": asdict(Capabilities()),
                     "extraction": extraction_capabilities(),
                     "sensitivity_review": review_capabilities(),
+                    "change_sources": change_capabilities(),
                 }
             elif args.command == "scoped-report":
                 result = scoped_report(config, args.root, scan_id=args.scan_id, parent=args.parent)
             elif args.command == "issues":
                 result = issues(config, args.root, scan_id=args.scan_id, parent=args.parent,
                                 after=args.after, limit=args.limit, category=args.category)
+            elif args.command == "change-status":
+                result = refresh_status(config)
             elif args.command == "inspect-changes":
                 result = inspect_changes(config, args.baseline, args.item, root_index=args.root,
                                          confirmed=args.confirm)

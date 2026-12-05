@@ -398,3 +398,11 @@ docrefactor issues synthetic-demo/docrefactor.toml --root 0 --parent engineering
 ```
 
 The authenticated browser directory report and corresponding API use a selected source and observed directory (or root), include the directory itself and its recorded descendants, and count only observed metadata and recorded issues. A partial inventory remains partial even if the selected subtree has no recorded issues. In search mode these controls cover the selected source, not a search-result subset. Issue category is an optional exact lowercase ASCII code; unknown valid codes return an empty page, not proof of absence. Reuse the same scan, source, parent and category with the issue pagination cursor. Restricted/unknown issue paths remain redacted; arbitrary unobserved directories are rejected. No export or live access verification.
+
+## Refresh strategy
+
+```sh
+docrefactor change-status synthetic-demo/docrefactor.toml
+```
+
+The CLI (partial result, exit 3), authenticated API and browser report whether a scoped finalized baseline exists, root identity observations and whether a scan is active. Native journal support is explicitly unavailable. Full scan is required for complete inventory; operator hints can only inspect selected paths, never publish an incremental inventory. No scan is started by this status check. See [change-source contract](docs/CHANGE_SOURCE_CONTRACT.md).

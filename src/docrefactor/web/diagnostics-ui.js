@@ -1,8 +1,8 @@
 // Explicit read-only diagnostics; all data is cleared with view/session changes.
 export function createDiagnosticsUI({$,t,make,api,analysis,run,getScanId,getJob,getParent,getTerm}) {
-  let stamp=0,source=null,summary=null,issueRows=[],issueNext=null,issueContext=null,eventRows=[],eventNext=null,eventContext=null,eventInfo=null;
+  let stamp=0,source=null,changeStatus=null,summary=null,issueRows=[],issueNext=null,issueContext=null,eventRows=[],eventNext=null,eventContext=null,eventInfo=null;
   function clear(){
-    stamp++;source=null;summary=null;issueRows=[];issueNext=null;issueContext=null;
+    stamp++;source=null;changeStatus=null;summary=null;issueRows=[];issueNext=null;issueContext=null;
     $("issue-category").value="";
     eventRows=[];eventNext=null;eventContext=null;eventInfo=null;
     render();
@@ -10,6 +10,9 @@ export function createDiagnosticsUI({$,t,make,api,analysis,run,getScanId,getJob,
   function render(){
     $("source-status-result").textContent=source?
       t("sourceIdentity")+": "+t(source.identity_status)+" · "+t("identityCaution"):"";
+    $("change-status-result").textContent=changeStatus?
+      t(changeStatus.recommended_action==="full_scan"?"fullScanRequired":"resumeOrCancel")+
+      " · "+t("noTrustedJournal")+" · "+t(changeStatus.operator_hints_available?"hintsAvailable":"hintsUnavailable"):"";
     $("scoped-report-result").textContent=summary?
       t("source")+": "+String(summary.root_index+1)+" · "+summary.parent+" · "+
       t("files")+": "+String(summary.counts.file||0)+" · "+
@@ -38,6 +41,7 @@ export function createDiagnosticsUI({$,t,make,api,analysis,run,getScanId,getJob,
   }
   function updateControls(busy){
     $("source-status-load").disabled=busy;
+    $("change-status-load").disabled=busy;
     $("scoped-report-load").disabled=busy||!getScanId();
     $("issue-category").disabled=busy||!getScanId();
     $("issue-load").disabled=busy||!getScanId();
@@ -52,6 +56,15 @@ export function createDiagnosticsUI({$,t,make,api,analysis,run,getScanId,getJob,
       const result=await api("/api/sources/status"+query);
       if(current!==stamp||scan!==getScanId()||index!==Number($("root").value))return;
       source=result.roots.find(item=>item.root_index===index)||null;render();
+    });
+  }
+  async function loadChangeStatus(){
+    await analysis(async()=>{
+      const current=stamp;
+      changeStatus=null;render();
+      const result=await api("/api/changes/status");
+      if(current!==stamp)return;
+      changeStatus=result;render();
     });
   }
   async function loadSummary(){
@@ -95,6 +108,7 @@ export function createDiagnosticsUI({$,t,make,api,analysis,run,getScanId,getJob,
     });
   }
   $("source-status-load").addEventListener("click",()=>run(loadSource));
+  $("change-status-load").addEventListener("click",()=>run(loadChangeStatus));
   $("scoped-report-load").addEventListener("click",()=>run(loadSummary));
   $("issue-category").addEventListener("input",()=>{
     issueRows=[];issueNext=null;issueContext=null;render();

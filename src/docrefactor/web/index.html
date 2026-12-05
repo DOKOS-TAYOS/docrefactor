@@ -77,6 +77,8 @@
         <p id="scoped-report-note" class="sub" data-t="scopedReportHint" hidden>Historical subtree totals include the selected directory; status describes the whole inventory. ACL and content not scanned. In search mode, totals cover the selected source.</p>
         <div class="actions"><label><span data-t="issueCategoryFilter">Issue category (optional code)</span> <input id="issue-category" maxlength="64" placeholder="restricted"></label><button id="issue-load" class="secondary" data-t="loadIssues">Load directory issues</button></div>
         <p id="source-status-result" class="sub" role="status"></p>
+        <button id="change-status-load" class="secondary" data-t="loadChangeStatus">Check refresh strategy</button>
+        <p id="change-status-result" class="sub" role="status"></p>
         <p id="issue-location" class="path"></p><p id="issue-empty" class="sub" data-t="noRecordedIssues" hidden>No recorded issues in this directory.</p>
         <div class="table-wrap"><table><thead><tr><th data-t="name">Name</th><th data-t="issueCategory">Issue</th></tr></thead><tbody id="issue-results"></tbody></table></div>
         <button id="issue-more" class="secondary" data-t="more" hidden>Load more</button>

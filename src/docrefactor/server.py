@@ -34,6 +34,7 @@ from .policy import approve, describe, preview
 from .permissions import permissions
 from .reconcile import compare, history, materialize
 from .sources import status as source_status
+from .change_source import refresh_status, capabilities as change_capabilities
 from .organization import current as organization_current, revise as organization_revise, history as organization_history
 from .analytics import ask
 
@@ -139,6 +140,7 @@ def create_app(config_path: Path, token: str, port: int = 8765) -> ASGIApp:
             "restriction_count": len(cfg.restrictions),
             "extraction": extraction_capabilities(),
             "sensitivity_review": review_capabilities(),
+            "change_sources": change_capabilities(),
             "cloud_enabled": False, "source_writes_enabled": False,
         }
 
@@ -146,6 +148,11 @@ def create_app(config_path: Path, token: str, port: int = 8765) -> ASGIApp:
     def sources_status(request: Request, scan_id: str | None = None) -> dict[str, object]:
         sessions.authenticate(request)
         return source_status(config(), scan_id=scan_id)
+
+    @app.get("/api/changes/status")
+    def change_status(request: Request) -> dict[str, object]:
+        sessions.authenticate(request)
+        return refresh_status(config())
 
     @app.get("/api/context")
     def get_context(request: Request, root: int = 0) -> dict[str, object]:

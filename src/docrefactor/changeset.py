@@ -157,6 +157,7 @@ def inspect_changes(config: Config, baseline: str, paths: Sequence[str], *,
             key = str(item["observation"])
             counts[key] = counts.get(key, 0) + 1
         return {"status": "partial", "coverage": "operator_supplied_paths_only",
+                "change_source": "operator_hints", "recommended_action": "full_scan",
                 "baseline_scan_id": baseline, "scope_digest": config.scope_digest,
                 "root_index": root_index, "observed_at": now(), "items": items, "counts": counts,
                 "requested_paths": len(selected), "unlisted_paths_verified": False,

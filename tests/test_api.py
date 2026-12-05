@@ -536,3 +536,18 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(len(json.loads(raw)["items"]), 1)
         self.assertNotIn(b"hidden.secret", raw)
         self.assertEqual(self.request("/api/issues?category=%25")[0], 409)
+
+    def test_change_status_requires_authentication_and_never_promotes_hints(self) -> None:
+        self.assertEqual(self.request("/api/changes/status")[0], 401)
+        self.login()
+        code, _, raw = self.request("/api/changes/status")
+        self.assertEqual(code, 200, raw)
+        self.assertIn("no_current_scope_baseline", json.loads(raw)["reasons"])
+        self.assertEqual(self.request("/api/scan", "POST", {})[0], 200)
+        code, _, raw = self.request("/api/changes/status")
+        self.assertEqual(code, 200, raw)
+        result = json.loads(raw)
+        self.assertTrue(result["operator_hints_available"])
+        self.assertFalse(result["incremental_inventory_supported"])
+        self.assertEqual(result["recommended_action"], "full_scan")
+        self.assertFalse(result["inventory_published"])
