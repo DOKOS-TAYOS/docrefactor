@@ -28,6 +28,7 @@ from .organization import current as organization_current, revise as organizatio
 from .analytics import ask
 from .recovery import backup, verify, stage, rehearse
 from .retention import preview as retention_preview
+from .sources import preview as source_preview, create as source_create
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -36,6 +37,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     for command in ("init", "demo", "check", "scan", "report"):
         sub.add_parser(command).add_argument("path", type=Path)
+    for command in ("source-preview", "source-create"):
+        selection = sub.add_parser(command)
+        selection.add_argument("path", type=Path, help="new absolute workspace path")
+        selection.add_argument("--root", type=Path, action="append", required=True)
+        selection.add_argument("--max-depth", type=int, default=64)
+        selection.add_argument("--max-entries", type=int, default=100000)
+        if command == "source-create":
+            selection.add_argument("--selection-digest", required=True)
+            selection.add_argument("--confirm", action="store_true")
     for command in ("scan-start", "scan-jobs", "scan-step", "scan-status", "scan-cancel"):
         job = sub.add_parser(command)
         job.add_argument("path", type=Path)
@@ -184,6 +194,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
         if args.command in {"init", "demo"}:
             result = initialize(args.path, synthetic=args.command == "demo")
+        elif args.command == "source-preview":
+            result = source_preview(args.path, args.root, max_depth=args.max_depth, max_entries=args.max_entries)
+        elif args.command == "source-create":
+            result = source_create(args.path, args.root, args.selection_digest, confirmed=args.confirm,
+                                   max_depth=args.max_depth, max_entries=args.max_entries)
         else:
             config = load_config(args.path)
             if args.command == "check":

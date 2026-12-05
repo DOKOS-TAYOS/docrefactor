@@ -49,3 +49,4 @@
 - Remediate initial OSV findings with updated exact pins; add independent browser cancellation regression.
 - Verify all digest-bearing installed RECORD entries inside isolated dependency environments, with explicit unhashed-entry counts.
 - Clear stale evidence review and policy approval views after server rejection; add independent browser conflict regressions.
+- Add explicit new-workspace source selection with digest confirmation and varied 10,000-file synthetic acceptance case.

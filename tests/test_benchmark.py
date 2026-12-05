@@ -23,3 +23,13 @@ class BenchmarkTests(unittest.TestCase):
             self.assertTrue((path / "benchmark-manifest.json").is_file())
             with self.assertRaises(FileExistsError):
                 run(path, files=50, modified=7)
+
+    def test_varied_fixture_sizes_and_pagination(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp).resolve() / "varied"
+            result = run(path, files=260, modified=13, varied=True)
+            self.assertEqual(result["fixture_profile"], "varied_sizes_and_names")
+            self.assertEqual(result["files"], 260)
+            self.assertEqual(result["delta_counts"]["metadata_changed"], 13)
+            self.assertGreater(result["final_logical_bytes"], 1000000)
+            self.assertTrue(result["manifest_verified"])

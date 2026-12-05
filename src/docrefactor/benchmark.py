@@ -80,7 +80,7 @@ def inventory_truth(config: Config, scan_id: str, expected: dict[str, bytes]) ->
     return len(seen_dirs)
 
 
-def run(path: Path, *, files: int = 1000, modified: int = 100) -> dict[str, object]:
+def run(path: Path, *, files: int = 1000, modified: int = 100, varied: bool = False) -> dict[str, object]:
     if (type(files) is not int or not 10 <= files <= 10_000
             or type(modified) is not int or not 1 <= modified <= files):
         raise AuditError("invalid_benchmark_size")
@@ -93,8 +93,15 @@ def run(path: Path, *, files: int = 1000, modified: int = 100) -> dict[str, obje
     expected: dict[str, bytes] = {}
     # Use a fixed number of files per directory and independent project groups.
     for index in range(files):
-        name = f"department-{index // 500:02}/project-{index // 50:03}/document-{index:05}.txt"
-        raw = f"Synthetic fixture {index} {generator.randrange(1 << 32):08x}\n".encode()
+        if varied:
+            extension = (".txt", ".md", ".csv", ".log", "")[index % 5]
+            name = f"department-{index // 1000:02}/project-{index // 250:03}/document-é-{index:05}{extension}"
+            header = f"Synthetic fixture {index} {generator.randrange(1 << 32):08x}\n".encode()
+            size = (64, 256, 1024, 4096, 16384)[index % 5]
+            raw = (header * ((size + len(header) - 1) // len(header)))[:size]
+        else:
+            name = f"department-{index // 500:02}/project-{index // 50:03}/document-{index:05}.txt"
+            raw = f"Synthetic fixture {index} {generator.randrange(1 << 32):08x}\n".encode()
         target = root / name
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(raw)
@@ -143,6 +150,7 @@ def run(path: Path, *, files: int = 1000, modified: int = 100) -> dict[str, obje
     return {
         "status": "completed", "fixture": "synthetic_only", "seed": SEED,
         "files": files, "directories": directories, "total_items": files + directories,
+        "fixture_profile": "varied_sizes_and_names" if varied else "small_uniform_text",
         "modified_files": modified, "final_logical_bytes": sum(map(len, expected.values())),
         "environment": {"os": platform.system(), "release": platform.release(),
                         "machine": platform.machine(), "python": platform.python_version(),
@@ -163,9 +171,10 @@ def main() -> int:
     parser.add_argument("path", type=Path, help="new, nonexistent synthetic workspace")
     parser.add_argument("--files", type=int, default=1000)
     parser.add_argument("--modified", type=int, default=100)
+    parser.add_argument("--varied", action="store_true")
     args = parser.parse_args()
     try:
-        result = run(args.path, files=args.files, modified=args.modified)
+        result = run(args.path, files=args.files, modified=args.modified, varied=args.varied)
     except (AuditError, OSError, sqlite3.Error) as exc:
         category = str(exc) if isinstance(exc, AuditError) else "benchmark_operation_failed"
         print(json.dumps({"status": "error", "category": category}), file=sys.stderr)
