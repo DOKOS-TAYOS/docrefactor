@@ -45,3 +45,4 @@
 - Add isolated exact installed dependency inventory checks and license/notice/RECORD evidence in CI.
 - Rehearse state migration on verified isolated copies, compare full logical rows, and exercise actual historical v10 fixtures in CI.
 - Add read-only blocked state-retention impact assessments without deletion authority.
+- Pin CI actions to upstream commits, disable persisted checkout credentials and add fail-closed public Python dependency advisory checks.
