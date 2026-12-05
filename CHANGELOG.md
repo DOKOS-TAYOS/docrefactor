@@ -11,3 +11,4 @@
 - Optional authenticated loopback web audit interface, bilingual static assets, scoped API and HTTP boundary tests.
 - Real-browser synthetic smoke test, stale session/page response handling, public requirements and future security contracts.
 - Persistent scan queue, checkpoint/resume/status/cancel commands and schema v3 migration; unpublished in-progress observations.
+- Scope-bound completed-inventory history and metadata comparison; process-exit recovery regression and improved failure diagnostics.

@@ -26,9 +26,10 @@ class DuplicateTests(unittest.TestCase):
         self.folder = self.root / "engineering/project-a"
 
     def test_siblings_only(self) -> None:
-        scan(self.cfg)
+        inventory = scan(self.cfg)
+        self.assertEqual(inventory["status"], "completed", inventory)
         result = duplicates(self.cfg, confirm_read=True)
-        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["status"], "completed", result)
         self.assertEqual(len(result["groups"]), 1)
         group = result["groups"][0]
         self.assertEqual(

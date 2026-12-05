@@ -82,3 +82,18 @@ observation. A directory is expanded atomically, so batch size limits dequeued
 items rather than maximum filesystem calls or wall-clock time. No background
 worker, time-based progress estimate or live-source consistency guarantee.
 Schema v3 upgrades on the next scan/start/step, retaining previous observations.
+
+## Comparing finished scans
+
+```sh
+docrefactor history synthetic-demo/docrefactor.toml
+docrefactor compare synthetic-demo/docrefactor.toml BASE_SCAN_ID TARGET_SCAN_ID --root 0
+```
+
+Choose two different completed scans of the same configuration. Comparison is
+directional (base to target), per root, and reports added paths, missing paths
+and changed observed metadata. Use --limit and --after for pages. A partial
+or unfinished inventory is rejected rather than interpreting omissions as
+missing files. Equal metadata is not proof of equal bytes; renames and physical
+deletions are not inferred. This is snapshot reconciliation after a full
+metadata rescan, not an IO-optimized incremental connector.

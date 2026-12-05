@@ -33,3 +33,10 @@ wide directories can still make a checkpoint expensive. Counters track
 discovered/attempted/pending rather than invented percentages. This is not a
 transactional filesystem snapshot, and it does not detect every change to
 already visited files. Trusted static copies and local SQLite remain required.
+
+Metadata reconciliation compares two completed same-scope scans via indexed
+path joins and SQL aggregation/keyset pages. It reports added, missing and
+metadata-changed paths (including directories), not a rename or removal plan.
+Incomplete observations cannot be used for missing-path inference. All paths
+are still observed in a rescan; change-token/incremental IO optimization and
+content fingerprint reconciliation are future work.

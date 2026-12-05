@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import closing
@@ -72,6 +74,30 @@ class JobTests(unittest.TestCase):
         with closing(sqlite3.connect(self.cfg.state / "inventory.sqlite3")) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM entries").fetchone()[0], 0)
             self.assertEqual(db.execute("SELECT COUNT(*) FROM scan_queue").fetchone()[0], 1)
+        self.assertEqual(self.finish(scan_id)["status"], "completed")
+
+    def test_process_exit_rolls_back_only_uncommitted_checkpoint(self) -> None:
+        scan_id = start_job(self.cfg)["scan_id"]
+        before = step_job(self.cfg, scan_id, batch_size=1)
+        script = """
+import os
+import sys
+from pathlib import Path
+from docrefactor.core import load_config
+from docrefactor.jobs import Checkpoint, step_job
+original = Checkpoint.visit
+def interrupt(self, pending):
+    original(self, pending)
+    os._exit(73)
+Checkpoint.visit = interrupt
+step_job(load_config(Path(sys.argv[1])), sys.argv[2], batch_size=1)
+"""
+        process = subprocess.run(
+            [sys.executable, "-c", script, str(self.path), scan_id],
+            timeout=30, check=False,
+        )
+        self.assertEqual(process.returncode, 73)
+        self.assertEqual(job_status(self.cfg, scan_id), before)
         self.assertEqual(self.finish(scan_id)["status"], "completed")
 
     def test_active_job_never_shadows_finished_snapshot(self) -> None:
