@@ -77,7 +77,8 @@ def _preview(db: sqlite3.Connection, config: Config, source: str, root_index: in
     partial = len(siblings) > MAX_SIBLINGS
     members = []
     for row in siblings[:MAX_SIBLINGS]:
-        if not config.allows("read", root_index, row["relative_path"], directory=False):
+        if not config.allows("read", root_index, row["relative_path"], directory=False,
+                             size=row["size"]):
             partial = True
             continue
         key, ext, marked = name_key(row["relative_path"])

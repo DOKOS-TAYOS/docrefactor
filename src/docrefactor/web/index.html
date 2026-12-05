@@ -279,9 +279,11 @@
               <option value="substring" data-t="rule_substring">Name substring</option>
               <option value="glob" data-t="rule_glob">Glob</option>
               <option value="regex" data-t="rule_regex">Bounded regex</option>
+              <option value="metadata" data-t="rule_metadata">File size (bytes)</option>
             </select>
           </label>
           <label><span data-t="pattern">Pattern</span><input id="policy-pattern" maxlength="256" required placeholder="engineering/project-a"></label>
+          <p class="sub" data-t="sizeRuleHint">File size syntax: size&gt;=1048576 or size&lt;=1024. Unknown size denies access.</p>
           <button id="policy-preview" data-t="previewRule">Preview impact</button>
         </form>
         <div id="policy-impact" class="job-panel" hidden>

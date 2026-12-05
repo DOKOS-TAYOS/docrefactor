@@ -71,7 +71,7 @@ def _entry(db: sqlite3.Connection, config: Config, scan_id: str, source: str,
     if row is None:
         raise AuditError("unknown_item_for_current_scope")
     if not config.allows("read", root_index, row["relative_path"],
-                         directory=row["kind"] == "directory"):
+                         directory=row["kind"] == "directory", size=row["size"]):
         raise AuditError("read_restricted")
     return row
 

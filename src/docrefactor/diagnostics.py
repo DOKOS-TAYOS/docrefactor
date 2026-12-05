@@ -40,7 +40,7 @@ def issues(config: Config, root_index: int = 0, *, scan_id: str | None = None,
                 "SELECT 1 FROM entries WHERE scan_id=? AND source_id=? "
                 "AND relative_path=? AND kind='directory'", (scan_id, source, parent),
             ).fetchone()
-            if observed is None or not _visible(config, root_index, parent):
+            if observed is None or not config.allows("scan", root_index, parent, directory=True):
                 raise AuditError("unknown_issue_directory")
         prefix = parent + "/"
         rows = db.execute(

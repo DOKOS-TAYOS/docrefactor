@@ -28,3 +28,9 @@ source_writes_enabled = false
 # operation = "read"
 # kind = "regex"
 # pattern = 'engineering/project-[a-z]/.*\.txt'
+
+# File-size denial, inclusive bytes (regular files only):
+# [[deny]]
+# operation = "read"
+# kind = "metadata"
+# pattern = "size>=1048576"

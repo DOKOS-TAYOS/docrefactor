@@ -12,7 +12,8 @@ import secrets
 import sqlite3
 from dataclasses import asdict, replace
 
-from .core import AuditError, Config, OPERATIONS, SUPPORTED_OPERATIONS, PolicyRule, parse_policies
+from .core import (AuditError, Config, MAX_METADATA_SIZE, OPERATIONS,
+                   SUPPORTED_OPERATIONS, PolicyRule, parse_policies)
 from .inventory import now, select_scan, source_id
 from .storage import assert_policy_current, database
 
@@ -57,12 +58,13 @@ def _preview(db: sqlite3.Connection, config: Config, rule: PolicyRule) -> dict[s
     examples: list[dict[str, object]] = []
     examined = 0
     truncated = False
+    unknown_size = 0
     scan = select_scan(db, config)
     for index, root in enumerate(config.roots):
         if rule.root_index is not None and rule.root_index != index:
             continue
         for row in db.execute(
-            "SELECT relative_path,kind FROM entries WHERE scan_id=? AND source_id=? "
+            "SELECT relative_path,kind,size FROM entries WHERE scan_id=? AND source_id=? "
             "ORDER BY relative_path", (scan["id"], source_id(root)),
         ):
             if examined >= PREVIEW_LIMIT:
@@ -70,7 +72,11 @@ def _preview(db: sqlite3.Connection, config: Config, rule: PolicyRule) -> dict[s
                 break
             examined += 1
             directory = row["kind"] == "directory"
-            if not rule.matches(index, row["relative_path"], directory=directory):
+            if (rule.restriction.kind == "metadata" and not directory
+                    and (type(row["size"]) is not int or not 0 <= row["size"] <= MAX_METADATA_SIZE)):
+                unknown_size += 1
+            if not rule.matches(index, row["relative_path"], directory=directory,
+                                size=row["size"]):
                 continue
             category = "directories" if directory else "files" if row["kind"] == "file" else "other"
             counts[category] += 1
@@ -81,11 +87,13 @@ def _preview(db: sqlite3.Connection, config: Config, rule: PolicyRule) -> dict[s
     result = {
         "scan_id": scan["id"], "scope_digest": config.scope_digest,
         "managed_revision": config.managed_revision,
-        "status": "partial" if truncated or scan["status"] != "completed" else "completed",
+        "status": "partial" if truncated or unknown_size or scan["status"] != "completed" else "completed",
         "examined": examined, "counts": counts, "examples": examples,
         "rule": _rule_data(rule), "operation_available": rule.operation in SUPPORTED_OPERATIONS,
         "preview_only": True, "toml": snippet,
     }
+    if rule.restriction.kind == "metadata":
+        result.update(evidence="historical_regular_file_size", unknown_size_denied=unknown_size)
     result["approval_digest"] = hashlib.sha256(
         json.dumps(result, sort_keys=True, ensure_ascii=True).encode()
     ).hexdigest()

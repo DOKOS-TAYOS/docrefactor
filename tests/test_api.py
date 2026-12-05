@@ -495,3 +495,21 @@ class ApiTests(unittest.TestCase):
                       json.loads(raw)["items"])
         self.assertEqual(self.request("/api/issues?parent=hidden.secret")[0], 409)
         self.assertEqual(self.request("/api/issues?limit=101")[0], 409)
+
+    def test_metadata_size_denial_preview_and_approval(self) -> None:
+        self.login()
+        self.assertEqual(self.request("/api/scan", "POST", {})[0], 200)
+        rule = {"operation": "read", "kind": "metadata", "pattern": "size>=0"}
+        status, _, body = self.request("/api/policies/preview", "POST", rule)
+        self.assertEqual(status, 200, body)
+        proposal = json.loads(body)
+        self.assertEqual(proposal["counts"], {"files": 5, "directories": 0, "other": 0})
+        self.assertEqual(proposal["evidence"], "historical_regular_file_size")
+        self.assertEqual(self.request("/api/policies/preview", "POST",
+                                      {**rule, "pattern": "size>0"})[0], 409)
+        self.assertEqual(self.request("/api/policies/approve", "POST",
+                         {**rule, "approval_digest": proposal["approval_digest"], "confirmed": True})[0], 200)
+        self.assertEqual(self.request("/api/scan", "POST", {})[0], 200)
+        result = json.loads(self.request("/api/duplicates", "POST", {"confirmed": True})[2])
+        self.assertEqual(result["groups"], [])
+        self.assertGreater(result["issues"]["read_restricted"], 0)

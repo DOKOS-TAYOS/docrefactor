@@ -250,7 +250,8 @@ def duplicates(
                 buckets: dict[str, list[sqlite3.Row]] = {}
                 try:
                     for row in rows:
-                        if not config.allows("read", index, row["relative_path"], directory=False):
+                        if not config.allows("read", index, row["relative_path"], directory=False,
+                                             size=row["size"]):
                             issues["read_restricted"] += 1
                             continue
                         if row["nlink"] != 1:

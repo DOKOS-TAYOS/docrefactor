@@ -86,10 +86,11 @@ def ask(config: Config, question: str, *, root_index: int = 0,
             directory = row["kind"] == "directory"
             # Model-free chat still honors explicit AI-deny metadata rules.
             # Do not enable the unsupported AI operation in Config.allows.
-            denied_ai = any(rule.operation == "ai" and rule.matches(root_index, path, directory=directory)
+            denied_ai = any(rule.operation == "ai" and rule.matches(root_index, path, directory=directory,
+                                                               size=row["size"])
                             for rule in config.policies)
             if (row["kind"] not in {"file", "directory"}
-                    or not config.allows("read", root_index, path, directory=directory)
+                    or not config.allows("read", root_index, path, directory=directory, size=row["size"])
                     or denied_ai):
                 omitted += 1
                 continue

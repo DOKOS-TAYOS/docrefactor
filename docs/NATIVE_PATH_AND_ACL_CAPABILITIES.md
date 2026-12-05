@@ -31,3 +31,5 @@ A reported foreign-device regular file may remain visible as historical metadata
 | ACL absent / unsupported / changing | Distinguish observation states, no effective rights or clearance | Existing native ACL and revision tests; broader native and mocked matrix pending |
 
 No real data, real SMB server, privileged mount, external inference, dependency addition, schema change or source mutation is required for this increment. Native fixture support must be recorded as exercised, skipped or unsupported; mocks are not live-provider acceptance. Initial bounded regex grammar is implemented; see README for exact syntax and limits. MIME/metadata/ACL/tag/dependency restrictions still require their own evidence contracts.
+
+The regex increment passed push 47557858183 and PR 47557864969 (10 jobs each). The B2 file-size predicate uses fresh scan metadata and scoped historical metadata for read/AI checks, with existing live revision checks. See [policy evidence contract](POLICY_EVIDENCE_CONTRACT.md); actual content MIME, ACL, tags and dependencies remain unsupported as predicates.

@@ -23,6 +23,20 @@ OPERATIONS: Final = frozenset({
     "scan", "read", "ai", "cloud", "export", "move", "rename", "modify", "delete",
 })
 SUPPORTED_OPERATIONS: Final = frozenset({"scan", "read"})
+MAX_METADATA_SIZE: Final = 2**63 - 1
+
+
+def size_condition(pattern: str) -> tuple[str, int]:
+    operator = pattern[:6]
+    digits = pattern[6:]
+    if (operator not in {"size>=", "size<="} or not 1 <= len(digits) <= 19
+            or not digits.isascii() or not digits.isdecimal()
+            or (len(digits) > 1 and digits.startswith("0"))):
+        raise AuditError("unsupported_metadata_condition")
+    threshold = int(digits)
+    if threshold > MAX_METADATA_SIZE:
+        raise AuditError("unsupported_metadata_condition")
+    return operator, threshold
 
 
 @dataclass(frozen=True)
@@ -30,8 +44,20 @@ class Restriction:
     kind: str
     pattern: str
 
-    def matches(self, relative: str, *, directory: bool) -> bool:
+    def matches(self, relative: str, *, directory: bool, size: int | None = None) -> bool:
         pattern = self.pattern
+        if self.kind == "metadata":
+            # Size is defined only for regular files. Unknown non-directory
+            # evidence must not permit access. Never compare directory sizes.
+            if directory:
+                return False
+            if type(size) is not int or not 0 <= size <= MAX_METADATA_SIZE:
+                return True
+            try:
+                operator, threshold = size_condition(pattern)
+            except AuditError:
+                return True
+            return size >= threshold if operator == "size>=" else size <= threshold
         if self.kind == "regex" and len(relative) > MAX_REGEX_PATH:
             return True
         # Deny conservatively on Windows, where most volumes are case-insensitive.
@@ -61,13 +87,16 @@ class PolicyRule:
     restriction: Restriction
     root_index: int | None = None
 
-    def matches(self, root_index: int, relative: str, *, directory: bool) -> bool:
+    def matches(self, root_index: int, relative: str, *, directory: bool,
+                size: int | None = None) -> bool:
         if self.root_index is not None and self.root_index != root_index:
             return False
         if relative == ".":
             return False
-        if self.restriction.matches(relative, directory=directory):
+        if self.restriction.matches(relative, directory=directory, size=size):
             return True
+        if self.restriction.kind == "metadata":
+            return False
         # A matched directory protects its descendants, including read-only
         # operations on items already visible in a metadata inventory.
         parts = relative.split("/")
@@ -92,16 +121,17 @@ class Config:
         roots = [os.path.normcase(str(root)) for root in self.roots]
         return hashlib.sha256(json.dumps(roots).encode()).hexdigest()
 
-    def allows(self, operation: str, root_index: int, relative: str, *, directory: bool) -> bool:
+    def allows(self, operation: str, root_index: int, relative: str, *, directory: bool,
+               size: int | None = None) -> bool:
         if operation not in SUPPORTED_OPERATIONS or not 0 <= root_index < len(self.roots):
             return False
         # Legacy scan restrictions remain restrictive for content access as well.
-        if any(PolicyRule("scan", rule).matches(root_index, relative, directory=directory)
+        if any(PolicyRule("scan", rule).matches(root_index, relative, directory=directory, size=size)
                for rule in self.restrictions):
             return False
         return not any(
             rule.operation in {"scan", operation}
-            and rule.matches(root_index, relative, directory=directory)
+            and rule.matches(root_index, relative, directory=directory, size=size)
             for rule in self.policies
         )
 
@@ -122,6 +152,9 @@ class Config:
         if (any(r.kind == "regex" for r in self.restrictions)
                 or any(p.restriction.kind == "regex" for p in self.policies)):
             value["bounded_regex_semantics"] = 1
+        if (any(r.kind == "metadata" for r in self.restrictions)
+                or any(p.restriction.kind == "metadata" for p in self.policies)):
+            value["metadata_size_semantics"] = 1
         if self.managed_revision:
             value["managed_revision"] = self.managed_revision
         return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
@@ -136,7 +169,7 @@ def parse_restrictions(raw: object) -> tuple[Restriction, ...]:
             raise AuditError("invalid_restriction")
         kind, pattern = rule["kind"], rule["pattern"]
         if not isinstance(kind, str) or kind not in {
-            "exact", "subtree", "extension", "substring", "glob", "regex",
+            "exact", "subtree", "extension", "substring", "glob", "regex", "metadata",
         }:
             raise AuditError("unsupported_restriction")
         if (
@@ -147,6 +180,8 @@ def parse_restrictions(raw: object) -> tuple[Restriction, ...]:
             or (kind == "extension" and not pattern.startswith("."))
         ):
             raise AuditError("invalid_restriction_pattern")
+        if kind == "metadata":
+            size_condition(pattern)
         if kind == "regex":
             try:
                 compile_pattern(pattern)

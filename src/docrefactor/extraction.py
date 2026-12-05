@@ -147,13 +147,14 @@ def resolve_reference(db: sqlite3.Connection, config: Config, scan_id: str,
     if path == ".." or path.startswith("../") or path.startswith("/"):
         return {**result, "status": "outside_scope"}
     row = db.execute(
-        "SELECT item_id,kind FROM entries WHERE scan_id=? AND source_id=? AND relative_path=?",
+        "SELECT item_id,kind,size FROM entries WHERE scan_id=? AND source_id=? AND relative_path=?",
         (scan_id, source, path),
     ).fetchone()
     if row is None:
         return {**result, "status": "not_observed"}
     if (row["kind"] not in {"file", "directory"}
-            or not config.allows("read", root_index, path, directory=row["kind"] == "directory")):
+            or not config.allows("read", root_index, path, directory=row["kind"] == "directory",
+                                 size=row["size"])):
         return {**result, "status": "restricted_or_unsupported"}
     return {**result, "status": "observed_target", "target_item_id": row["item_id"],
             "fragment_unverified": "#" in target}
@@ -191,7 +192,8 @@ def extract_in_snapshot(db: sqlite3.Connection, config: Config, item_id: str, *,
     if row is None:
         raise AuditError("unknown_item_for_current_scope")
     relative = row["relative_path"]
-    if not config.allows("read", root_index, relative, directory=row["kind"] == "directory"):
+    if not config.allows("read", root_index, relative, directory=row["kind"] == "directory",
+                         size=row["size"]):
         raise AuditError("read_restricted")
     if row["kind"] != "file" or row["nlink"] != 1:
         raise AuditError("unsupported_extraction_item")

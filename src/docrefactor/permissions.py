@@ -209,7 +209,8 @@ def permissions(config: Config, *, confirm_inspect: bool = False, root_index: in
             relative = row["relative_path"]
             value = {"item_id": row["item_id"], "path": relative, "kind": row["kind"]}
             try:
-                if not config.allows("read", root_index, relative, directory=row["kind"] == "directory"):
+                if not config.allows("read", root_index, relative,
+                                     directory=row["kind"] == "directory", size=row["size"]):
                     raise AuditError("read_restricted")
                 observation = inspect_entry(db, scan_id, root, source, row)
             except AuditError as exc:

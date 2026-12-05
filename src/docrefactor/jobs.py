@@ -307,6 +307,7 @@ class Checkpoint:
             return
         if not self.config.allows(
             "scan", root_index, relative, directory=kind == "directory",
+            size=info.st_size if kind == "file" else None,
         ):
             self.issue(source, relative, "restricted")
             return

@@ -372,3 +372,19 @@ pattern = 'engineering/project-[a-z]/.*\.txt'
 ```
 
 Use the existing CLI/API preview and browser editor to inspect impact before approval. The evaluator does not call a general regex engine: a fixed prefix/suffix determines the repeated span, so one match is linear in pattern and path length with a fixed maximum input size. No latency SLA across all rules, ancestors and inventory rows. Unsupported syntax fails configuration or preview validation, never falls back to glob or a permissive rule. No source writes or new dependencies.
+
+
+## File-size metadata denials
+
+The metadata restriction accepts only `size>=N` or `size<=N`, inclusive, with an unsigned canonical decimal byte count from 0 to 9223372036854775807. For example:
+
+```toml
+[[deny]]
+operation = "read"
+kind = "metadata"
+pattern = "size>=1048576"
+```
+
+Scan rules evaluate freshly observed regular-file sizes before inventory insertion; directories are not matched by file-size rules and are not pruned by these rules. Read and AI-deny metadata checks use the scoped historical inventory. Any explicit source read must still match the recorded file revision, including size. Unknown non-directory size denies conservatively; no content is opened to learn size. Targeted change hints abstain before leaf inspection if an applicable scan/read size rule cannot be evaluated without new metadata. Historical issue paths with unknown size are redacted; known observed directories can still be selected. Preview reports historical size evidence and unknown-size denials; approval is digest-bound and requires a rescan. Existing exact/path/regex rules remain unchanged.
+
+MIME determined from bytes, ACL-derived decisions, tags and dependencies are not supported restriction types yet. Filename extensions are not verified MIME. They must not be used to grant access, and no content may be read to evaluate a rule that has not already permitted that read. See [policy evidence contract](docs/POLICY_EVIDENCE_CONTRACT.md).
