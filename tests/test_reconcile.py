@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import os
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
+from contextlib import closing
+from unittest.mock import patch
 
 from docrefactor.core import AuditError, load_config
 from docrefactor.demo import CONFIG, initialize
 from docrefactor.inventory import scan
 from docrefactor.jobs import start_job
-from docrefactor.reconcile import compare, history
+from docrefactor.reconcile import compare, history, materialize
 
 
 class ReconcileTests(unittest.TestCase):
@@ -94,3 +97,61 @@ class ReconcileTests(unittest.TestCase):
                 compare(self.cfg, first, second, **options)
         with self.assertRaises(AuditError):
             compare(self.cfg, first, first)
+
+    def test_materialized_pages_match_dynamic_and_reverse_is_distinct(self) -> None:
+        base = scan(self.cfg)["scan_id"]
+        (self.root / "new.txt").write_text("fictional")
+        (self.root / "administration/registro.txt").unlink()
+        target = scan(self.cfg)["scan_id"]
+        dynamic = compare(self.cfg, base, target)
+        self.assertFalse(dynamic["delta_materialized"])
+        with self.assertRaisesRegex(AuditError, "explicit_delta_confirmation"):
+            materialize(self.cfg, base, target)
+        saved = materialize(self.cfg, base, target, confirmed=True)
+        self.assertTrue(saved["delta_materialized"])
+        self.assertEqual(saved["counts"], dynamic["counts"])
+        self.assertEqual(saved["items"], dynamic["items"])
+        self.assertEqual(materialize(self.cfg, base, target, confirmed=True), saved)
+        result = compare(self.cfg, base, target, limit=1)
+        rows = list(result["items"])
+        while result["next_after"] is not None:
+            result = compare(self.cfg, base, target, limit=1, after=result["next_after"])
+            rows.extend(result["items"])
+        self.assertEqual(rows, dynamic["items"])
+        self.assertFalse(compare(self.cfg, target, base)["delta_materialized"])
+        self.assertFalse(saved["deletion_authorized"])
+
+    def test_delta_limits_rollback_and_partial_reject(self) -> None:
+        base = scan(self.cfg)["scan_id"]
+        (self.root / "new.txt").write_text("fictional")
+        target = scan(self.cfg)["scan_id"]
+        for limit in ("MAX_DELTAS", "MAX_DELTA_ITEMS", "MAX_DELTA_PATH_BYTES"):
+            with patch("docrefactor.reconcile." + limit, 0):
+                with self.assertRaisesRegex(AuditError, "delta_cache_limit"):
+                    materialize(self.cfg, base, target, confirmed=True)
+            self.assertFalse(compare(self.cfg, base, target)["delta_materialized"])
+        self.path.write_text(CONFIG + '\n[[exclude]]\nkind="subtree"\npattern="engineering"\n')
+        cfg = load_config(self.path)
+        first = scan(cfg)["scan_id"]
+        second = scan(cfg)["scan_id"]
+        with self.assertRaisesRegex(AuditError, "comparison_requires_complete_scans"):
+            materialize(cfg, first, second, confirmed=True)
+        with self.assertRaises(AuditError):
+            materialize(cfg, base, target, confirmed=True)
+
+    def test_delta_upgrade_and_insert_failure_atomicity(self) -> None:
+        base = scan(self.cfg)["scan_id"]
+        (self.root / "new.txt").write_text("fictional")
+        target = scan(self.cfg)["scan_id"]
+        with closing(sqlite3.connect(self.cfg.state / "inventory.sqlite3")) as db, db:
+            db.execute("DROP TABLE inventory_delta_items")
+            db.execute("DROP TABLE inventory_deltas")
+            db.execute("PRAGMA user_version=9")
+        saved = materialize(load_config(self.path), base, target, confirmed=True)
+        self.assertTrue(saved["delta_materialized"])
+        with closing(sqlite3.connect(self.cfg.state / "inventory.sqlite3")) as db, db:
+            db.execute("CREATE TRIGGER reject_delta BEFORE INSERT ON inventory_delta_items "
+                       "BEGIN SELECT RAISE(ABORT,'synthetic failure'); END")
+        with self.assertRaises(sqlite3.IntegrityError):
+            materialize(self.cfg, target, base, confirmed=True)
+        self.assertFalse(compare(self.cfg, target, base)["delta_materialized"])

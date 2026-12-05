@@ -366,3 +366,18 @@ class ApiTests(unittest.TestCase):
         status, _, raw = self.request("/api/ask", "POST", {"question": "folders"})
         self.assertEqual(status, 200, raw)
         self.assertTrue(json.loads(raw)["items"])
+
+    def test_materialize_delta_requires_authentication_and_confirmation(self) -> None:
+        self.login()
+        base = json.loads(self.request("/api/scan", "POST", {})[2])["scan_id"]
+        (self.workspace / "copy" / "new.txt").write_text("synthetic")
+        target = json.loads(self.request("/api/scan", "POST", {})[2])["scan_id"]
+        data = {"base_id": base, "target_id": target, "confirmed": True}
+        self.assertEqual(self.request("/api/compare/materialize", "POST", data, authenticated=False)[0], 401)
+        self.assertEqual(self.request("/api/compare/materialize", "POST", data, csrf=False)[0], 403)
+        self.assertEqual(self.request("/api/compare/materialize", "POST", {**data, "confirmed": False})[0], 409)
+        status, _, raw = self.request("/api/compare/materialize", "POST", data)
+        self.assertEqual(status, 200, raw)
+        saved = json.loads(raw)
+        self.assertTrue(saved["delta_materialized"])
+        self.assertEqual(json.loads(self.request("/api/compare?base_id=" + base + "&target_id=" + target)[2]), saved)

@@ -23,7 +23,7 @@ from .jobs import cancel_job, job_status, list_jobs, start_job, step_job
 from .query import page
 from .policy import describe, preview
 from .permissions import permissions
-from .reconcile import compare, history
+from .reconcile import compare, history, materialize
 from .organization import current as organization_current, revise as organization_revise, history as organization_history
 from .analytics import ask
 
@@ -69,6 +69,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     compare_parser.add_argument("--root", type=int, default=0)
     compare_parser.add_argument("--after", default="")
     compare_parser.add_argument("--limit", type=int, default=100)
+    delta_parser = sub.add_parser("compare-materialize")
+    delta_parser.add_argument("path", type=Path)
+    delta_parser.add_argument("base_id")
+    delta_parser.add_argument("target_id")
+    delta_parser.add_argument("--root", type=int, default=0)
+    delta_parser.add_argument("--confirm", action="store_true")
     extract_parser = sub.add_parser("extract")
     extract_parser.add_argument("path", type=Path)
     extract_parser.add_argument("item_id")
@@ -207,6 +213,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 result = preview(config, rule)
             elif args.command == "history":
                 result = history(config, limit=args.limit)
+            elif args.command == "compare-materialize":
+                result = materialize(config, args.base_id, args.target_id, root_index=args.root,
+                                     confirmed=args.confirm)
             elif args.command == "compare":
                 result = compare(
                     config, args.base_id, args.target_id, root_index=args.root,

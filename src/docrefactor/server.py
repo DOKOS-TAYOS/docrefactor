@@ -35,7 +35,7 @@ from .jobs import MAX_BATCH, cancel_job, job_status, list_jobs, start_job, step_
 from .query import page
 from .policy import approve, describe, preview
 from .permissions import permissions
-from .reconcile import compare, history
+from .reconcile import compare, history, materialize
 from .organization import current as organization_current, revise as organization_revise, history as organization_history
 from .analytics import ask
 
@@ -212,6 +212,14 @@ class ExtractionRequest(BaseModel):
     root: int = Field(default=0, ge=0)
     scan_id: str | None = Field(default=None, max_length=36)
     max_file_bytes: int = Field(default=1024**2, ge=0, le=1024**2)
+
+
+class MaterializeDeltaRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    base_id: str = Field(min_length=36, max_length=36)
+    target_id: str = Field(min_length=36, max_length=36)
+    root: int = Field(default=0, ge=0)
+    confirmed: bool
 
 
 class ContextRevisionRequest(BaseModel):
@@ -457,6 +465,13 @@ def create_app(config_path: Path, token: str, port: int = 8765) -> ASGIApp:
     def get_history(request: Request, limit: int = 100) -> dict[str, object]:
         sessions.authenticate(request)
         return history(config(), limit=limit)
+
+    @app.post("/api/compare/materialize")
+    def materialize_delta(body: MaterializeDeltaRequest, request: Request) -> dict[str, object]:
+        sessions.authenticate(request, write=True)
+        with analysis():
+            return materialize(config(), body.base_id, body.target_id, root_index=body.root,
+                               confirmed=body.confirmed)
 
     @app.get("/api/compare")
     def compare_scans(

@@ -34,3 +34,4 @@
 - SQLite v9 scoped versioned organization context and deterministic bilingual inventory query tools (no models or source writes).
 - Bilingual versioned context editor and deterministic query console, with literal-text structured results and scope cleanup.
 - Guided organization interview and bounded folder/naming-pattern analytics in CLI, API and browser.
+- SQLite v10 explicit bounded materialized metadata differences for completed same-scope scan pairs, reused by read-only comparison.
