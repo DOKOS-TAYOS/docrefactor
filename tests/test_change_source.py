@@ -3,17 +3,19 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from docrefactor.change_source import capabilities, refresh_status
 from docrefactor.changeset import inspect_changes
-from docrefactor.core import load_config
+from docrefactor.core import AuditError, load_config
 from docrefactor.demo import CONFIG, initialize
 from docrefactor.inventory import report, scan
 from docrefactor.jobs import cancel_job, start_job
+from docrefactor.policy import approve, preview
 
 
 class ChangeSourceTests(unittest.TestCase):
@@ -59,13 +61,19 @@ class ChangeSourceTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(state.read_bytes()).hexdigest(), before)
 
     def test_active_scan_prefers_resume_or_cancel(self) -> None:
-        scan(self.cfg)
+        baseline = scan(self.cfg)["scan_id"]
         job = start_job(self.cfg)
         result = refresh_status(self.cfg)
         self.assertEqual(result["recommended_action"], "resume_or_cancel_active_scan")
         self.assertFalse(result["operator_hints_available"])
+        with patch("docrefactor.changeset._observe") as observe:
+            with self.assertRaisesRegex(AuditError, "change_inspection_requires_idle_scan"):
+                inspect_changes(self.cfg, baseline, ["engineering/project-a/report.txt"], confirmed=True)
+        observe.assert_not_called()
         cancel_job(self.cfg, job["scan_id"])
         self.assertEqual(refresh_status(self.cfg)["recommended_action"], "full_scan")
+        self.assertEqual(inspect_changes(self.cfg, baseline, ["engineering/project-a/report.txt"],
+                                         confirmed=True)["status"], "partial")
 
     def test_partial_and_changed_scope_require_full_scan(self) -> None:
         scan(self.cfg)
@@ -89,3 +97,33 @@ class ChangeSourceTests(unittest.TestCase):
         result = refresh_status(self.cfg)
         self.assertIn("root_unavailable", result["reasons"])
         self.assertFalse(result["operator_hints_available"])
+
+    def test_missing_managed_state_fails_closed(self) -> None:
+        scan(self.cfg)
+        rule = {"operation": "read", "kind": "extension", "pattern": ".txt"}
+        result = preview(self.cfg, rule)
+        approve(self.cfg, rule, result["approval_digest"], confirmed=True)
+        current = load_config(self.path)
+        self.assertGreater(current.managed_revision, 0)
+        current.state.rename(self.workspace / "saved-state")
+        with self.assertRaisesRegex(AuditError, "stale_policy_revision"):
+            refresh_status(current)
+        current.state.mkdir()
+        with self.assertRaisesRegex(AuditError, "stale_policy_revision"):
+            refresh_status(current)
+
+    def test_unavailable_root_identity_never_establishes_continuity(self) -> None:
+        scan(self.cfg)
+        actual = Path.lstat
+        def without_identity(path: Path) -> os.stat_result:
+            info = actual(path)
+            if path == self.root:
+                return Mock(spec=info, st_mode=info.st_mode, st_dev=info.st_dev, st_ino=0,
+                            st_file_attributes=getattr(info, "st_file_attributes", 0))
+            return info
+
+        with patch.object(Path, "lstat", without_identity):
+            result = refresh_status(self.cfg)
+        self.assertIn("identity_unavailable", result["reasons"])
+        self.assertFalse(result["operator_hints_available"])
+        self.assertFalse(result["trusted_change_token_available"])

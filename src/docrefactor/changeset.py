@@ -14,6 +14,7 @@ from pathlib import Path, PureWindowsPath
 from typing import Sequence
 
 from .core import AuditError, Config
+from .change_source import active_scan
 from .duplicates import fingerprint, verified_path
 from .inventory import _kind, now, select_scan, source_id
 from .sources import observed_root
@@ -132,6 +133,8 @@ def inspect_changes(config: Config, baseline: str, paths: Sequence[str], *,
         raise AuditError("invalid_root_index")
     selected = _validate(config, paths)
     with database(config.state, create=False, config=config) as db:
+        if active_scan(db, config):
+            raise AuditError("change_inspection_requires_idle_scan")
         snapshot = select_scan(db, config, baseline)
         if snapshot["status"] != "completed":
             raise AuditError("change_inspection_requires_complete_baseline")

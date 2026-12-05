@@ -7,6 +7,7 @@ as proof of coverage or promote targeted observations into an inventory.
 from __future__ import annotations
 
 import os
+import sqlite3
 from dataclasses import asdict, dataclass
 from enum import Enum
 
@@ -42,6 +43,15 @@ def capabilities() -> list[dict[str, object]]:
     return [{**asdict(value), "source": value.source.value} for value in CAPABILITIES]
 
 
+def active_scan(db: sqlite3.Connection, config: Config) -> bool:
+    """Check for a running job under the same policy-bound read snapshot."""
+    return db.execute(
+        "SELECT 1 FROM scan_jobs j JOIN scans s ON s.id=j.scan_id "
+        "WHERE s.scope_digest=? AND j.state='active' LIMIT 1",
+        (config.scope_digest,),
+    ).fetchone() is not None
+
+
 def refresh_status(config: Config) -> dict[str, object]:
     """Report a safe next action without starting a scan or modifying state.
 
@@ -52,13 +62,25 @@ def refresh_status(config: Config) -> dict[str, object]:
     baseline_status: str | None = None
     active = False
     identities: dict[int, tuple[str, str] | None] = {}
-    if os.path.lexists(config.state / "inventory.sqlite3"):
+    # Do not treat a disappeared managed-policy DB as a fresh workspace.
+    # Validate state ancestors before inspecting its database path.
+    try:
+        config.state.lstat()
+    except FileNotFoundError:
+        exists = False
+    else:
+        plain_directory(config.state)
+        try:
+            (config.state / "inventory.sqlite3").lstat()
+        except FileNotFoundError:
+            exists = False
+        else:
+            exists = True
+    if not exists and config.managed_revision:
+        raise AuditError("stale_policy_revision")
+    if exists:
         with database(config.state, create=False, config=config) as db:
-            active = db.execute(
-                "SELECT 1 FROM scan_jobs j JOIN scans s ON s.id=j.scan_id "
-                "WHERE s.scope_digest=? AND j.state='active' LIMIT 1",
-                (config.scope_digest,),
-            ).fetchone() is not None
+            active = active_scan(db, config)
             try:
                 row = select_scan(db, config)
             except AuditError as exc:

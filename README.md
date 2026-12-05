@@ -406,3 +406,5 @@ docrefactor change-status synthetic-demo/docrefactor.toml
 ```
 
 The CLI (partial result, exit 3), authenticated API and browser report whether a scoped finalized baseline exists, root identity observations and whether a scan is active. Native journal support is explicitly unavailable. Full scan is required for complete inventory; operator hints can only inspect selected paths, never publish an incremental inventory. No scan is started by this status check. See [change-source contract](docs/CHANGE_SOURCE_CONTRACT.md).
+
+Targeted change inspection requires an idle same-scope scan job state. Resume or cancel a running job first. A refresh status check refuses disappeared managed-policy state when a previously loaded configuration carries an approval revision. A full scan remains the only publishing refresh path; interrupted or changed trees may require a separate fresh scan. No provider token is accepted.
