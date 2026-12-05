@@ -10,12 +10,12 @@ from typing import Iterator
 
 from .core import AuditError, is_link, plain_directory
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 SCHEMA = """
 CREATE TABLE scans (
     id TEXT PRIMARY KEY, started_at TEXT NOT NULL, finished_at TEXT,
     status TEXT NOT NULL CHECK(status IN ('running','completed','partial')),
-    root_count INTEGER NOT NULL
+    root_count INTEGER NOT NULL, scope_digest TEXT
 );
 CREATE TABLE entries (
     scan_id TEXT NOT NULL REFERENCES scans(id),
@@ -24,6 +24,7 @@ CREATE TABLE entries (
     device TEXT, inode TEXT, mode INTEGER, nlink INTEGER,
     PRIMARY KEY (scan_id, source_id, relative_path)
 );
+CREATE INDEX scans_scope ON scans(scope_digest, started_at);
 CREATE INDEX entries_parent ON entries(scan_id, source_id, parent_path);
 CREATE INDEX entries_identity ON entries(source_id, item_id);
 CREATE TABLE issues (
@@ -63,6 +64,13 @@ def database(state: Path, *, create: bool) -> Iterator[sqlite3.Connection]:
             connection.executescript(
                 "BEGIN IMMEDIATE;\n" + SCHEMA
                 + f"\nPRAGMA user_version={SCHEMA_VERSION};\nCOMMIT;"
+            )
+        elif version == 1 and create:
+            connection.executescript(
+                "BEGIN IMMEDIATE;"
+                "ALTER TABLE scans ADD COLUMN scope_digest TEXT;"
+                "CREATE INDEX scans_scope ON scans(scope_digest, started_at);"
+                "PRAGMA user_version=2;COMMIT;"
             )
         elif version != SCHEMA_VERSION:
             raise AuditError("unsupported_db_version")

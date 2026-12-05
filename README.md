@@ -30,3 +30,14 @@ python -m unittest discover -s tests -v
 ```
 
 Architecture and constraints: [ADR](docs/ARCHITECTURE.md). Licensed under MIT.
+
+## Scoped inventory navigation
+
+Configure optional `[[exclude]]` tables with `kind` and `pattern`: exact, subtree, extension, substring or glob. Exact/subtree and glob are case-sensitive, extension and substring case-insensitive; a matched directory is pruned. These rules restrict inventory only; arbitrary regular expressions and operation-specific policies are not implemented. Excluded items are reported as coverage issues, not as absent files.
+
+```sh
+docrefactor tree synthetic-demo/docrefactor.toml --root 0 --parent engineering --limit 50
+docrefactor search synthetic-demo/docrefactor.toml report --root 0
+```
+
+Root indices start at zero. Pass `next_after` as `--after` and the response's `scan_id` as `--scan-id` for consistent subsequent pages. Tree/search output contains sensitive relative paths and must remain local. Changing roots, restrictions or scan limits requires a new scan; older-scope results are not returned by the CLI. Schema v1 upgrades on the next scan and preserves old observations, but those old observations are not queryable by the new scoped interface.

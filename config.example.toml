@@ -7,3 +7,11 @@ max_entries = 100000
 # Disabled capabilities are intentionally not configurable in this increment.
 cloud_enabled = false
 source_writes_enabled = false
+
+# Optional scan exclusions. Exact and subtree patterns use source-relative slash paths.
+# [[exclude]]
+# kind = "subtree"
+# pattern = "private"
+# [[exclude]]
+# kind = "extension"
+# pattern = ".tmp"

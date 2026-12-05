@@ -13,3 +13,5 @@ Decisions:
 - Do not copy private source or reuse unreviewed dependencies, model weights or assets.
 
 Roadmap: finish foundation and deterministic inventory (filters, incremental/resumable jobs, duplicate candidates, authenticated UI), then local extraction and sensitivity/version review, organization context and scoped chatbot, deterministic hybrid egress, plan simulation/approval, isolated recovery-aware executor, enterprise connectors, purpose-bound corpus exports and industrialization. No stage is considered production-ready without its negative tests, OS/provider acceptance and security review.
+
+Schema v2 binds scans to a deterministic configuration scope digest and provides keyset-paginated read-only tree/search queries. Schema v1 observations are retained but are not exposed through scope-bound queries. Exclusions prune matched directories; excluded entries remain represented by coverage issues. The scan exclusion rules are not a full authorization engine, and regex is deliberately absent until resource bounds can be enforced. Query search uses SQLite lower/instr (limited Unicode case handling), not a full-text index.

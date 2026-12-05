@@ -15,6 +15,7 @@ from . import __version__
 from .core import AuditError, Capabilities, load_config
 from .demo import initialize
 from .inventory import report, scan
+from .query import page
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -23,6 +24,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     for command in ("init", "demo", "check", "scan", "report"):
         sub.add_parser(command).add_argument("path", type=Path)
+    for command in ("tree", "search"):
+        query = sub.add_parser(command)
+        query.add_argument("path", type=Path)
+        query.add_argument("--root", type=int, default=0)
+        query.add_argument("--after", default="")
+        query.add_argument("--limit", type=int, default=100)
+        query.add_argument("--scan-id")
+        if command == "tree":
+            query.add_argument("--parent", default=".")
+        else:
+            query.add_argument("term")
     args = parser.parse_args(argv)
     try:
         if args.command in {"init", "demo"}:
@@ -36,6 +48,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                 }
             elif args.command == "scan":
                 result = scan(config)
+            elif args.command in {"tree", "search"}:
+                result = page(
+                    config, args.root, parent=getattr(args, "parent", "."),
+                    term=getattr(args, "term", None), after=args.after,
+                    limit=args.limit, scan_id=args.scan_id,
+                )
             else:
                 result = report(config)
         print(json.dumps(result, ensure_ascii=True, sort_keys=True))

@@ -6,3 +6,4 @@
 - Versioned SQLite observation storage and explicit coverage issues.
 - Strict no-cloud/no-source-write configuration and source path guards.
 - Synthetic baseline tests and Windows/Linux CI definition.
+- Scope-bound scan history, schema v2 migration, bounded tree/search queries and deterministic scan exclusions.

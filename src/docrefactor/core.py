@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import stat
+from fnmatch import fnmatchcase
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -14,11 +17,64 @@ class AuditError(Exception):
 
 
 @dataclass(frozen=True)
+class Restriction:
+    kind: str
+    pattern: str
+
+    def matches(self, relative: str, *, directory: bool) -> bool:
+        name = relative.rsplit("/", 1)[-1]
+        if self.kind == "exact":
+            return relative == self.pattern
+        if self.kind == "subtree":
+            return relative == self.pattern or relative.startswith(self.pattern + "/")
+        if self.kind == "extension":
+            return not directory and name.casefold().endswith(self.pattern.casefold())
+        if self.kind == "substring":
+            return self.pattern.casefold() in name.casefold()
+        return fnmatchcase(relative, self.pattern)
+
+
+@dataclass(frozen=True)
 class Config:
     roots: tuple[Path, ...]
     state: Path
     max_depth: int
     max_entries: int
+    restrictions: tuple[Restriction, ...] = ()
+
+    @property
+    def scope_digest(self) -> str:
+        value = {
+            "roots": [os.path.normcase(str(root)) for root in self.roots],
+            "max_depth": self.max_depth,
+            "max_entries": self.max_entries,
+            "restrictions": [(r.kind, r.pattern) for r in self.restrictions],
+        }
+        return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
+def parse_restrictions(raw: object) -> tuple[Restriction, ...]:
+    if not isinstance(raw, list) or len(raw) > 256:
+        raise AuditError("invalid_restrictions")
+    result = []
+    for rule in raw:
+        if not isinstance(rule, dict) or set(rule) != {"kind", "pattern"}:
+            raise AuditError("invalid_restriction")
+        kind, pattern = rule["kind"], rule["pattern"]
+        if not isinstance(kind, str) or kind not in {
+            "exact", "subtree", "extension", "substring", "glob",
+        }:
+            raise AuditError("unsupported_restriction")
+        if (
+            not isinstance(pattern, str) or not 1 <= len(pattern) <= 256
+            or "\\" in pattern or "\x00" in pattern or pattern.startswith("/")
+            or ".." in pattern.split("/") or ":" in pattern
+            or (kind in {"exact", "subtree"} and pattern == ".")
+            or (kind == "extension" and not pattern.startswith("."))
+        ):
+            raise AuditError("invalid_restriction_pattern")
+        result.append(Restriction(kind, pattern))
+    return tuple(result)
 
 
 def is_link(info: os.stat_result) -> bool:
@@ -50,7 +106,7 @@ def load_config(path: Path) -> Config:
         raw = tomllib.load(stream)
     allowed = {
         "schema_version", "roots", "max_depth", "max_entries",
-        "cloud_enabled", "source_writes_enabled",
+        "cloud_enabled", "source_writes_enabled", "exclude",
     }
     if set(raw) - allowed or type(raw.get("schema_version")) is not int:
         raise AuditError("invalid_config")
@@ -88,7 +144,7 @@ def load_config(path: Path) -> Config:
         raise AuditError("invalid_max_depth")
     if type(entries) is not int or not 1 <= entries <= 10000000:
         raise AuditError("invalid_max_entries")
-    return Config(tuple(selected), state, depth, entries)
+    return Config(tuple(selected), state, depth, entries, parse_restrictions(raw.get("exclude", [])))
 
 
 @dataclass(frozen=True)

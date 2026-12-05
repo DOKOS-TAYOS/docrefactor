@@ -9,7 +9,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .core import Config, is_link
+from .core import AuditError, Config, is_link
 from .storage import database
 
 NAMESPACE = uuid.UUID("cc5f1fc4-5b13-4bdd-938a-ea12de2abb5c")
@@ -68,6 +68,12 @@ class Scanner:
             self.issue(source, relative, "metadata_unavailable")
             return True
         kind = _kind(info)
+        if relative != "." and any(
+            restriction.matches(relative, directory=kind == "directory")
+            for restriction in self.config.restrictions
+        ):
+            self.issue(source, relative, "restricted")
+            return True
         self.db.execute(
             "INSERT INTO entries VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
             (
@@ -138,8 +144,8 @@ def scan(config: Config) -> dict[str, object]:
     with database(config.state, create=True) as db, db:
         db.execute("BEGIN IMMEDIATE")
         db.execute(
-            "INSERT INTO scans VALUES (?,?,?,?,?)",
-            (scan_id, now(), None, "running", len(config.roots)),
+            "INSERT INTO scans VALUES (?,?,?,?,?,?)",
+            (scan_id, now(), None, "running", len(config.roots), config.scope_digest),
         )
         scanner = Scanner(db, scan_id, config)
         scanner.run()
@@ -151,17 +157,27 @@ def scan(config: Config) -> dict[str, object]:
     return report(config, scan_id)
 
 
+def select_scan(
+    db: sqlite3.Connection, config: Config, scan_id: str | None = None,
+) -> sqlite3.Row:
+    if scan_id is None:
+        row = db.execute(
+            "SELECT * FROM scans WHERE scope_digest=? "
+            "ORDER BY started_at DESC, id DESC LIMIT 1", (config.scope_digest,),
+        ).fetchone()
+    else:
+        row = db.execute(
+            "SELECT * FROM scans WHERE id=? AND scope_digest=?",
+            (scan_id, config.scope_digest),
+        ).fetchone()
+    if row is None:
+        raise AuditError("no_scan_for_current_scope")
+    return row
+
+
 def report(config: Config, scan_id: str | None = None) -> dict[str, object]:
     with database(config.state, create=False) as db:
-        if scan_id is None:
-            row = db.execute(
-                "SELECT * FROM scans ORDER BY started_at DESC, id DESC LIMIT 1"
-            ).fetchone()
-        else:
-            row = db.execute("SELECT * FROM scans WHERE id=?", (scan_id,)).fetchone()
-        if row is None:
-            from .core import AuditError
-            raise AuditError("no_scan")
+        row = select_scan(db, config, scan_id)
         counts = {
             entry["kind"]: entry["total"]
             for entry in db.execute(
