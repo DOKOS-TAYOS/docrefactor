@@ -447,3 +447,5 @@ Run python -m docrefactor.pii_benchmark for the research-only comparison of shap
 The Linux research-family profile (bash research/family/run.sh) compares hash-locked RapidFuzz with the standard-library name candidate on identical fictional pairs in a restricted offline runtime. No production dependency or selected threshold.
 
 The Linux research PDF profile (bash research/pdf/run.sh) compares the current text-layer adapter with an additive bounded metadata/annotation candidate on fixed synthetic PDFs and a generated encrypted fixture. Same pinned pypdf, no production adapter change or clearance.
+
+The research dependency-review workflow resolves wheel-only MarkItDown and Presidio profiles and inspects static wheel metadata, license notices and SHA-256 digests without installing or executing candidates. Generated locks are proposed, not approved for execution. See docs/GOLD_CORPUS.md.
