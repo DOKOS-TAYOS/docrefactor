@@ -296,3 +296,5 @@ The organization editor also offers a seven-topic guided interview (business, de
 ## Synthetic scale verification
 
 Run `python -m docrefactor.benchmark NEW_WORKSPACE --files 1000 --modified 100` (new path only, 10–10,000 files). The fixed-seed generator builds a synthetic tree, validates the entire paginated inventory against the manifest, verifies source paths/bytes before and after analysis, checks unchanged and changed rescans, verifies exact dynamic and materialized comparison results, and reports measured phase timings, DB size and traversal counters. It deliberately changes only its own synthetic fixture between scans. Linux and Windows Python 3.12 CI run the 1,000-file integration case. Each observation is one sample on a CI runner, with uncontrolled OS cache and no peak-memory measurement; not a production benchmark or delta-only traversal speedup. Larger 100,000/1,000,000-item benchmarks remain pending.
+
+For actual phase acceptance and revised development priorities, see [roadmap review](docs/ROADMAP_REVIEW.md). The current build is a synthetic/trusted-copy audit preview, not a complete AI refactoring product or production release.

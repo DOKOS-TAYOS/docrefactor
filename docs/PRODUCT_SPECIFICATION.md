@@ -45,3 +45,7 @@ DocRefactor is a local-first, self-hosted tool to audit, understand and reorgani
 ## Verification
 
 Synthetic ground truth includes sibling/cross-folder equality, alias/permission differences, current-vs-newest versions, Unicode/case collisions, broken and relative/absolute/UNC references, hidden content, encrypted/corrupt formats, adversarial document text and interrupted operations. Unit corpus 10–100 items, integration target 1,000, demo target 10,000, offline scale targets 100,000/1,000,000. These are goals, not measured performance. Test OS permissions, authorization, error/coverage states, no egress, no source writes during analysis, approval invalidation, recovery and browser behavior. Measure privacy precision/recall and coverage by format/locale/class, abstention and human review effort. No claim of perfect DLP, live provider support, production readiness or invoice guarantees from mocks. Document exact commit, check and residual gaps after each increment.
+
+## Current delivery review
+
+The functional requirements and safety gates above remain authoritative. See [ROADMAP_REVIEW.md](ROADMAP_REVIEW.md) for the actual phase-exit assessment and corrected delivery priorities. Read-only plan preview does not require paid cloud; deterministic gateway and budget gates remain mandatory before any external inference. No relaxation of scope, privacy, authorization or recovery requirements.
