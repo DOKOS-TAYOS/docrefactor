@@ -204,7 +204,7 @@ def duplicates(
     groups: list[dict[str, object]] = []
     examined = 0
     stopped = False
-    with database(config.state, create=False) as db:
+    with database(config.state, create=False, config=config) as db:
         scan = select_scan(db, config)
         scan_id = scan["id"]
         for index, root in enumerate(config.roots):

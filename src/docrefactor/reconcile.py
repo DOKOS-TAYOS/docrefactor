@@ -40,7 +40,7 @@ WITH old AS (
 def history(config: Config, *, limit: int = 100) -> dict[str, object]:
     if not 1 <= limit <= 1000:
         raise AuditError("invalid_history_limit")
-    with database(config.state, create=False) as db:
+    with database(config.state, create=False, config=config) as db:
         rows = db.execute(
             "SELECT id AS scan_id,started_at,finished_at,status,root_count "
             "FROM scans WHERE scope_digest=? AND status != 'running' "
@@ -61,9 +61,7 @@ def compare(
     # Cursor is a lexical value bound to SQL, never used as a filesystem path.
     if len(after) > 32768 or "\x00" in after:
         raise AuditError("invalid_cursor")
-    with database(config.state, create=False) as db, db:
-        # Keep a read transaction for a consistent summary and page.
-        db.execute("BEGIN")
+    with database(config.state, create=False, config=config) as db:
         base = select_scan(db, config, base_id)
         target = select_scan(db, config, target_id)
         if base["status"] != "completed" or target["status"] != "completed":

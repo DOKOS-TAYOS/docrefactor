@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import stat
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
-from .core import AuditError, is_link, plain_directory
+from .core import AuditError, Config, PolicyRule, is_link, parse_policies, plain_directory
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 SCHEMA = """
 CREATE TABLE scans (
     id TEXT PRIMARY KEY, started_at TEXT NOT NULL, finished_at TEXT,
@@ -59,6 +60,20 @@ CREATE INDEX scan_queue_next ON scan_queue(scan_id, id);
 """
 
 
+POLICY_SCHEMA = """
+CREATE TABLE policy_revisions (
+    id INTEGER PRIMARY KEY,
+    root_binding TEXT NOT NULL,
+    rule_json TEXT NOT NULL,
+    approved_at TEXT NOT NULL,
+    actor TEXT NOT NULL,
+    prior_scope_digest TEXT NOT NULL,
+    approval_digest TEXT NOT NULL UNIQUE,
+    scan_id TEXT NOT NULL REFERENCES scans(id)
+);
+"""
+
+
 def _apply_schema(connection: sqlite3.Connection, script: str) -> None:
     for statement in script.split(";"):
         if statement.strip():
@@ -80,6 +95,9 @@ def _migrate(connection: sqlite3.Connection) -> None:
         if version == 2:
             _apply_schema(connection, JOB_SCHEMA)
             version = 3
+        if version == 3:
+            _apply_schema(connection, POLICY_SCHEMA)
+            version = 4
         if version != SCHEMA_VERSION:
             raise AuditError("unsupported_db_version")
         connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
@@ -94,14 +112,63 @@ def _validate_db_file(path: Path) -> None:
         raise AuditError("unsafe_state_file")
 
 
-@contextmanager
-def database(state: Path, *, create: bool) -> Iterator[sqlite3.Connection]:
-    if create:
-        state.mkdir(mode=0o700, exist_ok=True)
+def _guard_existing(state: Path) -> Path:
     plain_directory(state)
     path = state / "inventory.sqlite3"
     for suffix in ("", "-journal", "-wal", "-shm"):
         _validate_db_file(state / (path.name + suffix))
+    return path
+
+
+def read_managed_policies(config: Config) -> tuple[int, tuple[PolicyRule, ...]]:
+    # No state is created by loading configuration. Older database versions
+    # do not have managed rules and are migrated by a subsequent writer.
+    try:
+        config.state.lstat()
+    except FileNotFoundError:
+        return 0, ()
+    path = _guard_existing(config.state)
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return 0, ()
+    db = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=5)
+    try:
+        db.execute("BEGIN")
+        version = db.execute("PRAGMA user_version").fetchone()[0]
+        if version in {0, 1, 2, 3}:
+            return 0, ()
+        if version != SCHEMA_VERSION:
+            raise AuditError("unsupported_db_version")
+        rows = db.execute(
+            "SELECT id,root_binding,rule_json FROM policy_revisions ORDER BY id LIMIT 257"
+        ).fetchall()
+        if any(binding != config.root_binding for _, binding, _ in rows):
+            raise AuditError("managed_policy_roots_changed")
+        if not rows:
+            return 0, ()
+        try:
+            rules = parse_policies([json.loads(raw) for _, _, raw in rows], len(config.roots))
+        except (ValueError, TypeError) as exc:
+            raise AuditError("invalid_managed_policy") from exc
+        return rows[-1][0], rules
+    finally:
+        db.close()
+
+
+def assert_policy_current(db: sqlite3.Connection, config: Config) -> None:
+    revision = db.execute("SELECT COALESCE(MAX(id),0) FROM policy_revisions").fetchone()[0]
+    if revision != config.managed_revision:
+        raise AuditError("stale_policy_revision")
+
+
+@contextmanager
+def database(
+    state: Path, *, create: bool, config: Config | None = None,
+) -> Iterator[sqlite3.Connection]:
+    if create:
+        state.mkdir(mode=0o700, exist_ok=True)
+    path = _guard_existing(state)
     if create:
         connection = sqlite3.connect(path, timeout=5)
     else:
@@ -113,6 +180,11 @@ def database(state: Path, *, create: bool) -> Iterator[sqlite3.Connection]:
             _migrate(connection)
         elif connection.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
             raise AuditError("unsupported_db_version")
+        if config is not None and not create:
+            # Hold the same read snapshot for the revision check and all data
+            # access. An approved policy update cannot commit mid-read.
+            connection.execute("BEGIN")
+            assert_policy_current(connection, config)
         yield connection
     finally:
         connection.close()

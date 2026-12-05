@@ -15,3 +15,4 @@
 - Authenticated durable job API, browser progress/pause/resume/cancel, completed-snapshot history/comparison endpoints and expanded browser coverage.
 - Typed deny-only scan/read policies with root scope and bounded metadata impact preview; more precise revision mismatch diagnostics.
 - Compare platform-consistent Windows path/handle timestamps while retaining same-API revision checks and identity verification.
+- Append-only managed deny approvals in SQLite v4, exact preview binding, root binding and stale policy revision rejection.

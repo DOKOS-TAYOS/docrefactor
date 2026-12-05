@@ -8,7 +8,7 @@ import os
 import stat
 from fnmatch import fnmatchcase
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Final
 from pathlib import Path
 
@@ -75,6 +75,12 @@ class Config:
     max_entries: int
     restrictions: tuple[Restriction, ...] = ()
     policies: tuple[PolicyRule, ...] = ()
+    managed_revision: int = 0
+
+    @property
+    def root_binding(self) -> str:
+        roots = [os.path.normcase(str(root)) for root in self.roots]
+        return hashlib.sha256(json.dumps(roots).encode()).hexdigest()
 
     def allows(self, operation: str, root_index: int, relative: str, *, directory: bool) -> bool:
         if operation not in SUPPORTED_OPERATIONS or not 0 <= root_index < len(self.roots):
@@ -103,6 +109,8 @@ class Config:
                 (p.operation, p.root_index, p.restriction.kind, p.restriction.pattern)
                 for p in self.policies
             ]
+        if self.managed_revision:
+            value["managed_revision"] = self.managed_revision
         return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
@@ -217,11 +225,17 @@ def load_config(path: Path) -> Config:
         raise AuditError("invalid_max_depth")
     if type(entries) is not int or not 1 <= entries <= 10000000:
         raise AuditError("invalid_max_entries")
-    return Config(
+    config = Config(
         tuple(selected), state, depth, entries,
         parse_restrictions(raw.get("exclude", [])),
         parse_policies(raw.get("deny", []), len(selected)),
     )
+    from .storage import read_managed_policies
+
+    revision, managed = read_managed_policies(config)
+    if len(config.policies) + len(managed) > 256:
+        raise AuditError("policy_limit")
+    return replace(config, policies=config.policies + managed, managed_revision=revision)
 
 
 @dataclass(frozen=True)

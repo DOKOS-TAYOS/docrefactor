@@ -25,7 +25,7 @@ def page(
     _validate_relative(after)
     if term is not None and not 1 <= len(term) <= 256:
         raise AuditError("invalid_search")
-    with database(config.state, create=False) as db:
+    with database(config.state, create=False, config=config) as db:
         row = select_scan(db, config, scan_id)
         source = source_id(config.roots[root_index])
         columns = (

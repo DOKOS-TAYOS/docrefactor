@@ -59,3 +59,5 @@ ACL-aware authorization engine, and concurrent external configuration edits
 are not a revocation mechanism for already-running calls.
 
 Windows revision guards compare explicit birth time across path and handle APIs when supported, retaining separate same-API ctime and all identity/size/mtime/mode/link checks. Python 3.12 deprecates Windows ctime; see https://docs.python.org/3.12/library/os.html and https://github.com/python/cpython/issues/157671. No claim of hostile-filesystem safety.
+
+Schema v4 records append-only managed policy revisions, approved preview digest, actor role, time, source-root binding and prior scope. Config loading combines TOML with managed denials; root order/path changes with managed policy are rejected. Scoped readers hold a SQLite read snapshot through revision checks and all data use; job writers check revision after obtaining the write transaction. Approval recomputes the exact preview within an immediate transaction and refuses active scans. No policy deletion/grant endpoint. The single local operator is not an individually audited enterprise identity. External TOML edits are not live revocation; stop the app for them.

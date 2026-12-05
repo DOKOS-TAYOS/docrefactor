@@ -128,3 +128,5 @@ partial inventory or truncation marks the result partial. It emits a TOML
 snippet for manual administrator review and application, not an automatic
 policy change. The authenticated API exposes the same preview. Rules are
 path-based, not native ACLs or an authorization to access the source.
+
+Managed deny rules can also be explicitly approved via the local authenticated API. They are appended to SQLite schema v4 (not to TOML), bound to the exact preview digest, ordered source roots, scan ID, prior scope and local operator approval timestamp. Approval rejects active scans and stale previews. Rules cannot be removed through this interface. A new scan is required. Older cached config objects are rejected by scoped DB operations. Manual TOML edits must be made while the application is stopped; do not delete the workspace DB to change policy. Back up the DB privately. Changing managed source roots is blocked pending a future explicit migration flow.

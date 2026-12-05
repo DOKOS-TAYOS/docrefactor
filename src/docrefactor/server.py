@@ -30,7 +30,7 @@ from .duplicates import duplicates
 from .inventory import report, scan
 from .jobs import MAX_BATCH, cancel_job, job_status, list_jobs, start_job, step_job
 from .query import page
-from .policy import describe, preview
+from .policy import approve, describe, preview
 from .reconcile import compare, history
 
 COOKIE = "docrefactor_session"
@@ -194,6 +194,11 @@ class PolicyPreviewRequest(BaseModel):
     root_index: int | None = None
 
 
+class PolicyApprovalRequest(PolicyPreviewRequest):
+    approval_digest: str = Field(min_length=64, max_length=64)
+    confirmed: bool
+
+
 class DuplicateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     confirmed: bool
@@ -340,6 +345,15 @@ def create_app(config_path: Path, token: str, port: int = 8765) -> ASGIApp:
     def preview_policy(body: PolicyPreviewRequest, request: Request) -> dict[str, object]:
         sessions.authenticate(request, write=True)
         return preview(config(), body.model_dump(exclude_none=True))
+
+    @app.post("/api/policies/approve")
+    def approve_policy(body: PolicyApprovalRequest, request: Request) -> dict[str, object]:
+        sessions.authenticate(request, write=True)
+        with analysis():
+            return approve(
+                config(), body.model_dump(exclude={"approval_digest", "confirmed"}, exclude_none=True),
+                body.approval_digest, confirmed=body.confirmed,
+            )
 
     @app.get("/api/history")
     def get_history(request: Request, limit: int = 100) -> dict[str, object]:

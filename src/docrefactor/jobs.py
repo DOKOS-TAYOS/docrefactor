@@ -14,7 +14,7 @@ from pathlib import Path
 
 from .core import AuditError, Config, plain_directory
 from .inventory import _kind, item_id, now, source_id
-from .storage import database
+from .storage import assert_policy_current, database
 
 DEFAULT_BATCH = 100
 MAX_BATCH = 1000
@@ -44,7 +44,7 @@ def _summary(row: sqlite3.Row) -> dict[str, object]:
 
 
 def job_status(config: Config, scan_id: str) -> dict[str, object]:
-    with database(config.state, create=False) as db:
+    with database(config.state, create=False, config=config) as db:
         return _summary(_job(db, config, scan_id))
 
 
@@ -52,13 +52,17 @@ def list_jobs(config: Config) -> dict[str, object]:
     try:
         config.state.lstat()
     except FileNotFoundError:
+        if config.managed_revision:
+            raise AuditError("stale_policy_revision")
         return {"jobs": []}
     plain_directory(config.state)
     try:
         (config.state / "inventory.sqlite3").lstat()
     except FileNotFoundError:
+        if config.managed_revision:
+            raise AuditError("stale_policy_revision")
         return {"jobs": []}
-    with database(config.state, create=False) as db:
+    with database(config.state, create=False, config=config) as db:
         rows = db.execute(
             "SELECT j.*,s.status,s.started_at,s.finished_at "
             "FROM scan_jobs j JOIN scans s ON s.id=j.scan_id WHERE s.scope_digest=? "
@@ -72,6 +76,7 @@ def start_job(config: Config) -> dict[str, object]:
     scan_id = str(uuid.uuid4())
     with database(config.state, create=True) as db, db:
         db.execute("BEGIN IMMEDIATE")
+        assert_policy_current(db, config)
         active = db.execute(
             "SELECT 1 FROM scan_jobs j JOIN scans s ON s.id=j.scan_id "
             "WHERE s.scope_digest=? AND j.state='active'",
@@ -300,6 +305,7 @@ def step_job(
         raise AuditError("invalid_batch_size")
     with database(config.state, create=True) as db, db:
         db.execute("BEGIN IMMEDIATE")
+        assert_policy_current(db, config)
         row = _job(db, config, scan_id)
         if row["state"] == "cancelled":
             raise AuditError("scan_cancelled")
@@ -312,6 +318,7 @@ def cancel_job(config: Config, scan_id: str) -> dict[str, object]:
     """Cancel permanently at a committed checkpoint; never publish its entries."""
     with database(config.state, create=True) as db, db:
         db.execute("BEGIN IMMEDIATE")
+        assert_policy_current(db, config)
         row = _job(db, config, scan_id)
         if row["state"] == "finished":
             raise AuditError("scan_already_finished")

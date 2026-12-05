@@ -146,7 +146,7 @@ step_job(load_config(Path(sys.argv[1])), sys.argv[2], batch_size=1)
     def test_v2_upgrade_preserves_completed_scan(self) -> None:
         previous = scan(self.cfg)["scan_id"]
         with closing(sqlite3.connect(self.cfg.state / "inventory.sqlite3")) as db, db:
-            for table in ("scan_queue", "scan_roots", "scan_jobs"):
+            for table in ("policy_revisions", "scan_queue", "scan_roots", "scan_jobs"):
                 db.execute("DROP TABLE " + table)
             db.execute("PRAGMA user_version=2")
         active = start_job(self.cfg)["scan_id"]

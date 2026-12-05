@@ -12,7 +12,8 @@ from docrefactor.core import AuditError, load_config
 from docrefactor.demo import CONFIG, initialize
 from docrefactor.duplicates import duplicates
 from docrefactor.inventory import report, scan
-from docrefactor.policy import describe, preview
+from docrefactor.policy import approve, describe, preview
+from docrefactor.jobs import start_job, cancel_job
 from docrefactor.query import page
 
 
@@ -86,3 +87,55 @@ class PolicyTests(unittest.TestCase):
             self.set_rule(operation, kind, pattern)
             with self.assertRaises(AuditError):
                 load_config(self.path)
+
+    def test_explicit_approval_persists_and_revokes_old_config(self) -> None:
+        cfg = load_config(self.path)
+        old_id = scan(cfg)["scan_id"]
+        raw = {"operation": "read", "kind": "exact", "pattern": "engineering/project-a"}
+        data = preview(cfg, raw)
+        digest = data["approval_digest"]
+        before = self.path.read_bytes()
+        with self.assertRaisesRegex(AuditError, "policy_confirmation_required"):
+            approve(cfg, raw, digest, confirmed=False)
+        with self.assertRaisesRegex(AuditError, "stale_policy_preview"):
+            approve(cfg, {**raw, "pattern": "administration"}, digest, confirmed=True)
+        result = approve(cfg, raw, digest, confirmed=True)
+        self.assertEqual(result["managed_revision"], 1)
+        self.assertEqual(self.path.read_bytes(), before)
+        with self.assertRaisesRegex(AuditError, "stale_policy_revision"):
+            report(cfg, old_id)
+        with self.assertRaisesRegex(AuditError, "stale_policy_revision"):
+            start_job(cfg)
+        current = load_config(self.path)
+        self.assertEqual(current.scope_digest, result["scope_digest"])
+        self.assertEqual(describe(current)["managed_revision"], 1)
+        with self.assertRaises(AuditError):
+            report(current, old_id)
+        scan(current)
+        with patch("docrefactor.duplicates.verified_open") as open_file:
+            duplicates(current, confirm_read=True)
+        open_file.assert_not_called()
+
+    def test_approval_rejects_stale_preview_and_active_job(self) -> None:
+        cfg = load_config(self.path)
+        scan(cfg)
+        raw = {"operation": "scan", "kind": "subtree", "pattern": "engineering"}
+        data = preview(cfg, raw)
+        active = start_job(cfg)["scan_id"]
+        with self.assertRaisesRegex(AuditError, "cancel_or_finish_scan"):
+            approve(cfg, raw, data["approval_digest"], confirmed=True)
+        cancel_job(cfg, active)
+        scan(cfg)
+        with self.assertRaisesRegex(AuditError, "stale_policy_preview"):
+            approve(cfg, raw, data["approval_digest"], confirmed=True)
+
+    def test_managed_root_binding_fails_closed(self) -> None:
+        cfg = load_config(self.path)
+        scan(cfg)
+        raw = {"operation": "read", "kind": "extension", "pattern": ".txt", "root_index": 0}
+        data = preview(cfg, raw)
+        approve(cfg, raw, data["approval_digest"], confirmed=True)
+        (self.workspace / "second").mkdir()
+        self.path.write_text(CONFIG.replace('roots = ["./copy"]', 'roots = ["./second"]'))
+        with self.assertRaisesRegex(AuditError, "managed_policy_roots_changed"):
+            load_config(self.path)

@@ -69,7 +69,7 @@ def select_scan(
 
 
 def report(config: Config, scan_id: str | None = None) -> dict[str, object]:
-    with database(config.state, create=False) as db:
+    with database(config.state, create=False, config=config) as db:
         row = select_scan(db, config, scan_id)
         counts = {
             entry["kind"]: entry["total"]
