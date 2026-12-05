@@ -42,7 +42,8 @@ class ExtractionTests(unittest.TestCase):
         scan(self.cfg)
         result = extract(self.cfg, self.item("notes.md"), confirm_read=True)
         self.assertEqual(result["signals"]["email_pattern"], 1)
-        self.assertEqual(result["signals"]["credential_assignment"], 1)
+        # Both the password assignment and the URL token parameter are signals.
+        self.assertEqual(result["signals"]["credential_assignment"], 2)
         self.assertEqual([x["status"] for x in result["references"]],
                          ["observed_target", "not_observed", "outside_scope",
                           "absolute_or_external_unresolved", "anchor_unverified",
