@@ -65,3 +65,19 @@ The ordering adjustment is to prioritize closing phases 1–3, and to make the o
 ## Pre-alpha integration boundary
 
 See [PRE_ALPHA_ACCEPTANCE.md](PRE_ALPHA_ACCEPTANCE.md) for the restricted development integration candidate, exact-head gates, explicitly deferred production/feature blockers, and next B milestone. This supplements the review rather than superseding FR-01–22. Priority A implementation has addressed its initial local recovery, modularization, diagnostics, negative browser tests and dependency validation deliverables; integration remains a maintainer decision. Full production security, state activation and retention deletion remain blocked.
+
+## Priority B scale acceptance (varied 10k synthetic case)
+
+Code `1a2434bdc85c420cf89ba24ee75752fe1bfe4f4f`, push [47551017177](https://github.com/DOKOS-TAYOS/docrefactor/actions/runs/47551017177) and PR [47551020520](https://github.com/DOKOS-TAYOS/docrefactor/actions/runs/47551020520): ten jobs each passed. Four samples, each 10,000 files, 51 directories including root, 1,000 modifications, 43,687,000 logical bytes after modifications; five size classes (64, 256, 1,024, 4,096, 16,384 bytes), Unicode names, text extensions and wide directories. Manifest, all source bytes and dynamic/materialized delta equality verified. All four runs had zero fallback checkpoints. No cold-cache control, peak-memory measurements, real complex formats, live enterprise sources or 100k/1M acceptance.
+
+| Stage (seconds) | Linux push / PR | Windows push / PR |
+|---|---:|---:|
+| Initial scan | 1.485175 / 1.035096 | 1.595279 / 2.060298 |
+| Unchanged rescan | 1.512244 / 1.036522 | 1.922006 / 2.477044 |
+| Modified rescan | 1.556192 / 1.053077 | 2.070772 / 2.671253 |
+| Dynamic delta, all 50 pages | 2.378904 / 2.028846 | 2.705224 / 3.243464 |
+| Materialize delta | 0.067668 / 0.055475 | 0.075941 / 0.092890 |
+| Materialized delta, all 50 pages | 0.041116 / 0.032287 | 0.040002 / 0.049053 |
+| DB bytes (three scans + delta) | 18,575,360 / 18,677,760 | 18,849,792 / 18,849,792 |
+
+The 10k synthetic file target is demonstrated; the full audit exit is not met. CLI new-workspace source selection and recorded-root comparison safeguards are initial increments, not enterprise identity or effective access assurance. Subsequent changes must continue to respect the original gates.
