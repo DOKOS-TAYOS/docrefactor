@@ -229,3 +229,5 @@ scan and policy; a newer scan requires a new decision. This is a
 metadata-only human designation, not an authorization to archive,
 rename, move, retire or delete any other member. Native history, content
 similarity, verified owner roles and archive plans are future work.
+
+The browser Versions action opens the candidate family for a selected file and permits a deliberate selection, never a preselected newest file. The panel shows observed modification times, the current designation and exact approval digest. Decisions are cleared from the browser when the scan, scope or session changes.

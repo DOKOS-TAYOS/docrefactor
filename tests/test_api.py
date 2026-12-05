@@ -25,6 +25,7 @@ class ApiTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         workspace = Path(temp.name).resolve() / "workspace"
         initialize(workspace, synthetic=True)
+        self.workspace = workspace
         self.token = "synthetic-only-test-token-" + "x" * 24
         self.app = create_app(workspace / "docrefactor.toml", self.token)
         self.cookie = ""
@@ -246,14 +247,22 @@ class ApiTests(unittest.TestCase):
     def test_version_candidate_and_explicit_designation_api(self) -> None:
         self.assertEqual(self.request("/api/versions?item_id=x")[0], 401)
         self.login()
-        # The default demo has no version suffix family for notes.md.
+        folder = self.workspace / "copy/administration"
+        (folder / "test_v1.txt").write_text("first")
+        (folder / "test_v2.txt").write_text("second version")
         self.assertEqual(self.request("/api/scan", "POST", {})[0], 200)
-        item = json.loads(self.request("/api/search?term=notes.md")[2])["items"][0]["item_id"]
+        item = json.loads(self.request("/api/search?term=test_v1.txt")[2])["items"][0]["item_id"]
         status, _, body = self.request("/api/versions?item_id=" + item)
         self.assertEqual(status, 200, body)
         result = json.loads(body)
-        self.assertFalse(result["candidate_found"])
+        self.assertTrue(result["candidate_found"])
+        self.assertIsNone(result["designation"])
         data = {"confirmed": True, "item_id": item, "selected_item_id": item,
                 "approval_digest": result["approval_digest"]}
         self.assertEqual(self.request("/api/versions/designate", "POST", data, csrf=False)[0], 403)
+        self.assertEqual(self.request("/api/versions/designate", "POST", {**data, "confirmed": False})[0], 409)
+        status, _, body = self.request("/api/versions/designate", "POST", data)
+        self.assertEqual(status, 200, body)
+        self.assertEqual(json.loads(body)["designation"]["selected_item_id"], item)
+        self.assertFalse(json.loads(body)["archive_authorized"])
         self.assertEqual(self.request("/api/versions/designate", "POST", data)[0], 409)

@@ -10,6 +10,7 @@ let policyData=null, proposal=null, previewEpoch=0, compareEpoch=0, compareAfter
 let job = null, operation = null, driveRequested = false;
 let permissionData=null, permissionEpoch=0, extractionData=null, extractionEpoch=0;
 let savedContext=null,savedData=null,savedEpoch=0,dependencyContext=null,dependencyData=null,dependencyEpoch=0;
+let versionContext=null,versionData=null,versionEpoch=0;
 Object.assign(words.en,{
   historyTitle:"Inventory history",historyHint:"Compare completed scans of the same scope. Missing paths do not prove physical deletion.",baseScan:"Base scan",targetScan:"Target scan",compare:"Compare",change:"Change",beforeBytes:"Before (bytes)",afterBytes:"After (bytes)",added:"Added",missing:"Missing",metadata_changed:"Metadata changed",noComparison:"No observed metadata changes",policiesTitle:"Operation restrictions",policiesHint:"Deny-only rules. Scan denials hide metadata and block reads; read denials retain metadata. Other operations remain unavailable.",operation:"Operation",ruleKind:"Match",pattern:"Pattern",newRule:"Add denial",op_scan:"Scan",op_read:"Read",op_ai:"AI (unavailable)",op_cloud:"Cloud (unavailable)",op_export:"Export (unavailable)",op_move:"Move (unavailable)",op_rename:"Rename (unavailable)",op_modify:"Modify (unavailable)",op_delete:"Delete (unavailable)",rule_exact:"Exact path",rule_subtree:"Subtree",rule_extension:"Extension",rule_substring:"Name substring",rule_glob:"Glob",allRoots:"All sources",previewRule:"Preview impact",previewHint:"Matches are based on observed metadata, not all possible documents. At most 20 examples are shown.",approvalDigest:"Approval digest",approvalHint:"Approval adds a persistent denial and invalidates the previous inventory. Removal is not available in this preview.",approveRule:"Approve denial",approvalConfirm:"Persist this exact denial? This invalidates the current inventory and requires a new scan.",approvedRescan:"Denial approved. Run a new scan to see the current scope.",managedRevision:"Managed revision",noRules:"No configured denials",examined:"Examined",other:"Other",legacy:"Legacy scan rule"
 });
@@ -28,10 +29,16 @@ Object.assign(words.en,{
 Object.assign(words.es,{
   savedEvidenceTitle:"Evidencias documentales guardadas",savedEvidenceHint:"Observaciones históricas, no verificaciones en vivo. Registrar vuelve a leer el archivo y guarda evidencias derivadas localmente, no el texto.",savedEvidence:"Evidencia guardada",recordEvidence:"Registrar observación",recordConfirm:"¿Volver a leer el documento seleccionado y guardar sus evidencias derivadas localmente? La nueva observación sustituye la revisión anterior.",noEvidence:"No hay observaciones guardadas para este escaneo",observedAt:"Observado el",evidenceDigest:"Huella de evidencia",reviewLabel:"Revisión humana",reviewEvidence:"Revisar evidencia exacta",reviewHint:"S0/S1 no están disponibles con cobertura limitada. La revisión se vincula a la observación exacta y verifica de nuevo el contenido. No autoriza transferencia ni eliminación.",label_S2:"S2 - Indeterminado",label_S3:"S3 - Confidencial",label_S4:"S4 - Restringido",reviewConfirm:"¿Volver a leer el documento y registrar esta etiqueta de sensibilidad sobre la observación exacta?",reviewedAt:"Revisado el",notReviewed:"Pendiente de revisión humana",dependenciesTitle:"Dependencias observadas",dependenciesAction:"Dependencias",dependenciesHint:"Solo observaciones históricas parciales. Un resultado vacío no demuestra la ausencia de dependencias.",direction:"Dirección",incoming:"Entrantes",outgoing:"Salientes",sourceItem:"ID del origen",noEdges:"No se observan aristas en esta página; la cobertura sigue incompleta"
 });
+Object.assign(words.en,{
+  versionsTitle:"Candidate version family",versionsAction:"Versions",versionsHint:"Filename hints only, not verified lineage or content. Choose the current version explicitly, even if older. No source changes or archive authorization.",observedModified:"Observed modification time",chooseCurrent:"Choose current version",designateCurrent:"Designate current",versionReviewHint:"The local operator records a metadata-only decision. Owner identity and content are not verified; no other member is retired.",noFamily:"No filename-based family observed",familyMembers:"Candidate members",noDesignation:"No current version designated",currentDesignation:"Designated current",chooseMember:"Select a member",versionConfirm:"Record this exact metadata-only current-version choice? No source file will change and no member will be retired."
+});
+Object.assign(words.es,{
+  versionsTitle:"Familia candidata de versiones",versionsAction:"Versiones",versionsHint:"Solo indicios del nombre, sin verificar linaje ni contenido. Elige explícitamente la versión vigente, aunque sea anterior. No se modifican archivos ni se autoriza el archivado.",observedModified:"Fecha de modificación observada",chooseCurrent:"Elegir versión vigente",designateCurrent:"Designar vigente",versionReviewHint:"El operador local registra una decisión basada en metadatos. No se verifica la identidad del propietario ni el contenido; no se retira ningún otro miembro.",noFamily:"No se observa una familia por nombre",familyMembers:"Miembros candidatos",noDesignation:"No se ha designado versión vigente",currentDesignation:"Versión vigente designada",chooseMember:"Selecciona un miembro",versionConfirm:"¿Registrar esta elección exacta de versión vigente basada en metadatos? No se modificará ningún archivo ni se retirará ningún miembro."
+});
 const t = key => words[lang][key] || key;
 const msg = value => { $("message").textContent = value; };
 const make = (tag, text, cls) => {const node=document.createElement(tag);node.textContent=text;if(cls)node.className=cls;return node;};
-function translate(){document.documentElement.lang=lang;document.querySelectorAll("[data-t]").forEach(node=>{node.textContent=t(node.dataset.t);});$("term").placeholder=t("search");$("term").setAttribute("aria-label",t("search"));if(lastReport)renderReport(lastReport);renderJob();renderPolicies();renderProposal();renderComparisonSummary();renderPermissions();renderExtraction();renderSaved();renderDependencies();const all=$("policy-root").querySelector("option[value=\"\"]");if(all)all.textContent=t("allRoots");}
+function translate(){document.documentElement.lang=lang;document.querySelectorAll("[data-t]").forEach(node=>{node.textContent=t(node.dataset.t);});$("term").placeholder=t("search");$("term").setAttribute("aria-label",t("search"));if(lastReport)renderReport(lastReport);renderJob();renderPolicies();renderProposal();renderComparisonSummary();renderPermissions();renderExtraction();renderSaved();renderDependencies();renderVersions();const all=$("policy-root").querySelector("option[value=\"\"]");if(all)all.textContent=t("allRoots");}
 async function api(path, body) {
   const epoch=sessionEpoch, scope=scopeEpoch;
   const options = {credentials:"same-origin",cache:"no-store"};
@@ -114,6 +121,12 @@ async function loadPage(reset){
       deps.addEventListener("click",()=>run(()=>openDependencies(item,data.scan_id,Number(data.root_index))));
       action.append(deps);
     }
+    if(item.kind==="file"){
+      const versions=make("button",t("versionsAction"));versions.type="button";versions.className="extract-action secondary";
+      versions.disabled=operation!==null||job?.state==="active";
+      versions.addEventListener("click",()=>run(()=>openVersions(item,data.scan_id,Number(data.root_index))));
+      action.append(versions);
+    }
     tr.append(name,make("td",t(item.kind)),make("td",item.size===null?"—":item.size.toLocaleString(lang)),action);$("entries").append(tr);
   }
   if(reset&&!data.items.length){const tr=document.createElement("tr"),td=make("td",t("empty"));td.colSpan=4;tr.append(td);$("entries").append(tr);}
@@ -135,6 +148,8 @@ function renderJob(){
   $("review-submit").disabled=busy||active||!savedData?.observation||Boolean(savedData?.review);
   $("dependencies-direction").disabled=busy||active||!dependencyContext;
   $("dependencies-more").disabled=busy||active||!dependencyData?.next_after;
+  $("versions-select").disabled=busy||active||!versionData?.designation_available;
+  $("versions-designate").disabled=busy||active||!versionData?.designation_available||!$("versions-select").value;
   $("policy-preview").disabled=busy||active||!lastReport;
   $("policy-approve").disabled=busy||active||!proposal;
   $("compare").disabled=busy||$("compare-base").options.length<2;
@@ -205,7 +220,7 @@ function clearExtraction(){
   $("extraction-name").textContent="";$("extraction-metrics").replaceChildren();
   $("extraction-digest").textContent="";$("extraction-coverage").textContent="";$("extraction-references").replaceChildren();
 }
-function clearEvidence(){clearPermissions();clearExtraction();clearSaved();clearDependencies();}
+function clearEvidence(){clearPermissions();clearExtraction();clearSaved();clearDependencies();clearVersions();}
 function renderPermissions(){
   if(!permissionData)return;
   $("permissions-panel").hidden=false;
@@ -354,6 +369,53 @@ $("review-form").addEventListener("submit",event=>{event.preventDefault();run(re
 $("dependencies-close").addEventListener("click",clearDependencies);
 $("dependencies-direction").addEventListener("change",()=>run(()=>loadDependencies(false)));
 $("dependencies-more").addEventListener("click",()=>run(()=>loadDependencies(true)));
+function clearVersions(){
+  versionEpoch++;versionContext=null;versionData=null;$("versions-panel").hidden=true;
+  $("versions-name").textContent="";$("versions-status").textContent="";$("versions-entries").replaceChildren();
+  $("versions-current").textContent="";$("versions-digest").textContent="";$("versions-form").hidden=true;
+  $("versions-select").replaceChildren();
+}
+function renderVersions(){
+  if(!versionContext||!versionData)return;
+  $("versions-panel").hidden=false;$("versions-name").textContent=versionContext.item.relative_path;
+  $("versions-status").textContent=t(versionData.status)+" · "+(versionData.candidate_found?t("familyMembers")+": "+versionData.members.length:t("noFamily"));
+  const rows=versionData.members.map(member=>{
+    const row=document.createElement("tr"),rev=member.metadata_revision;
+    const date=new Date(rev.mtime_ns/1000000);
+    row.append(make("td",member.path),make("td",String(rev.size)),make("td",Number.isNaN(date.getTime())?"—":date.toLocaleString(lang)));return row;
+  });
+  $("versions-entries").replaceChildren(...rows);
+  const selected=versionData.members.find(member=>member.item_id===versionData.designation?.selected_item_id);
+  $("versions-current").textContent=selected?t("currentDesignation")+": "+selected.path:t("noDesignation");
+  $("versions-digest").textContent=t("approvalDigest")+": "+versionData.approval_digest;
+  $("versions-form").hidden=!versionData.designation_available;
+  const previous=$("versions-select").value,placeholder=make("option",t("chooseMember"));placeholder.value="";
+  $("versions-select").replaceChildren(placeholder,...versionData.members.map(member=>{const option=make("option",member.path);option.value=member.item_id;return option;}));
+  $("versions-select").value=versionData.members.some(member=>member.item_id===previous)?previous:"";
+  renderJob();
+}
+async function openVersions(item,snapshot,root){
+  if(operation!==null||job?.state==="active")return;
+  clearVersions();const ctx={item,snapshot,root},stamp=versionEpoch;
+  await analysis(async()=>{
+    const result=await api("/api/versions?"+evidenceParams(ctx));
+    if(stamp!==versionEpoch||root!==Number($("root").value))return;
+    versionContext=ctx;versionData=result;renderVersions();
+  });
+}
+async function designateVersion(){
+  if(operation!==null||job?.state==="active"||!versionContext||!versionData?.designation_available||!$("versions-select").value||!window.confirm(t("versionConfirm")))return;
+  const ctx=versionContext,stamp=versionEpoch;
+  const body={...evidenceBody(ctx),selected_item_id:$("versions-select").value,approval_digest:versionData.approval_digest};
+  await analysis(async()=>{
+    const result=await api("/api/versions/designate",body);
+    if(stamp!==versionEpoch||ctx.root!==Number($("root").value))return;
+    versionData=result;$("versions-select").value="";renderVersions();
+  });
+}
+$("versions-close").addEventListener("click",clearVersions);
+$("versions-select").addEventListener("change",renderJob);
+$("versions-form").addEventListener("submit",event=>{event.preventDefault();run(designateVersion);});
 function clearProposal(){
   previewEpoch++;proposal=null;
   $("policy-impact").hidden=true;$("policy-counts").textContent="";

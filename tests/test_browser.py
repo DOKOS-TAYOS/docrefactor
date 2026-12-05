@@ -30,6 +30,11 @@ class BrowserTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             workspace = Path(temp).resolve() / "workspace"
             initialize(workspace, synthetic=True)
+            folder = workspace / "copy/administration"
+            (folder / "version-test_v1.txt").write_text("original approved")
+            (folder / "version-test_v2.txt").write_text("longer later draft version")
+            os.utime(folder / "version-test_v1.txt", ns=(1_700_000_000_000_000_000,) * 2)
+            os.utime(folder / "version-test_v2.txt", ns=(1_800_000_000_000_000_000,) * 2)
             malicious_name = "<img src=x onerror=alert(1)>.txt"
             # This fixture is supported on POSIX; the browser CI job runs Linux.
             if os.name != "nt":
@@ -126,6 +131,17 @@ class BrowserTests(unittest.TestCase):
                         page.locator("#dependencies-direction").select_option("outgoing")
                         expect(page.locator("#dependencies-entries")).to_contain_text("coverage remains incomplete")
                         self.assertEqual(dialogs, ["confirm", "confirm", "confirm", "confirm", "confirm"])
+                        page.locator("#term").fill("version-test")
+                        page.get_by_role("button", name="Search", exact=True).click()
+                        version_row = page.locator("#entries tr").filter(has_text="version-test_v1.txt")
+                        version_row.get_by_role("button", name="Versions", exact=True).click()
+                        expect(page.locator("#versions-entries")).to_contain_text("version-test_v2.txt")
+                        expect(page.locator("#versions-current")).to_contain_text("No current version designated")
+                        expect(page.locator("#versions-designate")).to_be_disabled()
+                        page.locator("#versions-select").select_option(label="administration/version-test_v1.txt")
+                        page.locator("#versions-designate").click()
+                        expect(page.locator("#versions-current")).to_contain_text("Designated current: administration/version-test_v1.txt")
+                        self.assertEqual(dialogs, ["confirm"] * 6)
                         expect(page.locator("#compare")).to_be_enabled()
                         page.locator("#compare").click()
                         expect(page.locator("#compare-entries")).to_contain_text("No observed metadata changes")
@@ -146,12 +162,14 @@ class BrowserTests(unittest.TestCase):
                         expect(page.locator("#saved-digest")).to_be_empty()
                         expect(page.locator("#saved-metrics")).to_be_empty()
                         expect(page.locator("#dependencies-entries")).to_be_empty()
+                        expect(page.locator("#versions-entries")).to_be_empty()
+                        expect(page.locator("#versions-digest")).to_be_empty()
                         expect(page.locator("#scan")).to_be_enabled()
                         page.locator("#scan").click()
                         expect(page.locator("#scan")).to_be_enabled()
                         page.locator("#duplicates").click()
                         expect(page.locator("#duplicate-results")).to_contain_text("read_restricted: 2")
-                        self.assertEqual(dialogs, ["confirm"] * 7)
+                        self.assertEqual(dialogs, ["confirm"] * 8)
                         page.locator("#lang").select_option("es")
                         expect(page.get_by_role("button", name="Escanear")).to_be_visible()
                         page.get_by_role("button", name="Cerrar sesión").click()
@@ -167,6 +185,8 @@ class BrowserTests(unittest.TestCase):
                         expect(page.locator("#saved-digest")).to_be_empty()
                         expect(page.locator("#saved-metrics")).to_be_empty()
                         expect(page.locator("#dependencies-entries")).to_be_empty()
+                        expect(page.locator("#versions-entries")).to_be_empty()
+                        expect(page.locator("#versions-digest")).to_be_empty()
                         self.assertEqual(outside, [])
                     finally:
                         browser.close()

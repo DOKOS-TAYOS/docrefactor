@@ -7,7 +7,6 @@ A designation records a human decision, never a retirement or archive plan.
 from __future__ import annotations
 
 import hashlib
-import json
 import re
 import secrets
 import sqlite3
@@ -22,7 +21,7 @@ from .storage import assert_policy_current, database
 MAX_SIBLINGS = 1000
 MAX_MEMBERS = 32
 VERSION_SUFFIX = re.compile(
-    r"[ ._-]+(?:v(?:er(?:sion)?)?[ ._-]*[0-9]{1,6}(?:\.[0-9]{1,6}){0,3}"
+    r"[ ._-](?:v(?:er(?:sion)?)?[ ._-]*[0-9]{1,6}(?:\.[0-9]{1,6}){0,3}"
     r"|rev(?:ision)?[ ._-]*[0-9]{1,6}(?:\.[0-9]{1,6}){0,3}"
     r"|draft|final|borrador|definitivo)$", re.IGNORECASE,
 )

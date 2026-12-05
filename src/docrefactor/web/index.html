@@ -128,6 +128,22 @@
           <tbody id="dependencies-entries"></tbody></table></div>
         <button id="dependencies-more" class="secondary" data-t="nextEvidencePage" hidden>Next page</button>
       </section>
+      <section class="panel" id="versions-panel" hidden>
+        <div class="heading"><h2 data-t="versionsTitle">Candidate version family</h2>
+          <button id="versions-close" class="secondary" data-t="closeEvidence">Close</button></div>
+        <p id="versions-name" class="path"></p>
+        <p class="sub" data-t="versionsHint">Filename hints only, not verified lineage or content. Choose the current version explicitly, even if older. No source changes or archive authorization.</p>
+        <p id="versions-status" role="status" aria-live="polite"></p>
+        <div class="table-wrap"><table><thead><tr><th data-t="name">Name</th><th data-t="size">Bytes</th><th data-t="observedModified">Observed modification time</th></tr></thead>
+          <tbody id="versions-entries"></tbody></table></div>
+        <p id="versions-current" role="status"></p>
+        <p id="versions-digest" class="path"></p>
+        <form id="versions-form" class="rule-form" hidden>
+          <label><span data-t="chooseCurrent">Choose current version</span><select id="versions-select" required></select></label>
+          <button id="versions-designate" data-t="designateCurrent">Designate current</button>
+        </form>
+        <p class="sub" data-t="versionReviewHint">The local operator records a metadata-only decision. Owner identity and content are not verified; no other member is retired.</p>
+      </section>
       <section class="panel">
         <h2 data-t="historyTitle">Inventory history</h2>
         <p class="sub" data-t="historyHint">Compare completed scans of the same scope. Missing paths do not prove physical deletion.</p>

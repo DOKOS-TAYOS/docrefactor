@@ -17,3 +17,5 @@ button,input,select{font:inherit;border:1px solid var(--line);border-radius:.35r
 .native-evidence{font-size:.77rem;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;margin:.5rem 0 0;color:var(--muted);max-height:18rem;overflow:auto}#extraction-name,#extraction-digest{overflow-wrap:anywhere;word-break:break-word}#extraction-metrics{margin:.8rem 0}#entries td:nth-child(3){text-align:right;white-space:nowrap}#entries td:last-child{white-space:normal}
 
 #saved-name,#saved-content-hash,#saved-digest,#dependencies-name{overflow-wrap:anywhere;word-break:break-word}#saved-metrics{margin:.8rem 0}#entries td:last-child button{margin:.15rem .25rem .15rem 0}#dependencies-entries td{overflow-wrap:anywhere}#dependencies-entries td:first-child,#dependencies-entries td:last-child{font-family:monospace;font-size:.78rem}
+
+#versions-name,#versions-digest,#versions-current{overflow-wrap:anywhere;word-break:break-word}#versions-entries td:first-child{overflow-wrap:anywhere}

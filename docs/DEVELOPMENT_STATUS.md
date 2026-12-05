@@ -42,3 +42,5 @@ Previous documentation head 5c49b227336352f5b73bc8381cebc5743cfd156d passed push
 Browser saved-evidence and dependency views, explicit recording and exact-digest human review added with expanded Chromium coverage; dependency cursor bounds tightened. Fresh CI required. Old records are retained in the private DB, not exposed to newer scan/scope queries.
 
 Evidence code 19f9bb38bfde4d1b7dde5f750c46c366ab8c508c passed both runs 47513618293 and 47513622498. Version schema v6 adds seven core tests and one API boundary regression. Fresh CI required. Human current-version designation is metadata-only, not an owner-authority or content-verification claim. Physical archiving remains disabled.
+
+Saved evidence browser code 67610bcb8edb682320e6ce7970ea103c0a2a17ce passed both runs 47513836217 and 47513839895. Version-family UI adds explicit selection, prior designation, scope cleanup, and a real-browser older-version choice; the API regression now exercises successful designation and stale rejection. Fresh CI required.
