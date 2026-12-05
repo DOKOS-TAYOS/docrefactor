@@ -7,8 +7,8 @@ Current code: core configuration/capabilities, storage schema v4, durable metada
 Decisions:
 - Standard library runtime only for the foundation; defer web and parser dependencies until implemented and reviewed. unittest instead of pytest initially to avoid test dependencies; migrate when richer fixture/property tests justify it.
 - Python 3.11 minimum for tomllib; Windows/Linux CI targets. No support guarantee until CI passes.
-- Explicit duplicate analysis permits bounded local reads with metadata and directory revision checks; no general-purpose content extraction. No executable actions, cloud adapters or simulated AI output.
-- Local read-only trusted copies only; native ACL and reference checks are future work. No source mutation based on metadata or hash alone.
+- Explicit duplicate analysis permits bounded local reads with metadata and directory revision checks; limited explicit UTF-8 text/Markdown analysis is available; no general-purpose content extraction. No executable actions, cloud adapters or simulated AI output.
+- Local read-only trusted copies only; native permission observation and limited inline references are available, but effective ACL evaluation and complete dependency checks are future work. No source mutation based on metadata or hash alone.
 - Future connector methods must declare native identity, pagination, revision, ACL and conditional operation/recovery capabilities. Read and write credentials separated. Unsupported operations fail closed.
 - Do not copy private source or reuse unreviewed dependencies, model weights or assets.
 

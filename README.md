@@ -2,7 +2,7 @@
 
 Local-first, human-supervised document inventory and refactoring for existing enterprise file stores.
 
-**Development preview (0.1.0a1).** The current increment is a model-free CLI for metadata-only auditing of explicitly selected, trusted, read-only copies. No content parsing, cloud requests, source writes, deletion, or AI is implemented. An explicit duplicate audit can read file bytes locally within bounded limits. Do not run against production stores. See [development status](docs/DEVELOPMENT_STATUS.md) and [security](SECURITY.md).
+**Development preview (0.1.0a1).** The current model-free preview includes CLI and optional browser auditing of explicitly selected, trusted, read-only copies. Native permission inspection and limited UTF-8 text/Markdown analysis require explicit confirmation. No cloud requests, source writes, deletion, or AI is implemented. Duplicate and text analyses read file bytes locally within bounded limits. Do not run against production stores. See [development status](docs/DEVELOPMENT_STATUS.md) and [security](SECURITY.md).
 
 ## Quick start
 
@@ -33,7 +33,7 @@ Architecture and constraints: [ADR](docs/ARCHITECTURE.md). Licensed under MIT.
 
 ## Scoped inventory navigation
 
-Configure optional `[[exclude]]` tables with `kind` and `pattern`: exact, subtree, extension, substring or glob. Exact/subtree and glob are case-sensitive, extension and substring case-insensitive; a matched directory is pruned. These rules restrict inventory only; arbitrary regular expressions and operation-specific policies are not implemented. Excluded items are reported as coverage issues, not as absent files.
+Configure optional `[[exclude]]` tables with `kind` and `pattern`: exact, subtree, extension, substring or glob. Exact/subtree and glob are case-sensitive on POSIX and conservatively case-insensitive on Windows; extension and substring are case-insensitive. A matched directory is pruned, and legacy exclusions also deny content reads. Operation-specific deny rules are described below; arbitrary regular expressions are not implemented. Excluded items are reported as coverage issues, not as absent files.
 
 ```sh
 docrefactor tree synthetic-demo/docrefactor.toml --root 0 --parent engineering --limit 50
