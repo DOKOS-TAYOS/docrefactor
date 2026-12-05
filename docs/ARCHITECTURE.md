@@ -2,7 +2,7 @@
 
 The target is a modular Python application with SQLite, authenticated FastAPI/Pydantic API and locally served HTML/CSS/TypeScript. Analysis workers have read-only scoped access; parsers run with resource limits and isolation; models provide typed suggestions only. A deterministic egress gateway owns optional cloud credentials, authorization and budget. A separate executor owns explicitly approved reversible writes with durable intent/recovery. No mandatory external service or paid inference.
 
-Current code: core configuration/capabilities, storage schema v3, durable metadata scan jobs, synthetic fixture builder, CLI and optional local server. Each checkpoint commits atomically; interrupted scans can resume from the last committed checkpoint. Only finalized observations are exposed through inventory queries. Source identity derives from the configured canonical path, item identity from relative path; renames, replacements and physical aliases need later reconciliation. Logical bytes count every file name, including hardlink aliases. Issues mean partial coverage. Root directories count as entries. Unknown ACL/content are explicit. Scan limit counts attempted entries. SQLite is local only; filesystem topology cannot be certified automatically.
+Current code: core configuration/capabilities, storage schema v4, durable metadata scan jobs, synthetic fixture builder, CLI and optional local server. Each checkpoint commits atomically; interrupted scans can resume from the last committed checkpoint. Only finalized observations are exposed through inventory queries. Source identity derives from the configured canonical path, item identity from relative path; renames, replacements and physical aliases need later reconciliation. Logical bytes count every file name, including hardlink aliases. Issues mean partial coverage. Root directories count as entries. Unknown ACL/content are explicit. Scan limit counts attempted entries. SQLite is local only; filesystem topology cannot be certified automatically.
 
 Decisions:
 - Standard library runtime only for the foundation; defer web and parser dependencies until implemented and reviewed. unittest instead of pytest initially to avoid test dependencies; migrate when richer fixture/property tests justify it.
@@ -53,11 +53,12 @@ configuration digest binds every inventory and job to policy semantics.
 Scan deny rules also deny reads; read-only deny rules do not hide metadata.
 Directory restrictions propagate to descendants. Unimplemented operations
 are unconditionally denied. Preview is bounded and evaluates observed
-metadata without reading source bytes. There is no policy activation endpoint;
-the trusted TOML remains administrator-controlled. This is not a full
+metadata without reading source bytes. The trusted TOML remains administrator-controlled; an explicit managed-policy approval endpoint appends only denials to SQLite. This is not a full
 ACL-aware authorization engine, and concurrent external configuration edits
 are not a revocation mechanism for already-running calls.
 
 Windows revision guards compare explicit birth time across path and handle APIs when supported, retaining separate same-API ctime and all identity/size/mtime/mode/link checks. Python 3.12 deprecates Windows ctime; see https://docs.python.org/3.12/library/os.html and https://github.com/python/cpython/issues/157671. No claim of hostile-filesystem safety.
 
 Schema v4 records append-only managed policy revisions, approved preview digest, actor role, time, source-root binding and prior scope. Config loading combines TOML with managed denials; root order/path changes with managed policy are rejected. Scoped readers hold a SQLite read snapshot through revision checks and all data use; job writers check revision after obtaining the write transaction. Approval recomputes the exact preview within an immediate transaction and refuses active scans. No policy deletion/grant endpoint. The single local operator is not an individually audited enterprise identity. External TOML edits are not live revocation; stop the app for them.
+
+Browser editor shows active denials, scoped preview counts/examples and approval digest before explicit confirmation. Approval clears current rendered inventory, duplicate and comparison results; stale same-page async responses are ignored. Snapshot history comparison is root-scoped and paginated, with no removal/rename inference. Separate browser sessions may have already observed older data; this is not multi-user access revocation.

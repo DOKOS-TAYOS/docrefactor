@@ -5,27 +5,36 @@ const words = {
   es:{preview:"Auditoría local preliminar",language:"Idioma",login:"Acceso al espacio",tokenhelp:"Introduce el token de acceso configurado al iniciar el servidor local.",token:"Token de acceso",enter:"Entrar",safe:"Origen de solo lectura · sin nube · sin borrado",logout:"Cerrar sesión",overview:"Resumen del inventario",scan:"Escanear",duplicates:"Comprobar igualdad entre hermanos",explore:"Explorar",source:"Origen",up:"Subir",search:"Buscar",clear:"Limpiar",name:"Nombre",kind:"Tipo",size:"Bytes",more:"Cargar más",equality:"Evidencia de igualdad entre hermanos",warning:"La igualdad no autoriza eliminar archivos. ACL y dependencias no evaluadas.",footer:"Versión preliminar. Utiliza solo una copia estática de confianza, nunca documentos de producción.",files:"Archivos",folders:"Directorios",bytes:"Bytes lógicos",status:"Cobertura",completed:"Metadatos completos",partial:"Parcial",noScan:"Ejecuta un escaneo para empezar.",busy:"Análisis en curso…",confirm:"¿Leer bytes localmente de esta copia estática de confianza? No es posible eliminar ni transferir a la nube.",noGroups:"No se han encontrado grupos de igualdad.",directory:"Directorio",file:"Archivo",link:"Enlace",unsupported:"No compatible",unknown:"No evaluado",restrictions:"Restricciones de escaneo",issues:"Incidencias de cobertura",empty:"No hay elementos en esta vista",duplicatePartial:"Cobertura de igualdad parcial",jobTitle:"Punto de control del escaneo",pause:"Pausar tras el punto de control",resume:"Reanudar escaneo",cancel:"Cancelar escaneo",lastFinished:"El inventario inferior corresponde al último escaneo finalizado.",discovered:"Descubiertos",attempted:"Procesados",pending:"Pendientes",checkpoints:"Puntos de control",active:"Listo para reanudar",running:"Escaneando",finished:"Finalizado",cancelled:"Cancelado",cancelConfirm:"¿Cancelar este escaneo sin finalizar? Sus observaciones parciales no se publicarán."}
 };
 let lang = "en", csrf = "", parent = ".", term = "", after = null, scanId = null, lastReport = null;
-let sessionEpoch = 0, viewEpoch = 0;
+let sessionEpoch = 0, viewEpoch = 0, scopeEpoch = 0;
+let policyData=null, proposal=null, previewEpoch=0, compareEpoch=0, compareAfter=null, compareData=null;
 let job = null, operation = null, driveRequested = false;
+Object.assign(words.en,{
+  historyTitle:"Inventory history",historyHint:"Compare completed scans of the same scope. Missing paths do not prove physical deletion.",baseScan:"Base scan",targetScan:"Target scan",compare:"Compare",change:"Change",beforeBytes:"Before (bytes)",afterBytes:"After (bytes)",added:"Added",missing:"Missing",metadata_changed:"Metadata changed",noComparison:"No observed metadata changes",policiesTitle:"Operation restrictions",policiesHint:"Deny-only rules. Scan denials hide metadata and block reads; read denials retain metadata. Other operations remain unavailable.",operation:"Operation",ruleKind:"Match",pattern:"Pattern",newRule:"Add denial",op_scan:"Scan",op_read:"Read",op_ai:"AI (unavailable)",op_cloud:"Cloud (unavailable)",op_export:"Export (unavailable)",op_move:"Move (unavailable)",op_rename:"Rename (unavailable)",op_modify:"Modify (unavailable)",op_delete:"Delete (unavailable)",rule_exact:"Exact path",rule_subtree:"Subtree",rule_extension:"Extension",rule_substring:"Name substring",rule_glob:"Glob",allRoots:"All sources",previewRule:"Preview impact",previewHint:"Matches are based on observed metadata, not all possible documents. At most 20 examples are shown.",approvalDigest:"Approval digest",approvalHint:"Approval adds a persistent denial and invalidates the previous inventory. Removal is not available in this preview.",approveRule:"Approve denial",approvalConfirm:"Persist this exact denial? This invalidates the current inventory and requires a new scan.",approvedRescan:"Denial approved. Run a new scan to see the current scope.",managedRevision:"Managed revision",noRules:"No configured denials",examined:"Examined",other:"Other",legacy:"Legacy scan rule"
+});
+Object.assign(words.es,{
+  historyTitle:"Historial de inventarios",historyHint:"Compara escaneos completos del mismo ámbito. Las rutas ausentes no demuestran eliminación física.",baseScan:"Escaneo base",targetScan:"Escaneo objetivo",compare:"Comparar",change:"Cambio",beforeBytes:"Antes (bytes)",afterBytes:"Después (bytes)",added:"Nuevos",missing:"Ausentes",metadata_changed:"Metadatos modificados",noComparison:"No hay cambios de metadatos observados",policiesTitle:"Restricciones por operación",policiesHint:"Reglas de denegación. Las de escaneo ocultan metadatos y bloquean la lectura; las de lectura conservan los metadatos. Las demás operaciones no están disponibles.",operation:"Operación",ruleKind:"Coincidencia",pattern:"Patrón",newRule:"Añadir restricción",op_scan:"Escaneo",op_read:"Lectura",op_ai:"IA (no disponible)",op_cloud:"Nube (no disponible)",op_export:"Exportación (no disponible)",op_move:"Mover (no disponible)",op_rename:"Renombrar (no disponible)",op_modify:"Modificar (no disponible)",op_delete:"Eliminar (no disponible)",rule_exact:"Ruta exacta",rule_subtree:"Subárbol",rule_extension:"Extensión",rule_substring:"Texto en nombre",rule_glob:"Glob",allRoots:"Todos los orígenes",previewRule:"Previsualizar impacto",previewHint:"Las coincidencias se basan en metadatos observados, no en todos los documentos posibles. Se muestran hasta 20 ejemplos.",approvalDigest:"Huella de aprobación",approvalHint:"La aprobación añade una restricción persistente e invalida el inventario anterior. No se permite eliminar reglas en esta versión.",approveRule:"Aprobar restricción",approvalConfirm:"¿Guardar esta restricción exacta? Invalida el inventario actual y exige un nuevo escaneo.",approvedRescan:"Restricción aprobada. Ejecuta un nuevo escaneo para consultar el ámbito vigente.",managedRevision:"Revisión gestionada",noRules:"No hay restricciones configuradas",examined:"Examinados",other:"Otros",legacy:"Regla de escaneo anterior"
+});
 const t = key => words[lang][key] || key;
 const msg = value => { $("message").textContent = value; };
 const make = (tag, text, cls) => {const node=document.createElement(tag);node.textContent=text;if(cls)node.className=cls;return node;};
-function translate(){document.documentElement.lang=lang;document.querySelectorAll("[data-t]").forEach(node=>{node.textContent=t(node.dataset.t);});$("term").placeholder=t("search");$("term").setAttribute("aria-label",t("search"));if(lastReport)renderReport(lastReport);renderJob();}
+function translate(){document.documentElement.lang=lang;document.querySelectorAll("[data-t]").forEach(node=>{node.textContent=t(node.dataset.t);});$("term").placeholder=t("search");$("term").setAttribute("aria-label",t("search"));if(lastReport)renderReport(lastReport);renderJob();renderPolicies();renderProposal();renderComparisonSummary();const all=$("policy-root").querySelector("option[value=\"\"]");if(all)all.textContent=t("allRoots");}
 async function api(path, body) {
-  const epoch=sessionEpoch;
+  const epoch=sessionEpoch, scope=scopeEpoch;
   const options = {credentials:"same-origin",cache:"no-store"};
   if(body!==undefined){options.method="POST";options.headers={"Content-Type":"application/json","X-CSRF-Token":csrf};options.body=JSON.stringify(body);}
   const response=await fetch(path,options);
   const data=await response.json();
   if(epoch!==sessionEpoch)throw new Error("session_changed");
+  if(scope!==scopeEpoch)throw new Error("scope_changed");
   if(!response.ok){if(response.status===401 && path!=="/api/session"){showLogin();}throw new Error(data.error||data.detail||"request_failed");}
   return data;
 }
 function showLogin(){
-  sessionEpoch++;viewEpoch++;csrf="";lastReport=null;scanId=null;parent=".";term="";after=null;
+  sessionEpoch++;scopeEpoch++;viewEpoch++;csrf="";lastReport=null;scanId=null;parent=".";term="";after=null;
   job=null;operation=null;driveRequested=false;renderJob();
   $("workspace").hidden=true;$("login").hidden=false;$("token").value="";$("term").value="";
-  for(const id of ["root","metrics","entries","duplicate-results"])$(id).replaceChildren();
+  for(const id of ["root","policy-root","compare-root","compare-base","compare-target","metrics","entries","duplicate-results","policy-rules"])$(id).replaceChildren();
+  policyData=null;$("policy-revision").textContent="";$("policy-pattern").value="";clearProposal();clearComparison();
   $("coverage").textContent="";$("issues").textContent="";$("path").textContent=".";
   $("duplicate-panel").hidden=true;$("more").hidden=true;msg("");
 }
@@ -33,11 +42,11 @@ function showWorkspace(){ $("workspace").hidden=false;$("login").hidden=true;}
 function metric(label,value){const node=make("div","","metric");node.append(make("span",t(label)),make("strong",String(value)));return node;}
 function renderReport(data){lastReport=data;$("metrics").replaceChildren(metric("files",data.counts.file||0),metric("folders",data.counts.directory||0),metric("bytes",data.logical_file_bytes.toLocaleString(lang)),metric("status",t(data.status)));$("coverage").textContent="ACL: "+t("unknown")+" · "+t("unknown")+" (content)";$("issues").textContent=t("issues")+": "+(Object.entries(data.issues).map(([k,v])=>k+": "+v).join(" · ")||"0");}
 async function refresh(){
-  const epoch=sessionEpoch;
+  const epoch=sessionEpoch, scope=scopeEpoch;
   try{
     const data=await api("/api/report");renderReport(data);scanId=data.scan_id;await loadPage(true);
   }catch(error){
-    if(epoch!==sessionEpoch)return;
+    if(epoch!==sessionEpoch||scope!==scopeEpoch)return;
     lastReport=null;scanId=null;viewEpoch++;$("more").hidden=true;
     $("metrics").replaceChildren(make("p",t("noScan")));$("entries").replaceChildren();
     $("coverage").textContent="";$("issues").textContent="";msg(error.message);
@@ -48,13 +57,15 @@ async function setup(){
   operation="setup";renderJob();
   try{
     const data=await api("/api/config");
-    $("root").replaceChildren(...data.roots.map(r=>{const option=make("option",String(r.index+1)+": "+r.name);option.value=r.index;return option;}));
+    for(const id of ["root","policy-root","compare-root"]){$(""+id).replaceChildren(...data.roots.map(r=>{const option=make("option",String(r.index+1)+": "+r.name);option.value=r.index;return option;}));}
+    const all=make("option",t("allRoots"));all.value="";$("policy-root").prepend(all);$("policy-root").value="";
     await refresh();
+    await refreshPolicies();await refreshHistory();
     try{await refreshJobs();}catch(error){if(epoch===sessionEpoch)msg(error.message);}
     if(epoch===sessionEpoch)showWorkspace();
   }finally{if(epoch===sessionEpoch){operation=null;renderJob();}}
 }
-function clearResults(){parent=".";term="";after=null;$("term").value="";$("duplicate-panel").hidden=true;}
+function clearResults(){parent=".";term="";after=null;$("term").value="";$("duplicate-panel").hidden=true;$("duplicate-results").replaceChildren();}
 async function loadPage(reset){
   const view=++viewEpoch;
   if(reset){after=null;$("entries").replaceChildren();}
@@ -85,7 +96,10 @@ function renderJob(){
   const active=job?.state==="active", busy=operation!==null;
   $("job-panel").hidden=!job;
   $("scan").disabled=busy||active;
-  $("duplicates").disabled=busy||active;
+  $("duplicates").disabled=busy||active||!lastReport;
+  $("policy-preview").disabled=busy||active||!lastReport;
+  $("policy-approve").disabled=busy||active||!proposal;
+  $("compare").disabled=busy||$("compare-base").options.length<2;
   $("pause").hidden=operation!=="scan";
   $("pause").disabled=!driveRequested;
   $("resume").hidden=!active||busy;
@@ -117,7 +131,7 @@ async function driveScan(create){
       renderJob();
     }
     if(epoch===sessionEpoch&&job?.state==="finished"){
-      clearResults();await refresh();
+      clearResults();clearProposal();clearComparison();await refresh();await refreshHistory();
     }
   }catch(error){
     if(epoch===sessionEpoch){
@@ -144,6 +158,110 @@ async function analysis(task){
   try{await task();if(epoch===sessionEpoch)msg("");}
   finally{if(epoch===sessionEpoch){operation=null;renderJob();}}
 }
+function clearProposal(){
+  previewEpoch++;proposal=null;
+  $("policy-impact").hidden=true;$("policy-counts").textContent="";
+  $("policy-examples").replaceChildren();$("policy-digest").textContent="";
+  $("policy-approve").disabled=true;
+}
+function renderPolicies(){
+  if(!policyData)return;
+  $("policy-revision").textContent=t("managedRevision")+": "+policyData.managed_revision;
+  const rows=[];
+  const rootName=index=>index===null||index===undefined?t("allRoots"):
+    ($("policy-root").querySelector('option[value="'+String(index)+'"]')?.textContent||String(index+1));
+  for(const rule of policyData.legacy_scan_rules){
+    const tr=document.createElement("tr");tr.append(make("td",t("legacy")),make("td",t("allRoots")),make("td",t("rule_"+rule.kind)),make("td",rule.pattern));rows.push(tr);
+  }
+  for(const rule of policyData.deny_rules){
+    const tr=document.createElement("tr");tr.append(make("td",t("op_"+rule.operation)),make("td",rootName(rule.root_index)),make("td",t("rule_"+rule.kind)),make("td",rule.pattern));rows.push(tr);
+  }
+  if(!rows.length){const tr=document.createElement("tr"),td=make("td",t("noRules"));td.colSpan=4;tr.append(td);rows.push(tr);}
+  $("policy-rules").replaceChildren(...rows);
+}
+async function refreshPolicies(){policyData=await api("/api/policies");renderPolicies();}
+function renderProposal(){
+  if(!proposal)return;
+  $("policy-impact").hidden=false;
+  $("policy-counts").textContent=[
+    t(proposal.status),t("examined")+": "+proposal.examined,
+    t("files")+": "+proposal.counts.files,t("folders")+": "+proposal.counts.directories,
+    t("other")+": "+proposal.counts.other
+  ].join(" · ");
+  $("policy-examples").replaceChildren(...proposal.examples.map(item=>make("li",String(item.root_index+1)+": "+item.path)));
+  $("policy-digest").textContent=proposal.approval_digest;
+}
+async function previewPolicy(){
+  if(operation!==null||job?.state==="active")return;
+  clearProposal();const stamp=previewEpoch;
+  const body={operation:$("policy-operation").value,kind:$("policy-kind").value,pattern:$("policy-pattern").value};
+  if($("policy-root").value!=="")body.root_index=Number($("policy-root").value);
+  const result=await api("/api/policies/preview",body);
+  if(stamp!==previewEpoch)return;
+  proposal=result;renderProposal();renderJob();
+}
+async function approvePolicy(){
+  if(operation!==null||!proposal||job?.state==="active"||!window.confirm(t("approvalConfirm")))return;
+  const accepted=proposal, epoch=sessionEpoch;
+  operation="policy";renderJob();
+  try{
+    await api("/api/policies/approve",{...accepted.rule,approval_digest:accepted.approval_digest,confirmed:true});
+    scopeEpoch++;viewEpoch++;lastReport=null;scanId=null;job=null;
+    clearResults();clearProposal();clearComparison();
+    $("metrics").replaceChildren();$("entries").replaceChildren();
+    $("coverage").textContent="";$("issues").textContent="";$("path").textContent=".";
+    $("more").hidden=true;$("policy-pattern").value="";
+    $("compare-base").replaceChildren();$("compare-target").replaceChildren();
+    await refreshPolicies();await refreshJobs();await refresh();await refreshHistory();
+    msg(t("approvedRescan"));
+  }finally{if(epoch===sessionEpoch){operation=null;renderJob();}}
+}
+function clearComparison(){
+  compareEpoch++;compareAfter=null;compareData=null;
+  $("compare-results").hidden=true;$("compare-counts").replaceChildren();$("compare-entries").replaceChildren();$("compare-more").hidden=true;
+}
+async function refreshHistory(){
+  clearComparison();
+  const base=$("compare-base"),target=$("compare-target");
+  base.replaceChildren();target.replaceChildren();
+  if(!lastReport){renderJob();return;}
+  const data=await api("/api/history");
+  for(const scan of data.scans.filter(item=>item.status==="completed")){
+    for(const select of [base,target]){
+      const option=make("option",scan.started_at+" · "+scan.scan_id.slice(0,8));
+      option.value=scan.scan_id;select.append(option);
+    }
+  }
+  if(base.options.length>1)base.selectedIndex=1;
+  renderJob();
+}
+function renderComparisonSummary(){
+  if(!compareData)return;
+  $("compare-counts").replaceChildren(...["added","missing","metadata_changed"].map(key=>metric(key,compareData.counts[key])));
+}
+async function loadComparison(reset){
+  if(reset)clearComparison();
+  const stamp=++compareEpoch;
+  const params=new URLSearchParams({base_id:$("compare-base").value,target_id:$("compare-target").value,root:$("compare-root").value,limit:"100",after:compareAfter||""});
+  $("compare-more").hidden=true;
+  const data=await api("/api/compare?"+params.toString());
+  if(stamp!==compareEpoch)return;
+  compareData=data;compareAfter=data.next_after;
+  $("compare-results").hidden=false;renderComparisonSummary();
+  for(const item of data.items){
+    const tr=document.createElement("tr");
+    tr.append(make("td",item.relative_path),make("td",t(item.change)),make("td",item.old_size===null?"—":String(item.old_size)),make("td",item.new_size===null?"—":String(item.new_size)));
+    $("compare-entries").append(tr);
+  }
+  if(reset&&!data.items.length){const tr=document.createElement("tr"),td=make("td",t("noComparison"));td.colSpan=4;tr.append(td);$("compare-entries").append(tr);}
+  $("compare-more").hidden=!compareAfter;
+}
+$("policy-form").addEventListener("submit",event=>{event.preventDefault();run(previewPolicy);});
+$("policy-form").addEventListener("input",clearProposal);
+$("policy-approve").addEventListener("click",()=>run(approvePolicy));
+$("compare-form").addEventListener("submit",event=>{event.preventDefault();run(()=>loadComparison(true));});
+$("compare-form").addEventListener("change",clearComparison);
+$("compare-more").addEventListener("click",()=>run(()=>loadComparison(false)));
 $("lang").addEventListener("change",()=>{lang=$("lang").value;translate();if(scanId&&!$("workspace").hidden)run(()=>loadPage(true));});
 $("login-form").addEventListener("submit",event=>{event.preventDefault();run(async()=>{const token=$("token").value;$("token").value="";csrf=(await api("/api/session",{token})).csrf;await setup();});});
 $("logout").addEventListener("click",()=>run(async()=>{await api("/api/logout",{});showLogin();}));

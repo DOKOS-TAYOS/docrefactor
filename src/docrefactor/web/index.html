@@ -72,6 +72,67 @@
         </div>
         <button id="more" class="secondary" data-t="more" hidden>Load more</button>
       </section>
+      <section class="panel">
+        <h2 data-t="historyTitle">Inventory history</h2>
+        <p class="sub" data-t="historyHint">Compare completed scans of the same scope. Missing paths do not prove physical deletion.</p>
+        <form id="compare-form" class="rule-form">
+          <label><span data-t="baseScan">Base scan</span><select id="compare-base" required></select></label>
+          <label><span data-t="targetScan">Target scan</span><select id="compare-target" required></select></label>
+          <label><span data-t="source">Source</span><select id="compare-root"></select></label>
+          <button id="compare" data-t="compare">Compare</button>
+        </form>
+        <div id="compare-results" hidden>
+          <div id="compare-counts" class="metrics"></div>
+          <div class="table-wrap">
+            <table><thead><tr><th data-t="name">Name</th><th data-t="change">Change</th><th data-t="beforeBytes">Before (bytes)</th><th data-t="afterBytes">After (bytes)</th></tr></thead><tbody id="compare-entries"></tbody></table>
+          </div>
+          <button id="compare-more" class="secondary" data-t="more" hidden>Load more</button>
+        </div>
+      </section>
+      <section class="panel">
+        <h2 data-t="policiesTitle">Operation restrictions</h2>
+        <p class="sub" data-t="policiesHint">Deny-only rules. Scan denials hide metadata and block reads; read denials retain metadata. Other operations remain unavailable.</p>
+        <p id="policy-revision" class="sub"></p>
+        <div class="table-wrap">
+          <table><thead><tr><th data-t="operation">Operation</th><th data-t="source">Source</th><th data-t="ruleKind">Match</th><th data-t="pattern">Pattern</th></tr></thead><tbody id="policy-rules"></tbody></table>
+        </div>
+        <h3 data-t="newRule">Add denial</h3>
+        <form id="policy-form" class="rule-form">
+          <label><span data-t="operation">Operation</span>
+            <select id="policy-operation">
+              <option value="scan" data-t="op_scan">Scan</option>
+              <option value="read" data-t="op_read">Read</option>
+              <option value="ai" data-t="op_ai">AI (unavailable)</option>
+              <option value="cloud" data-t="op_cloud">Cloud (unavailable)</option>
+              <option value="export" data-t="op_export">Export (unavailable)</option>
+              <option value="move" data-t="op_move">Move (unavailable)</option>
+              <option value="rename" data-t="op_rename">Rename (unavailable)</option>
+              <option value="modify" data-t="op_modify">Modify (unavailable)</option>
+              <option value="delete" data-t="op_delete">Delete (unavailable)</option>
+            </select>
+          </label>
+          <label><span data-t="source">Source</span><select id="policy-root"></select></label>
+          <label><span data-t="ruleKind">Match</span>
+            <select id="policy-kind">
+              <option value="exact" data-t="rule_exact">Exact path</option>
+              <option value="subtree" data-t="rule_subtree">Subtree</option>
+              <option value="extension" data-t="rule_extension">Extension</option>
+              <option value="substring" data-t="rule_substring">Name substring</option>
+              <option value="glob" data-t="rule_glob">Glob</option>
+            </select>
+          </label>
+          <label><span data-t="pattern">Pattern</span><input id="policy-pattern" maxlength="256" required placeholder="engineering/project-a"></label>
+          <button id="policy-preview" data-t="previewRule">Preview impact</button>
+        </form>
+        <div id="policy-impact" class="job-panel" hidden>
+          <p id="policy-counts" role="status" aria-live="polite"></p>
+          <p class="sub" data-t="previewHint">Matches are based on observed metadata, not all possible documents. At most 20 examples are shown.</p>
+          <ul id="policy-examples"></ul>
+          <p class="sub"><span data-t="approvalDigest">Approval digest</span>: <code id="policy-digest"></code></p>
+          <p class="sub" data-t="approvalHint">Approval adds a persistent denial and invalidates the previous inventory. Removal is not available in this preview.</p>
+          <button id="policy-approve" data-t="approveRule" disabled>Approve denial</button>
+        </div>
+      </section>
       <section class="panel" id="duplicate-panel" hidden>
         <h2 data-t="equality">Sibling equality evidence</h2>
         <p data-t="warning">Equality is not permission to remove anything. ACL and dependencies are not evaluated.</p>
