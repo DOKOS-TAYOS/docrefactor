@@ -10,7 +10,7 @@ from typing import Iterator
 
 from .core import AuditError, is_link, plain_directory
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 SCHEMA = """
 CREATE TABLE scans (
     id TEXT PRIMARY KEY, started_at TEXT NOT NULL, finished_at TEXT,
@@ -33,6 +33,56 @@ CREATE TABLE issues (
 );
 CREATE INDEX issues_scan ON issues(scan_id);
 """
+
+JOB_SCHEMA = """
+CREATE TABLE scan_jobs (
+    scan_id TEXT PRIMARY KEY REFERENCES scans(id),
+    state TEXT NOT NULL CHECK(state IN ('active','finished','cancelled')),
+    discovered INTEGER NOT NULL, attempted INTEGER NOT NULL,
+    limit_hit INTEGER NOT NULL DEFAULT 0,
+    checkpoints INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE scan_roots (
+    scan_id TEXT NOT NULL REFERENCES scan_jobs(scan_id),
+    root_index INTEGER NOT NULL,
+    device TEXT NOT NULL, inode TEXT NOT NULL,
+    PRIMARY KEY (scan_id, root_index)
+);
+CREATE TABLE scan_queue (
+    id INTEGER PRIMARY KEY,
+    scan_id TEXT NOT NULL REFERENCES scan_jobs(scan_id),
+    root_index INTEGER NOT NULL, relative_path TEXT NOT NULL,
+    UNIQUE (scan_id, root_index, relative_path)
+);
+CREATE INDEX scan_queue_next ON scan_queue(scan_id, id);
+"""
+
+
+def _apply_schema(connection: sqlite3.Connection, script: str) -> None:
+    for statement in script.split(";"):
+        if statement.strip():
+            connection.execute(statement)
+
+
+def _migrate(connection: sqlite3.Connection) -> None:
+    # Lock before reading the version so concurrent writers cannot both migrate.
+    with connection:
+        connection.execute("BEGIN IMMEDIATE")
+        version = connection.execute("PRAGMA user_version").fetchone()[0]
+        if version == 0:
+            _apply_schema(connection, SCHEMA)
+            version = 2
+        if version == 1:
+            connection.execute("ALTER TABLE scans ADD COLUMN scope_digest TEXT")
+            connection.execute("CREATE INDEX scans_scope ON scans(scope_digest, started_at)")
+            version = 2
+        if version == 2:
+            _apply_schema(connection, JOB_SCHEMA)
+            version = 3
+        if version != SCHEMA_VERSION:
+            raise AuditError("unsupported_db_version")
+        connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
 
 
 def _validate_db_file(path: Path) -> None:
@@ -59,20 +109,9 @@ def database(state: Path, *, create: bool) -> Iterator[sqlite3.Connection]:
     try:
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA foreign_keys=ON")
-        version = connection.execute("PRAGMA user_version").fetchone()[0]
-        if version == 0 and create:
-            connection.executescript(
-                "BEGIN IMMEDIATE;\n" + SCHEMA
-                + f"\nPRAGMA user_version={SCHEMA_VERSION};\nCOMMIT;"
-            )
-        elif version == 1 and create:
-            connection.executescript(
-                "BEGIN IMMEDIATE;"
-                "ALTER TABLE scans ADD COLUMN scope_digest TEXT;"
-                "CREATE INDEX scans_scope ON scans(scope_digest, started_at);"
-                "PRAGMA user_version=2;COMMIT;"
-            )
-        elif version != SCHEMA_VERSION:
+        if create:
+            _migrate(connection)
+        elif connection.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
             raise AuditError("unsupported_db_version")
         yield connection
     finally:

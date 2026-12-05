@@ -10,3 +10,4 @@
 - Explicit bounded sibling byte-equality analysis with revision checks and conservative read budgets; no removal authorization.
 - Optional authenticated loopback web audit interface, bilingual static assets, scoped API and HTTP boundary tests.
 - Real-browser synthetic smoke test, stale session/page response handling, public requirements and future security contracts.
+- Persistent scan queue, checkpoint/resume/status/cancel commands and schema v3 migration; unpublished in-progress observations.

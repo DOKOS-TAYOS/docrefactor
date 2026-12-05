@@ -37,123 +37,16 @@ def _kind(info: os.stat_result) -> str:
     return "unsupported"
 
 
-class Scanner:
-    def __init__(
-        self, connection: sqlite3.Connection, scan_id: str, config: Config,
-    ) -> None:
-        self.db = connection
-        self.scan_id = scan_id
-        self.config = config
-        self.count = 0
-        self.issue_count = 0
-
-    def issue(self, source: str, relative: str, category: str) -> None:
-        self.db.execute(
-            "INSERT INTO issues VALUES (?,?,?,?)",
-            (self.scan_id, source, relative, category),
-        )
-        self.issue_count += 1
-
-    def visit(
-        self, path: Path, source: str, relative: str, parent: str | None,
-        depth: int, root_device: int, ancestry: frozenset[tuple[int, int]],
-    ) -> bool:
-        if self.count >= self.config.max_entries:
-            self.issue(source, relative, "entry_limit")
-            return False
-        self.count += 1
-        try:
-            info = path.lstat()
-        except OSError:
-            self.issue(source, relative, "metadata_unavailable")
-            return True
-        kind = _kind(info)
-        if relative != "." and any(
-            restriction.matches(relative, directory=kind == "directory")
-            for restriction in self.config.restrictions
-        ):
-            self.issue(source, relative, "restricted")
-            return True
-        self.db.execute(
-            "INSERT INTO entries VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-            (
-                self.scan_id, source, item_id(source, relative), relative, parent,
-                kind, info.st_size if kind == "file" else None, info.st_mtime_ns,
-                str(info.st_dev), str(info.st_ino), stat.S_IMODE(info.st_mode),
-                info.st_nlink,
-            ),
-        )
-        if kind != "directory":
-            if kind in {"link", "unsupported"}:
-                self.issue(source, relative, "not_followed_" + kind)
-            return True
-        if depth >= self.config.max_depth:
-            self.issue(source, relative, "depth_limit")
-            return True
-        key = (info.st_dev, info.st_ino)
-        if info.st_dev != root_device or (info.st_ino and key in ancestry):
-            self.issue(source, relative, "mount_or_cycle")
-            return True
-        try:
-            # Do not follow known symlinks, junctions or mount boundaries.
-            # A trusted static copy is required: path checks cannot defeat
-            # every concurrent rename/reparse race on all platforms.
-            current = path.lstat()
-            if _kind(current) != "directory" or (
-                current.st_dev, current.st_ino
-            ) != key:
-                self.issue(source, relative, "directory_changed")
-                return True
-            with os.scandir(path) as children:
-                for child in children:
-                    child_relative = (
-                        child.name if relative == "." else relative + "/" + child.name
-                    )
-                    # SQLite TEXT cannot represent surrogate-escaped filenames.
-                    try:
-                        child_relative.encode("utf-8")
-                    except UnicodeError:
-                        self.issue(source, relative, "unsupported_filename_encoding")
-                        continue
-                    if not self.visit(
-                        Path(child.path), source, child_relative, relative,
-                        depth + 1, root_device, ancestry | {key},
-                    ):
-                        return False
-        except OSError:
-            self.issue(source, relative, "directory_unavailable")
-        return True
-
-    def run(self) -> None:
-        for root in self.config.roots:
-            source = source_id(root)
-            try:
-                info = root.lstat()
-            except OSError:
-                self.issue(source, ".", "root_unavailable")
-                continue
-            if _kind(info) != "directory":
-                self.issue(source, ".", "root_changed")
-                continue
-            if not self.visit(root, source, ".", None, 0, info.st_dev, frozenset()):
-                break
-
-
 def scan(config: Config) -> dict[str, object]:
-    scan_id = str(uuid.uuid4())
-    with database(config.state, create=True) as db, db:
-        db.execute("BEGIN IMMEDIATE")
-        db.execute(
-            "INSERT INTO scans VALUES (?,?,?,?,?,?)",
-            (scan_id, now(), None, "running", len(config.roots), config.scope_digest),
-        )
-        scanner = Scanner(db, scan_id, config)
-        scanner.run()
-        status = "partial" if scanner.issue_count else "completed"
-        db.execute(
-            "UPDATE scans SET status=?, finished_at=? WHERE id=?",
-            (status, now(), scan_id),
-        )
+    """Synchronous convenience wrapper over durable, bounded checkpoints."""
+    from .jobs import start_job, step_job
+
+    job = start_job(config)
+    scan_id = str(job["scan_id"])
+    while job["state"] == "active":
+        job = step_job(config, scan_id)
+    if job["state"] != "finished":
+        raise AuditError("scan_cancelled")
     return report(config, scan_id)
 
 
@@ -162,12 +55,12 @@ def select_scan(
 ) -> sqlite3.Row:
     if scan_id is None:
         row = db.execute(
-            "SELECT * FROM scans WHERE scope_digest=? "
+            "SELECT * FROM scans WHERE scope_digest=? AND status != 'running' "
             "ORDER BY started_at DESC, id DESC LIMIT 1", (config.scope_digest,),
         ).fetchone()
     else:
         row = db.execute(
-            "SELECT * FROM scans WHERE id=? AND scope_digest=?",
+            "SELECT * FROM scans WHERE id=? AND scope_digest=? AND status != 'running'",
             (scan_id, config.scope_digest),
         ).fetchone()
     if row is None:

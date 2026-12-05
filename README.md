@@ -60,3 +60,25 @@ docrefactor serve synthetic-demo/docrefactor.toml
 Set a strong random ASCII access token of 32–256 characters in the `DOCREFACTOR_UI_TOKEN` environment variable or enter it in the interactive startup prompt. Do not commit the token, put it in a URL, or share it in logs. Open http://127.0.0.1:8765 in a local browser. Sign in, select English or Spanish, scan the configured copy, browse/search the tree and explicitly request sibling equality. The server is loopback-only, one operator, no remote access or reverse proxy. It uses ephemeral sessions and a CSRF token. Configure source roots and exclusions in TOML; the UI selects among configured roots, not arbitrary filesystem paths. Analysis requests are synchronous and serialized in this preview. A browser E2E and security review are still required.
 
 Target requirements and future invariants: [product specification](docs/PRODUCT_SPECIFICATION.md), [future privacy and recovery contracts](docs/FUTURE_SECURITY_CONTRACTS.md). These are not claims of currently implemented features.
+
+## Resumable metadata scans
+
+```sh
+docrefactor scan-start synthetic-demo/docrefactor.toml
+docrefactor scan-jobs synthetic-demo/docrefactor.toml
+docrefactor scan-step synthetic-demo/docrefactor.toml SCAN_ID --batch-size 100
+docrefactor scan-status synthetic-demo/docrefactor.toml SCAN_ID
+```
+
+Replace SCAN_ID with the returned identifier. Repeat step until state is finished;
+each invocation opens the database again and commits its own checkpoint.
+A stopped or interrupted process can resume the same ID; the synchronous scan
+command uses the same checkpoints. Only finalized inventories are queryable.
+Cancel permanently using scan-cancel with the same config and ID. Cancellation
+waits for the current transaction or returns a database-busy error; retry later.
+One active job per configuration scope. Keep the source copy static and the
+configuration unchanged until completion; changing either can invalidate the
+observation. A directory is expanded atomically, so batch size limits dequeued
+items rather than maximum filesystem calls or wall-clock time. No background
+worker, time-based progress estimate or live-source consistency guarantee.
+Schema v3 upgrades on the next scan/start/step, retaining previous observations.

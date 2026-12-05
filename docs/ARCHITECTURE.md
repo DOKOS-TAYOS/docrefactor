@@ -21,3 +21,15 @@ Duplicate analysis is a separate, explicitly authorized local command over the c
 Optional server profile: FastAPI/Pydantic typed local routes and Uvicorn, pinned runtime closure, static HTML/CSS/JavaScript served from the package (no CDN or Node build in this preview). The core CLI remains dependency-free. Single-operator loopback binding and host/origin checks, ephemeral HttpOnly SameSite sessions, CSRF for state-changing requests, bounded request body, rate-limited login, sanitized errors and CSP. No LAN, source-write or cloud endpoint; full RBAC/ACL-aware authorization and TLS deployment are deferred. Scan and duplicate requests serialize within the server process, with no background queue or cancellation yet. Direct ASGI tests validate authentication and routes; actual browser E2E is pending.
 
 Browser validation uses a development-only Playwright/Chromium profile, separate from runtime; no browser downloads for normal installation. The UI clears local rendered results on logout and ignores stale session/page responses. See PRODUCT_SPECIFICATION and FUTURE_SECURITY_CONTRACTS for later phases.
+
+Schema v3 adds scan_jobs, scan_roots and a persistent FIFO scan_queue.
+Metadata and queue updates commit together at bounded dequeue checkpoints;
+a fault before commit rolls back that checkpoint only. The synchronous CLI
+and server scan use the same path. A job is scoped to the current config digest;
+root identity and observed ancestor metadata are checked before traversal.
+Finalized scan selection excludes active/cancelled observations. Directory
+enumeration is atomic, streaming and limited by the global discovery budget;
+wide directories can still make a checkpoint expensive. Counters track
+discovered/attempted/pending rather than invented percentages. This is not a
+transactional filesystem snapshot, and it does not detect every change to
+already visited files. Trusted static copies and local SQLite remain required.

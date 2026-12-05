@@ -16,6 +16,7 @@ from .core import AuditError, Capabilities, load_config
 from .demo import initialize
 from .duplicates import duplicates
 from .inventory import report, scan
+from .jobs import cancel_job, job_status, list_jobs, start_job, step_job
 from .query import page
 
 
@@ -25,6 +26,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     for command in ("init", "demo", "check", "scan", "report"):
         sub.add_parser(command).add_argument("path", type=Path)
+    for command in ("scan-start", "scan-jobs", "scan-step", "scan-status", "scan-cancel"):
+        job = sub.add_parser(command)
+        job.add_argument("path", type=Path)
+        if command in {"scan-step", "scan-status", "scan-cancel"}:
+            job.add_argument("scan_id")
+        if command == "scan-step":
+            job.add_argument("--batch-size", type=int, default=100)
     for command in ("tree", "search"):
         query = sub.add_parser(command)
         query.add_argument("path", type=Path)
@@ -65,6 +73,16 @@ def main(argv: Sequence[str] | None = None) -> int:
                 }
             elif args.command == "scan":
                 result = scan(config)
+            elif args.command == "scan-start":
+                result = start_job(config)
+            elif args.command == "scan-jobs":
+                result = list_jobs(config)
+            elif args.command == "scan-step":
+                result = step_job(config, args.scan_id, batch_size=args.batch_size)
+            elif args.command == "scan-status":
+                result = job_status(config, args.scan_id)
+            elif args.command == "scan-cancel":
+                result = cancel_job(config, args.scan_id)
             elif args.command in {"tree", "search"}:
                 result = page(
                     config, args.root, parent=getattr(args, "parent", "."),
