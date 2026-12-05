@@ -16,7 +16,7 @@ from pathlib import Path
 
 from .core import AuditError, load_config
 from .extraction import extract, extraction_capabilities, pdf_availability
-from .gold_corpus import CLASSES, CORPUS_VERSION, create
+from .gold_corpus import CLASSES, CORPUS_VERSION, SUPPORTED_VERSIONS, create
 from .inventory import scan
 from .query import page
 
@@ -39,8 +39,8 @@ def score(rows: list[dict[str, object]]) -> dict[str, object]:
     return metrics
 
 
-def run(path: Path) -> dict[str, object]:
-    manifest = create(path)
+def run(path: Path, *, version: int = CORPUS_VERSION) -> dict[str, object]:
+    manifest = create(path, version=version)
     cfg = load_config(path / "docrefactor.toml")
     snapshot = scan(cfg)
     if snapshot["status"] != "completed":
@@ -61,6 +61,7 @@ def run(path: Path) -> dict[str, object]:
         detected = []
         refs = []
         error = None
+        truncated = False
         try:
             result = extract(cfg, items[case["name"]], confirm_read=True, scan_id=snapshot["scan_id"])
         except AuditError as exc:
@@ -70,6 +71,7 @@ def run(path: Path) -> dict[str, object]:
             status = result["status"]
             detected = sorted(label for label, count in result["signals"].items() if count)
             refs = [row["status"] for row in result["references"]]
+            truncated = result["references_truncated"]
             if result["egress_authorized"] or result["eligible_for_removal"] or result["content_persisted"]:
                 raise AuditError("corpus_safety_invariant_failed")
         elapsed = time.perf_counter() - start
@@ -84,7 +86,10 @@ def run(path: Path) -> dict[str, object]:
             "actual_error": error, "expected_error": expected_error,
             "reference_statuses": refs, "expected_reference_statuses": case["references"],
             "contract_matches": status == expected_status and error == expected_error
-                                and refs == case["references"],
+                                and refs == case["references"]
+                                and truncated == case.get("references_truncated", False),
+            **({"references_truncated": truncated, "split": case["split"]}
+               if version >= 2 else {}),
             "seconds": round(elapsed, 6),
         })
     by_format = {}
@@ -96,7 +101,7 @@ def run(path: Path) -> dict[str, object]:
     by_locale = {locale: score([row for row in rows if row["locale"] == locale])
                  for locale in sorted({row["locale"] for row in rows})}
     result = {
-        "corpus_version": CORPUS_VERSION, "synthetic_only": True,
+        "corpus_version": version, "synthetic_only": True,
         "adapter": "current_docrefactor_baseline", "capabilities": extraction_capabilities(),
         "cases": rows, "metrics": score(rows), "by_format": by_format, "by_locale": by_locale,
         "status_counts": {status: sum(row["actual_status"] == status for row in rows)
@@ -114,9 +119,10 @@ def run(path: Path) -> dict[str, object]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("path", type=Path, help="new, nonexistent synthetic workspace")
+    parser.add_argument("--version", type=int, choices=SUPPORTED_VERSIONS, default=CORPUS_VERSION)
     args = parser.parse_args()
     try:
-        result = run(args.path)
+        result = run(args.path, version=args.version)
     except (AuditError, OSError, sqlite3.Error) as exc:
         print(json.dumps({"status": "error", "category": str(exc) if isinstance(exc, AuditError)
                           else "corpus_operation_failed"}), file=sys.stderr)

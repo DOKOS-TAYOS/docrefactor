@@ -9,6 +9,7 @@ from pathlib import Path
 
 from docrefactor.corpus_benchmark import run, score
 from docrefactor.gold_corpus import cases, create
+from docrefactor.detector_comparison import evaluate
 
 
 class GoldCorpusTests(unittest.TestCase):
@@ -28,7 +29,7 @@ class GoldCorpusTests(unittest.TestCase):
     def test_baseline_contract_and_known_semantic_errors(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp).resolve() / "corpus"
-            result = run(path)
+            result = run(path, version=1)
             self.assertTrue(result["contract_matches"], result["cases"])
             self.assertTrue(result["source_bytes_verified_after_analysis"])
             self.assertFalse(result["clearance_authorized"])
@@ -50,3 +51,30 @@ class GoldCorpusTests(unittest.TestCase):
         self.assertEqual(score(rows)["email_pattern"]["abstained_positive"], 1)
         self.assertIsNone(score(rows)["email_pattern"]["recall_observed"])
         self.assertEqual(score(rows)["email_pattern"]["recall_all_positives"], 0)
+
+    def test_v2_contract_and_truncated_references(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp).resolve() / "corpus-v2"
+            result = run(path, version=2)
+            self.assertTrue(result["contract_matches"], result["cases"])
+            self.assertEqual(len(result["cases"]), 39)
+            row = next(row for row in result["cases"] if row["name"] == "en-v2-truncated.md")
+            self.assertTrue(row["references_truncated"])
+            self.assertEqual(len(row["reference_statuses"]), 128)
+            self.assertEqual(len(cases(1)), 23)
+            self.assertFalse(result["clearance_authorized"])
+
+    def test_research_candidate_additive_without_adoption(self) -> None:
+        result = evaluate()
+        self.assertFalse(result["candidate_adopted"])
+        self.assertFalse(result["third_party_evaluated"])
+        self.assertFalse(result["clearance_authorized"])
+        for baseline, candidate in zip(result["baseline_rows"], result["candidate_rows"], strict=True):
+            self.assertEqual(baseline["name"], candidate["name"])
+            self.assertEqual(baseline["actual_status"], candidate["actual_status"])
+            self.assertLessEqual(set(baseline["detected"]), set(candidate["detected"]))
+        label = "credential_assignment"
+        self.assertGreater(result["candidate_by_split"]["holdout"][label]["tp"],
+                           result["baseline_by_split"]["holdout"][label]["tp"])
+        self.assertEqual(result["candidate_by_split"]["holdout"][label]["fp"],
+                         result["baseline_by_split"]["holdout"][label]["fp"])

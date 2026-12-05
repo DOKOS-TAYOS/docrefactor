@@ -16,7 +16,8 @@ from pathlib import Path
 from .demo import CONFIG, initialize
 from .format_worker import A, CT, MAIN, REL, S, W
 
-CORPUS_VERSION = 1
+CORPUS_VERSION = 2
+SUPPORTED_VERSIONS = (1, 2)
 CLASSES = ("email_pattern", "credential_assignment", "private_key_marker")
 
 
@@ -75,7 +76,7 @@ def pdf(*, visible: bool) -> bytes:
     return bytes(raw)
 
 
-def cases() -> tuple[Case, ...]:
+def cases_v1() -> tuple[Case, ...]:
     return (
         Case("en-contact.txt", "en", text("Fictional contact: alice@example.invalid"),
              ("email_pattern",)),
@@ -136,14 +137,61 @@ def cases() -> tuple[Case, ...]:
     )
 
 
-def create(path: Path) -> dict[str, object]:
+def cases(version: int = CORPUS_VERSION) -> tuple[Case, ...]:
+    if version not in SUPPORTED_VERSIONS or type(version) is not int:
+        raise ValueError("unsupported_corpus_version")
+    original = cases_v1()
+    if version == 1:
+        return original
+    return original + (
+        Case("es-v2-clave.txt", "es", text("Clave de acceso: ficticia-42"),
+             ("credential_assignment",), note="Alternate Spanish credential label."),
+        Case("en-v2-passphrase.txt", "en", text("Passphrase: fictional-long phrase"),
+             ("credential_assignment",)),
+        Case("es-v2-acceso.txt", "es", text("La contraseña es ficticia-42."),
+             ("credential_assignment",)),
+        Case("en-v2-example.txt", "en", text("Documentation example: api_key=YOUR_API_KEY"),
+             note="Template placeholder."),
+        Case("en-v2-placeholder-like.txt", "en", text("Password: REPLACE_ME_42"),
+             ("credential_assignment",), note="Placeholder-like value is still a positive."),
+        Case("es-v2-example.txt", "es", text("Plantilla de configuración: contraseña=CAMBIAR"),
+             note="Template placeholder."),
+        Case("en-v2-generic.txt", "en", text("The password is discussed in the meeting agenda."),
+             note="Discussion rather than a credential value."),
+        Case("es-v2-generic.txt", "es", text("La contraseña es importante para la seguridad."),
+             note="Discussion rather than a credential value."),
+        Case("en-v2-key-discussion.txt", "en", text("Private key rotation is required."),
+             note="Discussion, no key marker."),
+        Case("es-v2-bom.txt", "es", b"\xef\xbb\xbf" + text("Contacto: usuario@example.invalid"),
+             ("email_pattern",)),
+        Case("es-v2-latin1.txt", "es", "Contraseña: ficción".encode("latin-1"),
+             ("credential_assignment",), "rejected", "unsupported_text_encoding"),
+        Case("en-v2-oversize.txt", "en", b"x" * (1024**2 + 1), expected_status="rejected",
+             expected_error="file_size_limit"),
+        Case("en-v2-comment.docx", "en", office("docx", {
+            "word/document.xml": f'<w:document xmlns:w="{W}"><w:p><w:r><w:t>Report</w:t></w:r></w:p></w:document>',
+            "word/comments.xml": f'<w:comments xmlns:w="{W}"><w:comment><w:p><w:r><w:t>token=fictional-comment</w:t></w:r></w:p></w:comment></w:comments>',
+        }), ("credential_assignment",), "partial", note="Comment text."),
+        Case("es-v2-shared.xlsx", "es", office("xlsx", {
+            "xl/sharedStrings.xml": f'<sst xmlns="{S}"><si><r><t>contra</t></r><r><t>seña: ficción</t></r></si></sst>',
+        }), ("credential_assignment",), "partial", note="Split shared-string text."),
+        Case("en-v2-dtd.docx", "und", office("docx", {
+            "word/document.xml": '<!DOCTYPE x [<!ENTITY z SYSTEM "file:///synthetic">]><x>&z;</x>',
+        }), expected_status="rejected", expected_error="office_xml_dtd_forbidden"),
+        Case("en-v2-truncated.md", "en", text("[ref](en-plain.txt)\n" * 130),
+             references=("observed_target",) * 128, note="Known truncated reference list."),
+    )
+
+
+def create(path: Path, *, version: int = CORPUS_VERSION) -> dict[str, object]:
     """Create only a new synthetic workspace and independent manifest."""
+    selected = cases(version)
     initialize(path)
     config = path / "docrefactor.toml"
     config.write_text(CONFIG + '\n[[deny]]\noperation="read"\nkind="exact"\npattern="restricted.txt"\n',
                       encoding="utf-8")
     rows = []
-    for case in cases():
+    for case in selected:
         (path / "copy" / case.name).write_bytes(case.raw)
         rows.append({
             "name": case.name, "locale": case.locale,
@@ -151,8 +199,11 @@ def create(path: Path) -> dict[str, object]:
             "positive": list(case.positive), "expected_status": case.expected_status,
             "expected_error": case.expected_error, "references": list(case.references),
             "note": case.note,
+            **({"references_truncated": case.name == "en-v2-truncated.md",
+                "split": "holdout" if "-v2-" in case.name else "development"}
+               if version >= 2 else {}),
         })
-    manifest = {"version": CORPUS_VERSION, "synthetic_only": True,
+    manifest = {"version": version, "synthetic_only": True,
                 "classes": list(CLASSES), "cases": rows}
     (path / "gold-manifest.json").write_text(json.dumps(manifest, sort_keys=True, indent=2) + "\n",
                                             encoding="utf-8")

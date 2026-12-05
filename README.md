@@ -425,3 +425,5 @@ python -m docrefactor.corpus_benchmark synthetic-gold-v1
 ```
 
 Creates only a new fictional workspace and evaluates the existing extraction pipeline against independent document-level labels, status/reference expectations and source byte hashes. Reports precision, observed/all-positive recall, abstention and per-format/locale metrics. See [gold corpus and candidate evaluation contract](docs/GOLD_CORPUS.md). No third-party candidate is enabled or approved.
+
+Corpus v2 is the default (39 cases); select the historical v1 baseline with --version 1. Run python -m docrefactor.detector_comparison for a research-only comparison of additive lexical detection on the generated text/Markdown subset. It does not change production extraction or authorize clearance.
