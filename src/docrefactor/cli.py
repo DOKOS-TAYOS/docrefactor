@@ -18,6 +18,7 @@ from .duplicates import duplicates
 from .inventory import report, scan
 from .jobs import cancel_job, job_status, list_jobs, start_job, step_job
 from .query import page
+from .policy import describe, preview
 from .reconcile import compare, history
 
 
@@ -45,6 +46,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             query.add_argument("--parent", default=".")
         else:
             query.add_argument("term")
+    sub.add_parser("policies").add_argument("path", type=Path)
+    policy_parser = sub.add_parser("policy-preview")
+    policy_parser.add_argument("path", type=Path)
+    policy_parser.add_argument("operation")
+    policy_parser.add_argument("kind")
+    policy_parser.add_argument("pattern")
+    policy_parser.add_argument("--root", type=int)
     history_parser = sub.add_parser("history")
     history_parser.add_argument("path", type=Path)
     history_parser.add_argument("--limit", type=int, default=100)
@@ -100,6 +108,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                     term=getattr(args, "term", None), after=args.after,
                     limit=args.limit, scan_id=args.scan_id,
                 )
+            elif args.command == "policies":
+                result = describe(config)
+            elif args.command == "policy-preview":
+                rule = {"operation": args.operation, "kind": args.kind, "pattern": args.pattern}
+                if args.root is not None:
+                    rule["root_index"] = args.root
+                result = preview(config, rule)
             elif args.command == "history":
                 result = history(config, limit=args.limit)
             elif args.command == "compare":

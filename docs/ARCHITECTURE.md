@@ -47,3 +47,13 @@ current configuration scope. No unattended scheduler is introduced.
 Pausing stops future client requests after the current checkpoint, logout
 clears rendered job state, and reloading discovers a persisted active job.
 The existing synchronous scan endpoint remains supported for compatibility.
+
+Deny-only operation rules are typed and optionally root-scoped. The
+configuration digest binds every inventory and job to policy semantics.
+Scan deny rules also deny reads; read-only deny rules do not hide metadata.
+Directory restrictions propagate to descendants. Unimplemented operations
+are unconditionally denied. Preview is bounded and evaluates observed
+metadata without reading source bytes. There is no policy activation endpoint;
+the trusted TOML remains administrator-controlled. This is not a full
+ACL-aware authorization engine, and concurrent external configuration edits
+are not a revocation mechanism for already-running calls.

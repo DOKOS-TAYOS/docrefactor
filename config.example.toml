@@ -15,3 +15,10 @@ source_writes_enabled = false
 # [[exclude]]
 # kind = "extension"
 # pattern = ".tmp"
+
+# Deny-only operation rules. Omit root_index for all roots (zero-based otherwise).
+# [[deny]]
+# operation = "read"
+# kind = "subtree"
+# pattern = "confidential"
+# root_index = 0

@@ -105,3 +105,26 @@ job and resume or cancel it explicitly. Progress shows counts, not a percent
 of an unknown tree. The prior finalized inventory remains queryable. The
 authenticated API also exposes job history and completed-snapshot comparison;
 the dedicated visual comparison panel remains future work.
+
+## Operation restrictions (deny only)
+
+Use optional `[[deny]]` tables with `operation`, `kind`, `pattern` and an
+optional zero-based `root_index`. Legacy `[[exclude]]` remains a scan/read
+restriction. A scan denial prunes the inventory and blocks content reads;
+a read denial keeps the metadata visible but blocks local duplicate reads.
+Matched directories protect descendants. Rules never grant access. AI,
+cloud, export and source mutations are unavailable regardless of rules.
+Windows matches are conservatively case-insensitive. Policy changes change
+the configuration scope and invalidate old scan/job access; stop active jobs
+before editing the trusted configuration, then rescan.
+
+```sh
+docrefactor policies synthetic-demo/docrefactor.toml
+docrefactor policy-preview synthetic-demo/docrefactor.toml read subtree engineering/project-a
+```
+
+Preview uses at most 100,000 observed metadata entries and up to 20 examples;
+partial inventory or truncation marks the result partial. It emits a TOML
+snippet for manual administrator review and application, not an automatic
+policy change. The authenticated API exposes the same preview. Rules are
+path-based, not native ACLs or an authorization to access the source.

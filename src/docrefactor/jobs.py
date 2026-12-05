@@ -205,9 +205,8 @@ class Checkpoint:
         ):
             self.issue(source, relative, "root_changed")
             return
-        if parts and any(
-            restriction.matches(relative, directory=kind == "directory")
-            for restriction in self.config.restrictions
+        if not self.config.allows(
+            "scan", root_index, relative, directory=kind == "directory",
         ):
             self.issue(source, relative, "restricted")
             return

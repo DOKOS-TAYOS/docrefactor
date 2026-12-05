@@ -107,17 +107,18 @@ def verified_open(
         raise
     with stream:
         opened = os.fstat(stream.fileno())
-        if not matches(opened, row) or fingerprint(opened) != fingerprint(before):
-            raise AuditError("file_revision_changed")
+        if not matches(opened, row):
+            raise AuditError("file_handle_snapshot_mismatch")
+        if fingerprint(opened) != fingerprint(before):
+            raise AuditError("file_handle_path_mismatch")
         yield stream
         after = os.fstat(stream.fileno())
         verified_path(db, scan_id, root, source, row["relative_path"])
-        if (
-            fingerprint(after) != fingerprint(opened)
-            or not matches(path.lstat(), row)
-            or fingerprint(path.lstat()) != fingerprint(opened)
-        ):
-            raise AuditError("file_revision_changed")
+        current = path.lstat()
+        if fingerprint(after) != fingerprint(opened):
+            raise AuditError("file_handle_changed_during_read")
+        if not matches(current, row) or fingerprint(current) != fingerprint(opened):
+            raise AuditError("file_path_changed_during_read")
 
 
 def read_exact(stream: BinaryIO, length: int) -> bytes:
@@ -213,6 +214,9 @@ def duplicates(
                 buckets: dict[str, list[sqlite3.Row]] = {}
                 try:
                     for row in rows:
+                        if not config.allows("read", index, row["relative_path"], directory=False):
+                            issues["read_restricted"] += 1
+                            continue
                         if row["nlink"] != 1:
                             issues["hardlink_not_evaluated"] += 1
                             continue

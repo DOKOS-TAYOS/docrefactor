@@ -30,6 +30,7 @@ from .duplicates import duplicates
 from .inventory import report, scan
 from .jobs import MAX_BATCH, cancel_job, job_status, list_jobs, start_job, step_job
 from .query import page
+from .policy import describe, preview
 from .reconcile import compare, history
 
 COOKIE = "docrefactor_session"
@@ -185,6 +186,14 @@ class StepRequest(BaseModel):
     batch_size: int = Field(default=100, ge=1, le=MAX_BATCH)
 
 
+class PolicyPreviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    operation: str = Field(max_length=16)
+    kind: str = Field(max_length=16)
+    pattern: str = Field(min_length=1, max_length=256)
+    root_index: int | None = None
+
+
 class DuplicateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     confirmed: bool
@@ -321,6 +330,16 @@ def create_app(config_path: Path, token: str, port: int = 8765) -> ASGIApp:
         sessions.authenticate(request, write=True)
         with analysis():
             return cancel_job(config(), scan_id)
+
+    @app.get("/api/policies")
+    def get_policies(request: Request) -> dict[str, object]:
+        sessions.authenticate(request)
+        return describe(config())
+
+    @app.post("/api/policies/preview")
+    def preview_policy(body: PolicyPreviewRequest, request: Request) -> dict[str, object]:
+        sessions.authenticate(request, write=True)
+        return preview(config(), body.model_dump(exclude_none=True))
 
     @app.get("/api/history")
     def get_history(request: Request, limit: int = 100) -> dict[str, object]:

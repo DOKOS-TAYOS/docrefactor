@@ -9,11 +9,18 @@ import stat
 from fnmatch import fnmatchcase
 import tomllib
 from dataclasses import dataclass
+from typing import Final
 from pathlib import Path
 
 
 class AuditError(Exception):
     """A safe, machine-readable error category."""
+
+
+OPERATIONS: Final = frozenset({
+    "scan", "read", "ai", "cloud", "export", "move", "rename", "modify", "delete",
+})
+SUPPORTED_OPERATIONS: Final = frozenset({"scan", "read"})
 
 
 @dataclass(frozen=True)
@@ -22,16 +29,42 @@ class Restriction:
     pattern: str
 
     def matches(self, relative: str, *, directory: bool) -> bool:
+        pattern = self.pattern
+        # Deny conservatively on Windows, where most volumes are case-insensitive.
+        if os.name == "nt":
+            relative, pattern = relative.casefold(), pattern.casefold()
         name = relative.rsplit("/", 1)[-1]
         if self.kind == "exact":
-            return relative == self.pattern
+            return relative == pattern
         if self.kind == "subtree":
-            return relative == self.pattern or relative.startswith(self.pattern + "/")
+            return relative == pattern or relative.startswith(pattern + "/")
         if self.kind == "extension":
-            return not directory and name.casefold().endswith(self.pattern.casefold())
+            return not directory and name.casefold().endswith(pattern.casefold())
         if self.kind == "substring":
-            return self.pattern.casefold() in name.casefold()
-        return fnmatchcase(relative, self.pattern)
+            return pattern.casefold() in name.casefold()
+        return fnmatchcase(relative, pattern)
+
+
+@dataclass(frozen=True)
+class PolicyRule:
+    operation: str
+    restriction: Restriction
+    root_index: int | None = None
+
+    def matches(self, root_index: int, relative: str, *, directory: bool) -> bool:
+        if self.root_index is not None and self.root_index != root_index:
+            return False
+        if relative == ".":
+            return False
+        if self.restriction.matches(relative, directory=directory):
+            return True
+        # A matched directory protects its descendants, including read-only
+        # operations on items already visible in a metadata inventory.
+        parts = relative.split("/")
+        return any(
+            self.restriction.matches("/".join(parts[:index]), directory=True)
+            for index in range(1, len(parts))
+        )
 
 
 @dataclass(frozen=True)
@@ -41,6 +74,20 @@ class Config:
     max_depth: int
     max_entries: int
     restrictions: tuple[Restriction, ...] = ()
+    policies: tuple[PolicyRule, ...] = ()
+
+    def allows(self, operation: str, root_index: int, relative: str, *, directory: bool) -> bool:
+        if operation not in SUPPORTED_OPERATIONS or not 0 <= root_index < len(self.roots):
+            return False
+        # Legacy scan restrictions remain restrictive for content access as well.
+        if any(PolicyRule("scan", rule).matches(root_index, relative, directory=directory)
+               for rule in self.restrictions):
+            return False
+        return not any(
+            rule.operation in {"scan", operation}
+            and rule.matches(root_index, relative, directory=directory)
+            for rule in self.policies
+        )
 
     @property
     def scope_digest(self) -> str:
@@ -50,6 +97,12 @@ class Config:
             "max_entries": self.max_entries,
             "restrictions": [(r.kind, r.pattern) for r in self.restrictions],
         }
+        if self.policies or (os.name == "nt" and self.restrictions):
+            value["policy_semantics"] = 1
+            value["policies"] = [
+                (p.operation, p.root_index, p.restriction.kind, p.restriction.pattern)
+                for p in self.policies
+            ]
         return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
@@ -74,6 +127,26 @@ def parse_restrictions(raw: object) -> tuple[Restriction, ...]:
         ):
             raise AuditError("invalid_restriction_pattern")
         result.append(Restriction(kind, pattern))
+    return tuple(result)
+
+
+def parse_policies(raw: object, root_count: int) -> tuple[PolicyRule, ...]:
+    if not isinstance(raw, list) or len(raw) > 256:
+        raise AuditError("invalid_policies")
+    result: list[PolicyRule] = []
+    for rule in raw:
+        if not isinstance(rule, dict) or not {"operation", "kind", "pattern"} <= set(rule):
+            raise AuditError("invalid_policy")
+        if set(rule) - {"operation", "kind", "pattern", "root_index"}:
+            raise AuditError("invalid_policy")
+        operation = rule["operation"]
+        if not isinstance(operation, str) or operation not in OPERATIONS:
+            raise AuditError("unsupported_operation")
+        index = rule.get("root_index")
+        if "root_index" in rule and (type(index) is not int or not 0 <= index < root_count):
+            raise AuditError("invalid_policy_root")
+        restriction = parse_restrictions([{"kind": rule["kind"], "pattern": rule["pattern"]}])[0]
+        result.append(PolicyRule(operation, restriction, index))
     return tuple(result)
 
 
@@ -106,7 +179,7 @@ def load_config(path: Path) -> Config:
         raw = tomllib.load(stream)
     allowed = {
         "schema_version", "roots", "max_depth", "max_entries",
-        "cloud_enabled", "source_writes_enabled", "exclude",
+        "cloud_enabled", "source_writes_enabled", "exclude", "deny",
     }
     if set(raw) - allowed or type(raw.get("schema_version")) is not int:
         raise AuditError("invalid_config")
@@ -144,7 +217,11 @@ def load_config(path: Path) -> Config:
         raise AuditError("invalid_max_depth")
     if type(entries) is not int or not 1 <= entries <= 10000000:
         raise AuditError("invalid_max_entries")
-    return Config(tuple(selected), state, depth, entries, parse_restrictions(raw.get("exclude", [])))
+    return Config(
+        tuple(selected), state, depth, entries,
+        parse_restrictions(raw.get("exclude", [])),
+        parse_policies(raw.get("deny", []), len(selected)),
+    )
 
 
 @dataclass(frozen=True)
