@@ -97,7 +97,8 @@ def create_app(config_path: Path, token: str, port: int = 8765) -> ASGIApp:
     @app.get("/assets/{name}")
     def asset(name: str) -> Response:
         allowed = {"app.js": "text/javascript", "translations.js": "text/javascript",
-                   "organization-ui.js": "text/javascript", "style.css": "text/css"}
+                   "organization-ui.js": "text/javascript", "evidence-ui.js": "text/javascript",
+                   "versions-ui.js": "text/javascript", "style.css": "text/css"}
         if name not in allowed:
             raise HTTPException(404)
         return Response(files("docrefactor").joinpath("web", name).read_bytes(),

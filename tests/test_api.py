@@ -397,7 +397,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.request(route + "?limit=0")[0], 409)
 
     def test_frontend_module_allowlist_and_headers(self) -> None:
-        for name in ("app.js", "translations.js", "organization-ui.js"):
+        for name in ("app.js", "translations.js", "organization-ui.js", "evidence-ui.js", "versions-ui.js"):
             status, headers, raw = self.request("/assets/" + name)
             self.assertEqual(status, 200)
             self.assertIn("javascript", headers["content-type"])

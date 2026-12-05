@@ -41,3 +41,4 @@
 - Separate loopback HTTP security and strict request contracts from server routing; focused security regressions.
 - Extract bilingual translations and organization/query UI into native JavaScript modules; preserve shared operation and session gate.
 - Isolate browser fixtures and add independent checkpoint and scoped context/withdrawal acceptance tests.
+- Extract evidence and version UI controllers with independent local state and shared session gate.

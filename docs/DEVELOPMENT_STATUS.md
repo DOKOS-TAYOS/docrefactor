@@ -101,3 +101,5 @@ State backup SHA 6874fc20e63bed34b6595fc82a0e416e26554895 passed push 4752078157
 Priority A frontend split: prior head 541291a705dc5678305c21f8a0b1ca9efd059053 passed push 47521497431 and PR 47521502717. Extracted translation and organization/query controllers into native ES modules with injected session/operation gate and explicit asset allowlist; added API asset/CSP regression. Fresh CI required.
 
 Priority A independent browser tests: refactored fresh workspace/server/browser setup into a shared context-managed fixture, preserved the full cross-feature cleanup test, added independent resume-after-reload and two-source context/withdrawal/translation/logout tests. Fresh CI required.
+
+Priority A frontend second split: moved evidence/permission/extraction/review/dependency and version controllers into dedicated ES modules; shared controller service object, explicit local capabilities reset, same asset allowlist and API tests. Fresh CI required; no new dependencies or functionality.
