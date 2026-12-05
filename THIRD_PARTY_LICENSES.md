@@ -2,7 +2,7 @@
 
 No mandatory direct runtime packages, external model weights or bundled third-party assets. Python standard library (PSF license and bundled SQLite under its own public-domain terms) is supplied by the operator.
 
-Build-only setuptools 82.0.1: MIT according to installed distribution metadata inspected during development. Source: https://github.com/pypa/setuptools. Build dependency used for standard Python packaging, not runtime. Exact build artifact, build transitive dependency/license review and SBOM remain release gates. CI references official checkout v4 and setup-python v5 actions, not redistributed by DocRefactor; immutable action pinning and review remain CI hardening tasks.
+Build-only setuptools 84.1.0: MIT according to installed distribution metadata inspected during development. Source: https://github.com/pypa/setuptools. Build dependency used for standard Python packaging, not runtime. Exact build artifact, build transitive dependency/license review and SBOM remain release gates. CI references official checkout v4 and setup-python v5 actions, not redistributed by DocRefactor; immutable action pinning and review remain CI hardening tasks.
 
 Do not adopt additional dependencies without recording actual version, license, selected extras, transitive notices and tests. No third-party or private source copied into this increment.
 
@@ -16,12 +16,12 @@ Core CLI has no direct runtime packages. Server extra uses the following exact p
 | Starlette | 1.10.0 | BSD-3-Clause | https://github.com/Kludex/starlette |
 | Uvicorn | 0.55.0 | BSD-3-Clause | https://github.com/Kludex/uvicorn |
 | Pydantic / core | 2.13.5 / 2.46.5 | MIT | https://github.com/pydantic/pydantic |
-| AnyIO | 4.13.0 | MIT | https://github.com/agronholm/anyio |
+| AnyIO | 4.14.2 | MIT | https://github.com/agronholm/anyio |
 | typing-extensions | 4.16.0 | PSF-2.0 | https://github.com/python/typing_extensions |
 | typing-inspection | 0.4.4 | MIT | https://github.com/pydantic/typing-inspection |
 | annotated-types | 0.8.0 | MIT | https://github.com/annotated-types/annotated-types |
 | annotated-doc | 0.0.4 | MIT | https://github.com/fastapi/annotated-doc |
-| OpenTelemetry API | 1.44.0 | Apache-2.0 | https://github.com/open-telemetry/opentelemetry-python |
+| OpenTelemetry API | 1.45.2 | Apache-2.0 | https://github.com/open-telemetry/opentelemetry-python |
 | idna | 3.17 | BSD-3-Clause | https://github.com/kjd/idna |
 | Click | 8.1.8 | BSD-3-Clause | https://github.com/pallets/click |
 | h11 | 0.16.0 | MIT | https://github.com/python-hyper/h11 |
@@ -48,3 +48,5 @@ Verified at code SHA 800c86c16c0cd7cd0ea7a0db1ad71b039aaed695 in push 4752744111
 ## CI provenance and advisory gate
 
 Official `actions/checkout` v4 and `actions/setup-python` v5 refs were resolved from their upstream repositories to `11d5960a326750d5838078e36cf38b85af677262` and `a26af69be951a213d495a4c3e4e4022e16d87065`. CI pins these exact commits and disables checkout credential persistence. This is not a full audit of their bundled JavaScript or runner image. A separate CI-only standard-library OSV querybatch check sends the union of public PyPI build/runtime/test dependency names and exact versions from pyproject.toml (including platform-specific pins), not DocRefactor state. A finding or incomplete response fails the job; no ignored advisory IDs or runtime telemetry. Source: https://google.github.io/osv.dev/post-v1-querybatch/ and https://docs.github.com/en/actions/reference/security/secure-use. Advisory coverage excludes Python/OS/native/browser binaries, CI action code, bootstrap tools and artifacts. No claim of absence of unknown vulnerabilities.
+
+Initial OSV gate at 49ac4c3bbfa0e833a66465a1631b21315c6929fa reported nine advisory identifiers across three declared packages (some identifiers alias the same issue). AnyIO 4.13.0: GHSA-5p39-cfhj-2xmp, GHSA-82r6-8w77-94w6, PYSEC-2026-4024, PYSEC-2026-4025; OpenTelemetry API 1.44.0: GHSA-mf5v-w3w3-f6cg, GHSA-xcq7-p3pf-p88h; setuptools 82.0.1: GHSA-h35f-9h28-mq5c, GHSA-xmj3-9gf7-h52w, PYSEC-2026-3447. Both advisory jobs correctly failed. Updated exact pins to AnyIO 4.14.2 (MIT), OpenTelemetry API 1.45.2 (Apache-2.0), setuptools 84.1.0 (MIT), following affected/fixed ranges and release metadata at https://pypi.org/project/anyio/4.14.2/, https://pypi.org/project/opentelemetry-api/1.45.2/, https://pypi.org/project/setuptools/84.1.0/. Advisory records available at https://osv.dev/ using those IDs. New full CI and fresh OSV result required; no suppression. This does not establish application exploitability or absence of other issues.

@@ -46,3 +46,4 @@
 - Rehearse state migration on verified isolated copies, compare full logical rows, and exercise actual historical v10 fixtures in CI.
 - Add read-only blocked state-retention impact assessments without deletion authority.
 - Pin CI actions to upstream commits, disable persisted checkout credentials and add fail-closed public Python dependency advisory checks.
+- Remediate initial OSV findings with updated exact pins; add independent browser cancellation regression.

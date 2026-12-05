@@ -29,7 +29,7 @@ except ModuleNotFoundError as error:
 @unittest.skipIf(sync_playwright is None, "optional browser test dependencies not installed")
 class BrowserTests(unittest.TestCase):
     @contextmanager
-    def browser_case(self, *, active=True, two_roots=False):
+    def browser_case(self, *, active=True, two_roots=False, dismiss_confirmations=False):
         with tempfile.TemporaryDirectory() as temp:
             workspace = Path(temp).resolve() / "workspace"
             initialize(workspace, synthetic=True)
@@ -93,7 +93,10 @@ class BrowserTests(unittest.TestCase):
 
                         def accept(dialog: object) -> None:
                             dialogs.append(dialog.type)
-                            dialog.accept()
+                            if dismiss_confirmations:
+                                dialog.dismiss()
+                            else:
+                                dialog.accept()
 
                         page.on("dialog", accept)
                         page.goto(url)
@@ -372,4 +375,38 @@ class BrowserTests(unittest.TestCase):
             expect(page.locator("#context-statement")).to_be_empty()
             expect(page.locator("#ask-results")).to_be_empty()
             self.assertEqual(dialogs, ["confirm"] * 2)
+            self.assertEqual(outside, [])
+
+    def test_cancelled_evidence_and_policy_confirmations_do_not_submit(self) -> None:
+        with self.browser_case(active=False, dismiss_confirmations=True) as (page, token, dialogs, outside, _):
+            self.login(page, token)
+            writes = []
+            page.on("request", lambda request: writes.append(request.url)
+                    if request.method == "POST" else None)
+            page.locator("#term").fill("report-copy.txt")
+            page.get_by_role("button", name="Search", exact=True).click()
+            row = page.locator("#entries tr").filter(has_text="report-copy.txt")
+            row.get_by_role("button", name="Saved evidence").click()
+            expect(page.locator("#saved-status")).to_contain_text("No observation saved")
+            page.locator("#saved-record").click()
+            expect(page.locator("#saved-status")).to_contain_text("No observation saved")
+            expect(page.locator("#saved-digest")).to_be_empty()
+            self.assertFalse(any(url.endswith("/api/evidence/record") for url in writes))
+            page.locator("#policy-operation").select_option("read")
+            page.locator("#policy-kind").select_option("subtree")
+            page.locator("#policy-pattern").fill("engineering/project-a")
+            page.locator("#policy-preview").click()
+            expect(page.locator("#policy-approve")).to_be_enabled()
+            page.locator("#policy-approve").click()
+            expect(page.locator("#policy-approve")).to_be_enabled()
+            self.assertFalse(any(url.endswith("/api/policies/approve") for url in writes))
+            self.assertEqual(dialogs, ["confirm", "confirm"])
+            page.reload()
+            expect(page.locator("#workspace")).to_be_visible()
+            expect(page.locator("#policy-revision")).to_contain_text("Managed revision: 0")
+            page.locator("#term").fill("report-copy.txt")
+            page.get_by_role("button", name="Search", exact=True).click()
+            page.locator("#entries tr").filter(has_text="report-copy.txt").get_by_role(
+                "button", name="Saved evidence").click()
+            expect(page.locator("#saved-status")).to_contain_text("No observation saved")
             self.assertEqual(outside, [])
