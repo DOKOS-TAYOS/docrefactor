@@ -36,6 +36,8 @@ from .query import page
 from .policy import approve, describe, preview
 from .permissions import permissions
 from .reconcile import compare, history
+from .organization import current as organization_current, revise as organization_revise, history as organization_history
+from .analytics import ask
 
 COOKIE = "docrefactor_session"
 MAX_BODY = 4096
@@ -212,6 +214,26 @@ class ExtractionRequest(BaseModel):
     max_file_bytes: int = Field(default=1024**2, ge=0, le=1024**2)
 
 
+class ContextRevisionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    root: int = Field(default=0, ge=0)
+    key: str = Field(min_length=1, max_length=64)
+    category: str = Field(max_length=20)
+    statement: str = Field(max_length=1000)
+    provenance: str = Field(min_length=1, max_length=300)
+    expected_scope: str = Field(min_length=64, max_length=64)
+    previous_id: int | None = Field(default=None, ge=1, le=2**53 - 1)
+    withdrawn: bool = False
+    confirmed: bool
+
+
+class AskRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    root: int = Field(default=0, ge=0)
+    question: str = Field(min_length=1, max_length=300)
+    scan_id: str | None = Field(default=None, max_length=36)
+
+
 class EvidenceRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     confirmed: bool
@@ -333,6 +355,33 @@ def create_app(config_path: Path, token: str, port: int = 8765) -> ASGIApp:
             "sensitivity_review": review_capabilities(),
             "cloud_enabled": False, "source_writes_enabled": False,
         }
+
+    @app.get("/api/context")
+    def get_context(request: Request, root: int = 0) -> dict[str, object]:
+        sessions.authenticate(request)
+        return organization_current(config(), root_index=root)
+
+    @app.post("/api/context/revise")
+    def revise_context(body: ContextRevisionRequest, request: Request) -> dict[str, object]:
+        sessions.authenticate(request, write=True)
+        with analysis():
+            return organization_revise(
+                config(), body.key, body.category, body.statement, body.provenance,
+                root_index=body.root, expected_scope=body.expected_scope,
+                previous_id=body.previous_id, withdrawn=body.withdrawn, confirmed=body.confirmed,
+            )
+
+    @app.get("/api/context/history")
+    def context_history(request: Request, key: str, root: int = 0,
+                        after: int = 0, limit: int = 20) -> dict[str, object]:
+        sessions.authenticate(request)
+        return organization_history(config(), key, root_index=root, after=after, limit=limit)
+
+    @app.post("/api/ask")
+    def ask_inventory(body: AskRequest, request: Request) -> dict[str, object]:
+        sessions.authenticate(request, write=True)
+        with analysis():
+            return ask(config(), body.question, root_index=body.root, scan_id=body.scan_id)
 
     @app.get("/api/report")
     def get_report(request: Request) -> dict[str, object]:

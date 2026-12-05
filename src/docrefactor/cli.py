@@ -24,6 +24,8 @@ from .query import page
 from .policy import describe, preview
 from .permissions import permissions
 from .reconcile import compare, history
+from .organization import current as organization_current, revise as organization_revise, history as organization_history
+from .analytics import ask
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -123,6 +125,26 @@ def main(argv: Sequence[str] | None = None) -> int:
     duplicate_parser.add_argument("--max-file-bytes", type=int, default=64 * 1024**2)
     duplicate_parser.add_argument("--max-read-bytes", type=int, default=256 * 1024**2)
     duplicate_parser.add_argument("--max-groups", type=int, default=1000)
+    for command in ("context", "context-revise", "context-history", "ask"):
+        context_parser = sub.add_parser(command)
+        context_parser.add_argument("path", type=Path)
+        context_parser.add_argument("--root", type=int, default=0)
+        if command in {"context-revise", "context-history"}:
+            context_parser.add_argument("key")
+        if command == "context-revise":
+            context_parser.add_argument("category", choices=["fact", "preference", "policy_note", "hypothesis"])
+            context_parser.add_argument("statement")
+            context_parser.add_argument("provenance")
+            context_parser.add_argument("--expected-scope", required=True)
+            context_parser.add_argument("--previous-id", type=int)
+            context_parser.add_argument("--withdrawn", action="store_true")
+            context_parser.add_argument("--confirm", action="store_true")
+        if command == "context-history":
+            context_parser.add_argument("--after", type=int, default=0)
+            context_parser.add_argument("--limit", type=int, default=20)
+        if command == "ask":
+            context_parser.add_argument("question")
+            context_parser.add_argument("--scan-id")
     server_parser = sub.add_parser("serve")
     server_parser.add_argument("path", type=Path)
     server_parser.add_argument("--port", type=int, default=8765)
@@ -146,6 +168,18 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "extraction": extraction_capabilities(),
                     "sensitivity_review": review_capabilities(),
                 }
+            elif args.command == "context":
+                result = organization_current(config, root_index=args.root)
+            elif args.command == "context-revise":
+                result = organization_revise(config, args.key, args.category, args.statement, args.provenance,
+                                             root_index=args.root, expected_scope=args.expected_scope,
+                                             previous_id=args.previous_id, withdrawn=args.withdrawn,
+                                             confirmed=args.confirm)
+            elif args.command == "context-history":
+                result = organization_history(config, args.key, root_index=args.root,
+                                              after=args.after, limit=args.limit)
+            elif args.command == "ask":
+                result = ask(config, args.question, root_index=args.root, scan_id=args.scan_id)
             elif args.command == "scan":
                 result = scan(config)
             elif args.command == "scan-start":

@@ -11,7 +11,7 @@ from typing import Iterator
 
 from .core import AuditError, Config, PolicyRule, is_link, parse_policies, plain_directory
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 SCHEMA = """
 CREATE TABLE scans (
     id TEXT PRIMARY KEY, started_at TEXT NOT NULL, finished_at TEXT,
@@ -153,6 +153,24 @@ CREATE TABLE scan_efficiency (
 """
 
 
+CONTEXT_SCHEMA = """
+CREATE TABLE organization_revisions (
+    id INTEGER PRIMARY KEY,
+    scope_digest TEXT NOT NULL,
+    source_id TEXT NOT NULL,
+    entry_key TEXT NOT NULL,
+    category TEXT NOT NULL CHECK(category IN ('fact','preference','policy_note','hypothesis')),
+    statement TEXT NOT NULL,
+    provenance TEXT NOT NULL,
+    previous_id INTEGER REFERENCES organization_revisions(id),
+    actor TEXT NOT NULL,
+    recorded_at TEXT NOT NULL,
+    withdrawn INTEGER NOT NULL CHECK(withdrawn IN (0,1))
+);
+CREATE INDEX organization_key ON organization_revisions(scope_digest,source_id,entry_key,id);
+"""
+
+
 def _apply_schema(connection: sqlite3.Connection, script: str) -> None:
     for statement in script.split(";"):
         if statement.strip():
@@ -189,6 +207,9 @@ def _migrate(connection: sqlite3.Connection) -> None:
         if version == 7:
             _apply_schema(connection, EFFICIENCY_SCHEMA)
             version = 8
+        if version == 8:
+            _apply_schema(connection, CONTEXT_SCHEMA)
+            version = 9
         if version != SCHEMA_VERSION:
             raise AuditError("unsupported_db_version")
         connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
@@ -229,7 +250,7 @@ def read_managed_policies(config: Config) -> tuple[int, tuple[PolicyRule, ...]]:
         version = db.execute("PRAGMA user_version").fetchone()[0]
         if version in {0, 1, 2, 3}:
             return 0, ()
-        if version not in {4, 5, 6, 7, SCHEMA_VERSION}:
+        if version not in {4, 5, 6, 7, 8, SCHEMA_VERSION}:
             raise AuditError("unsupported_db_version")
         rows = db.execute(
             "SELECT id,root_binding,rule_json FROM policy_revisions ORDER BY id LIMIT 257"

@@ -336,3 +336,30 @@ class ApiTests(unittest.TestCase):
         self.assertFalse(result["byte_equality"])
         self.assertEqual(result["lexical_similarity"]["status"], "insufficient_text_tokens")
         self.assertFalse(result["archive_authorized"])
+
+    def test_context_and_model_free_analytics_authentication(self) -> None:
+        self.assertEqual(self.request("/api/context")[0], 401)
+        self.login()
+        status, _, raw = self.request("/api/context")
+        self.assertEqual(status, 200, raw)
+        scope = json.loads(raw)["scope_digest"]
+        body = {"key": "taxonomy", "category": "preference", "statement": "Synthetic taxonomy",
+                "provenance": "synthetic interview", "expected_scope": scope, "confirmed": True}
+        self.assertEqual(self.request("/api/context/revise", "POST", body, csrf=False)[0], 403)
+        self.assertEqual(self.request("/api/context/revise", "POST", {**body, "confirmed": False})[0], 409)
+        status, _, raw = self.request("/api/context/revise", "POST", body)
+        self.assertEqual(status, 200, raw)
+        entry = json.loads(raw)["entries"][0]
+        self.assertEqual(self.request("/api/context/revise", "POST", body)[0], 409)
+        self.assertEqual(json.loads(self.request("/api/context/history?key=taxonomy")[2])["entries"], [entry])
+        self.assertEqual(self.request("/api/scan", "POST", {})[0], 200)
+        request = {"question": "resumen"}
+        self.assertEqual(self.request("/api/ask", "POST", request, csrf=False)[0], 403)
+        self.assertEqual(self.request("/api/ask", "POST", {"question": "delete everything"})[0], 409)
+        status, _, raw = self.request("/api/ask", "POST", request)
+        self.assertEqual(status, 200, raw)
+        self.assertEqual(json.loads(raw)["model_calls"], 0)
+        self.assertFalse(json.loads(raw)["source_writes"])
+        status, _, raw = self.request("/api/ask", "POST", {"question": "contexto"})
+        self.assertEqual(status, 200, raw)
+        self.assertEqual(json.loads(raw)["entries"], [entry])

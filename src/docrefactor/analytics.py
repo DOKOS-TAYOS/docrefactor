@@ -1,0 +1,111 @@
+"""Finite model-free conversational tools over scoped metadata only."""
+
+from __future__ import annotations
+
+from collections import Counter
+from pathlib import PurePosixPath
+
+from .core import AuditError, Config
+from .inventory import select_scan, source_id
+from .organization import current_entries
+from .storage import database
+
+MAX_ROWS = 25_000
+MAX_RESULTS = 20
+INTENTS = ("summary", "extensions", "largest", "search", "context")
+
+
+def parse_question(question: str) -> tuple[str, str | None]:
+    if (not isinstance(question, str) or not 1 <= len(question) <= 300
+            or any(ord(c) < 32 for c in question)):
+        raise AuditError("invalid_analytics_question")
+    value = question.strip()
+    normalized = value.casefold()
+    aliases = {
+        "summary": "summary", "resumen": "summary",
+        "extensions": "extensions", "extensiones": "extensions",
+        "largest files": "largest", "archivos más grandes": "largest",
+        "context": "context", "contexto": "context",
+    }
+    if normalized in aliases:
+        return aliases[normalized], None
+    for prefix in ("search: ", "buscar: "):
+        if normalized.startswith(prefix) and value[len(prefix):].strip():
+            return "search", value[len(prefix):].strip()
+    raise AuditError("unsupported_question_use_listed_commands")
+
+
+def ask(config: Config, question: str, *, root_index: int = 0,
+        scan_id: str | None = None) -> dict[str, object]:
+    if type(root_index) is not int or not 0 <= root_index < len(config.roots):
+        raise AuditError("invalid_analytics_root")
+    intent, term = parse_question(question)
+    source = source_id(config.roots[root_index])
+    with database(config.state, create=False, config=config) as db:
+        # Only the latest finalized inventory under the exact current scope.
+        snapshot = select_scan(db, config)
+        if scan_id is not None and scan_id != snapshot["id"]:
+            raise AuditError("stale_analytics_scan")
+        result = {
+            "intent": intent, "scan_id": snapshot["id"], "root_index": root_index,
+            "scope_digest": config.scope_digest, "inventory_status": snapshot["status"],
+            "model_calls": 0, "source_content_read": False, "source_writes": False,
+            "egress_authorized": False, "effective_acl_evaluated": False,
+            "freshness": "historical_inventory", "answer_language": "structured",
+        }
+        if intent == "context":
+            result.update(status="completed", entries=current_entries(db, config, source),
+                          context_only=True, coverage="operator_declared_context")
+            return result
+        kinds: Counter[str] = Counter()
+        extensions: Counter[str] = Counter()
+        logical_bytes = 0
+        examined = 0
+        omitted = 0
+        matched = 0
+        items: list[dict[str, object]] = []
+        order = "size DESC,relative_path" if intent == "largest" else "relative_path"
+        # The order is selected solely from a closed internal enum.
+        rows = db.execute(
+            "SELECT item_id,relative_path,kind,size FROM entries WHERE scan_id=? AND source_id=? "
+            "ORDER BY " + order + " LIMIT ?", (snapshot["id"], source, MAX_ROWS + 1),
+        )
+        truncated = False
+        for row in rows:
+            if examined >= MAX_ROWS:
+                truncated = True
+                break
+            examined += 1
+            path = row["relative_path"]
+            directory = row["kind"] == "directory"
+            # Model-free chat still honors explicit AI-deny metadata rules.
+            # Do not enable the unsupported AI operation in Config.allows.
+            denied_ai = any(rule.operation == "ai" and rule.matches(root_index, path, directory=directory)
+                            for rule in config.policies)
+            if (row["kind"] not in {"file", "directory"}
+                    or not config.allows("read", root_index, path, directory=directory)
+                    or denied_ai):
+                omitted += 1
+                continue
+            kinds[row["kind"]] += 1
+            logical_bytes += row["size"] or 0
+            if row["kind"] == "file":
+                ext = PurePosixPath(path).suffix.casefold()
+                extensions[ext or "(none)"] += 1
+            if ((intent == "largest" and row["kind"] == "file") or
+                    (intent == "search" and term.casefold() in path.casefold())):
+                matched += 1
+                if len(items) < MAX_RESULTS:
+                    items.append(dict(row))
+        result.update(
+            status="partial" if truncated or omitted or snapshot["status"] != "completed" else "completed",
+            coverage="permitted_observed_metadata_only", examined=examined,
+            omitted=omitted, row_limit_hit=truncated, counts=dict(kinds), logical_bytes=logical_bytes,
+        )
+        if intent == "extensions":
+            ordered = sorted(extensions.items(), key=lambda pair: (-pair[1], pair[0]))
+            result["items"] = [{"extension": ext, "count": count} for ext, count in ordered[:MAX_RESULTS]]
+            result["results_truncated"] = len(ordered) > MAX_RESULTS
+        elif intent in {"search", "largest"}:
+            result.update(items=items, matched=matched, results_truncated=matched > MAX_RESULTS)
+        return result

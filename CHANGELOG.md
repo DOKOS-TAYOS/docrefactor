@@ -31,3 +31,4 @@
 - Checkpoint-local sibling ancestor cache with transactional revalidation, uncached fallback and persisted efficiency counters (SQLite v8).
 - Explicit bounded version-pair byte equality and UTF-8 lexical similarity observations with no automatic designation or clearance.
 - Bilingual version-pair comparison and inventory efficiency counters with scoped cleanup.
+- SQLite v9 scoped versioned organization context and deterministic bilingual inventory query tools (no models or source writes).
