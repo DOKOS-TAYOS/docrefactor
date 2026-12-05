@@ -13,7 +13,8 @@ import sys
 import uuid
 from pathlib import PurePosixPath
 
-from .core import AuditError, Config, OFFICE_ISOLATION_PROFILE, PDF_ISOLATION_PROFILE
+from .core import (AuditError, Config, OFFICE_ISOLATION_PROFILE, PDF_ISOLATION_PROFILE,
+                   COMBINED_ISOLATION_PROFILE)
 from .duplicates import read_exact, verified_open
 from .inventory import now, select_scan, source_id
 from .storage import database
@@ -30,6 +31,7 @@ ISOLATION_ADAPTERS = {
     LINUX_TEXT_PROFILE: frozenset({"text", "markdown"}),
     OFFICE_ISOLATION_PROFILE: frozenset({"text", "markdown", "docx", "xlsx", "pptx"}),
     PDF_ISOLATION_PROFILE: frozenset({"text", "markdown", "pdf"}),
+    COMBINED_ISOLATION_PROFILE: frozenset(ADAPTERS.values()),
 }
 FORMAT_ERRORS = frozenset({
     "office_xml_encoding_unsupported", "office_xml_structure_limit", "office_xml_dtd_forbidden",
@@ -57,6 +59,21 @@ def pdf_availability() -> str:
     return "available"
 
 
+def effective_isolation(profile: str | None, adapter: str) -> str | None:
+    """Resolve the combined policy to a single minimal, fixed worker profile."""
+    if profile is None:
+        return None
+    if adapter not in ISOLATION_ADAPTERS.get(profile, frozenset()):
+        raise AuditError("unsupported_extraction_isolation_profile")
+    if profile != COMBINED_ISOLATION_PROFILE:
+        return profile
+    if adapter == "pdf":
+        return PDF_ISOLATION_PROFILE
+    if adapter in {"docx", "xlsx", "pptx"}:
+        return OFFICE_ISOLATION_PROFILE
+    return LINUX_TEXT_PROFILE
+
+
 def isolation_rejection(config: Config, adapter: str) -> str | None:
     """Static admission only; never claim the kernel is available from this check."""
     if config.extraction_isolation is None:
@@ -65,7 +82,7 @@ def isolation_rejection(config: Config, adapter: str) -> str | None:
         return "unsupported_extraction_isolation_profile"
     if not platform_supported():
         return "text_isolation_platform_unsupported"
-    if config.extraction_isolation == PDF_ISOLATION_PROFILE:
+    if effective_isolation(config.extraction_isolation, adapter) == PDF_ISOLATION_PROFILE:
         availability = pdf_availability()
         if availability != "available":
             return availability
@@ -90,6 +107,10 @@ def extraction_capabilities(config: Config | None = None) -> dict[str, object]:
         "experimental_isolation_profiles": sorted(ISOLATION_ADAPTERS) if platform_supported() else [],
         "required_extraction_isolation": config.extraction_isolation if config is not None else None,
         "isolation_availability": "requires_per_read_probe" if config is not None and config.extraction_isolation is not None else "not_required",
+        "configured_worker_profiles": ({ext: effective_isolation(config.extraction_isolation, adapter)
+                                       for ext, adapter in sorted(ADAPTERS.items())
+                                       if isolation_rejection(config, adapter) is None}
+                                      if config is not None and config.extraction_isolation is not None else {}),
     }
 
 
@@ -103,8 +124,7 @@ def run_worker(raw: bytes, adapter: str, *, isolation: str | None = None) -> dic
         raise AuditError("invalid_extraction_worker_request")
     module = "docrefactor.text_worker"
     if isolation is not None:
-        if adapter not in ISOLATION_ADAPTERS.get(isolation, frozenset()):
-            raise AuditError("unsupported_extraction_isolation_profile")
+        isolation = effective_isolation(isolation, adapter)
         if not platform_supported():
             raise AuditError("text_isolation_platform_unsupported")
         if isolation == PDF_ISOLATION_PROFILE:
@@ -268,18 +288,19 @@ def extract_in_snapshot(db: sqlite3.Connection, config: Config, item_id: str, *,
     ).fetchone()
     if root_row is None or root_row["device"] != row["device"]:
         raise AuditError("mount_boundary")
-    if config.extraction_isolation is not None:
+    worker_profile = effective_isolation(config.extraction_isolation, adapter)
+    if worker_profile is not None:
         # Probe the exact profile with empty bytes before opening the source.
         # The real child must independently confine itself again. A successful
         # probe is not cached or treated as a guarantee of later setup.
         # Complex profiles reject empty document containers. Their workers
         # run fixed format self-tests even for the empty text preflight.
-        probe_adapter = "text" if config.extraction_isolation in {OFFICE_ISOLATION_PROFILE, PDF_ISOLATION_PROFILE} else adapter
-        run_worker(b"", probe_adapter, isolation=config.extraction_isolation)
+        probe_adapter = "text" if worker_profile in {OFFICE_ISOLATION_PROFILE, PDF_ISOLATION_PROFILE} else adapter
+        run_worker(b"", probe_adapter, isolation=worker_profile)
     with verified_open(db, scan_id, root, source, row) as stream:
         raw = read_exact(stream, row["size"])
-    data = (run_worker(raw, adapter, isolation=config.extraction_isolation)
-            if config.extraction_isolation is not None else run_worker(raw, adapter))
+    data = (run_worker(raw, adapter, isolation=worker_profile)
+            if worker_profile is not None else run_worker(raw, adapter))
     refs = [resolve_reference(db, config, scan_id, source, root_index, relative, ref)
             for ref in data["references"]]
     complex_format = adapter in COMPLEX_ADAPTERS
@@ -300,6 +321,8 @@ def extract_in_snapshot(db: sqlite3.Connection, config: Config, item_id: str, *,
         **coverage,
         **({"extraction_isolation": config.extraction_isolation}
            if config.extraction_isolation is not None else {}),
+        **({"extraction_worker_profile": worker_profile}
+           if config.extraction_isolation == COMBINED_ISOLATION_PROFILE else {}),
         "bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest(),
         "characters": data["characters"], "lines": data["lines"],
         "signals": data["signals"], "sensitivity": "unclassified",
