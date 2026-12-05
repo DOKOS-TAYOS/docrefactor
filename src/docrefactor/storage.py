@@ -224,7 +224,12 @@ def _migrate(connection: sqlite3.Connection) -> None:
     with connection:
         connection.execute("BEGIN IMMEDIATE")
         version = connection.execute("PRAGMA user_version").fetchone()[0]
+        original_version = version
         if version == 0:
+            if connection.execute(
+                "SELECT 1 FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' LIMIT 1"
+            ).fetchone() is not None:
+                raise AuditError("unversioned_state_not_empty")
             _apply_schema(connection, SCHEMA)
             version = 2
         if version == 1:
@@ -260,7 +265,12 @@ def _migrate(connection: sqlite3.Connection) -> None:
             version = 11
         if version != SCHEMA_VERSION:
             raise AuditError("unsupported_db_version")
-        connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+        if original_version != SCHEMA_VERSION:
+            # Do not publish a schema version with broken legacy references.
+            # The migration transaction rolls back every DDL/DML step on error.
+            if connection.execute("PRAGMA foreign_key_check").fetchone() is not None:
+                raise AuditError("migration_foreign_key_failed")
+            connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
 
 
 def _validate_db_file(path: Path) -> None:

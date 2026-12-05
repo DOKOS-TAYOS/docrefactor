@@ -19,7 +19,7 @@ from typing import BinaryIO
 
 from .core import AuditError, Config, is_link, overlaps, plain_directory
 from .inventory import now
-from .storage import SCHEMA_VERSION, assert_policy_current, database
+from .storage import SCHEMA_VERSION, _migrate, assert_policy_current, database
 
 DB_NAME = "inventory.sqlite3"
 MANIFEST = "manifest.json"
@@ -245,6 +245,19 @@ def stage(config: Config, directory: Path, destination: Path, manifest_sha256: s
     verified = verify(config, directory)
     if verified["manifest_sha256"] != manifest_sha256:
         raise AuditError("recovery_manifest_changed")
+    target = _copy_verified(directory, destination, verified)
+    version, revision = _inspect(target)
+    data = {"format": 1, "kind": "recovery_staging", "created_at": now(),
+            "backup_manifest_sha256": manifest_sha256, "database_sha256": verified["database_sha256"],
+            "database_bytes": verified["database_bytes"], "schema_version": version, "managed_revision": revision,
+            "root_binding": config.root_binding, "activation_allowed": False}
+    digest = _write_manifest(destination, data)
+    return {**data, "manifest_sha256": digest, "status": "staged",
+            "activated": False, "source_bytes_restored": False, "migration_required": version != SCHEMA_VERSION,
+            "policy_freshness_verified": False}
+
+
+def _copy_verified(directory: Path, destination: Path, verified: dict[str, object]) -> Path:
     destination.mkdir(mode=0o700, exist_ok=False)
     target = destination / DB_NAME
     with target.open("xb") as stream:
@@ -258,11 +271,107 @@ def stage(config: Config, directory: Path, destination: Path, manifest_sha256: s
     version, revision = _inspect(target)
     if version != verified["schema_version"] or revision != verified["managed_revision"]:
         raise AuditError("recovery_state_mismatch")
-    data = {"format": 1, "kind": "recovery_staging", "created_at": now(),
-            "backup_manifest_sha256": manifest_sha256, "database_sha256": digest,
-            "database_bytes": size, "schema_version": version, "managed_revision": revision,
-            "root_binding": config.root_binding, "activation_allowed": False}
-    digest = _write_manifest(destination, data)
-    return {**data, "manifest_sha256": digest, "status": "staged",
-            "activated": False, "source_bytes_restored": False, "migration_required": version != SCHEMA_VERSION,
-            "policy_freshness_verified": False}
+    return target
+
+
+# This is an intentionally narrow rehearsal contract for the two supported
+# backup schemas, not a general-purpose SQLite migration or SQL executor.
+V10_TABLES = frozenset({
+    "scans", "entries", "issues", "scan_jobs", "scan_roots", "scan_queue",
+    "policy_revisions", "document_evidence", "evidence_sources", "reference_edges",
+    "sensitivity_reviews", "version_designations", "review_revisions",
+    "scan_efficiency", "organization_revisions", "inventory_deltas", "inventory_delta_items",
+})
+
+
+def _logical_snapshot(db: sqlite3.Connection, version: int) -> dict[str, tuple[int, str]]:
+    expected = V10_TABLES | ({"scan_events"} if version == 11 else set())
+    objects = db.execute(
+        "SELECT type,name FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'"
+    ).fetchall()
+    if ({name for kind, name in objects if kind == "table"} != expected
+            or any(kind not in {"table", "index"} for kind, _ in objects)):
+        raise AuditError("unexpected_recovery_schema")
+    deadline = time.monotonic() + MAX_SECONDS
+    db.set_progress_handler(lambda: int(time.monotonic() > deadline), 1000)
+    try:
+        snapshot = {}
+        for table in sorted(expected):
+            # Table names come only from the fixed schema allowlist. Ordinal
+            # ordering gives a deterministic digest of the complete row multiset.
+            columns = db.execute(f'PRAGMA table_info("{table}")').fetchall()
+            digest = hashlib.sha256()
+            digest.update(json.dumps(columns, ensure_ascii=True, separators=(",", ":")).encode())
+            order = ",".join(str(i + 1) for i in range(len(columns)))
+            count = 0
+            for row in db.execute(f'SELECT * FROM "{table}" ORDER BY {order}'):
+                if time.monotonic() > deadline:
+                    raise AuditError("recovery_resource_limit")
+                if any(type(value) not in {str, int, type(None)} for value in row):
+                    raise AuditError("unexpected_recovery_value")
+                raw = json.dumps(row, ensure_ascii=True, separators=(",", ":")).encode("ascii")
+                digest.update(raw + b"\n")
+                count += 1
+            snapshot[table] = (count, digest.hexdigest())
+        return snapshot
+    finally:
+        db.set_progress_handler(None, 0)
+
+
+def rehearse(config: Config, directory: Path, destination: Path, manifest_sha256: str, *,
+             confirmed: bool = False) -> dict[str, object]:
+    """Migrate an isolated backup copy and compare every preexisting row.
+
+    No active-state activation or policy freshness assertion. Failed or
+    interrupted rehearsals lack the final completion manifest.
+    """
+    if confirmed is not True:
+        raise AuditError("explicit_migration_rehearsal_required")
+    if not isinstance(manifest_sha256, str) or not DIGEST.fullmatch(manifest_sha256):
+        raise AuditError("invalid_recovery_digest")
+    destination = _directory(config, destination, existing=False)
+    if not destination.name.startswith("recovery-"):
+        raise AuditError("unsafe_recovery_directory")
+    verified = verify(config, directory)
+    if verified["manifest_sha256"] != manifest_sha256:
+        raise AuditError("recovery_manifest_changed")
+    target = _copy_verified(directory, destination, verified)
+    original_version = int(verified["schema_version"])
+    with closing(sqlite3.connect(target, timeout=5)) as db:
+        db.execute("PRAGMA foreign_keys=ON")
+        db.execute("PRAGMA trusted_schema=OFF")
+        before = _logical_snapshot(db, original_version)
+        # Compare full logical rows, not just counts, including the complete
+        # managed-policy history, queue, evidence payloads and review history.
+        _migrate(db)
+        version, revision = _check(db)
+        after = _logical_snapshot(db, version)
+        if any(after.get(name) != item for name, item in before.items()):
+            raise AuditError("migration_preservation_failed")
+        if original_version == 10 and after["scan_events"][0] != 0:
+            raise AuditError("migration_invented_diagnostics")
+        if version != SCHEMA_VERSION or revision != verified["managed_revision"]:
+            raise AuditError("migration_preservation_failed")
+    _sync(target)
+    _inspect(target)
+    digest, size = _copy_digest(target)
+    # Verify the original backup again, including its exact manifest.
+    if verify(config, directory)["manifest_sha256"] != manifest_sha256:
+        raise AuditError("recovery_manifest_changed")
+    data = {
+        "format": 1, "kind": "migration_rehearsal", "created_at": now(),
+        "backup_manifest_sha256": manifest_sha256,
+        "original_database_sha256": verified["database_sha256"],
+        "database_sha256": digest, "database_bytes": size,
+        "from_schema": original_version, "schema_version": version,
+        "managed_revision": revision, "root_binding": config.root_binding,
+        "preserved_table_counts": {name: item[0] for name, item in before.items()},
+        "preserved_table_digests": {name: item[1] for name, item in before.items()},
+        "new_tables": sorted(after.keys() - before.keys()),
+        "activation_allowed": False,
+    }
+    manifest_digest = _write_manifest(destination, data)
+    return {**data, "manifest_sha256": manifest_digest, "status": "rehearsed",
+            "original_rows_preserved": True, "activated": False,
+            "policy_freshness_verified": False, "source_bytes_restored": False,
+            "checkpoint_resume_authorized": False, "live_evidence_verified": False}

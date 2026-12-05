@@ -26,7 +26,7 @@ from .permissions import permissions
 from .reconcile import compare, history, materialize
 from .organization import current as organization_current, revise as organization_revise, history as organization_history
 from .analytics import ask
-from .recovery import backup, verify, stage
+from .recovery import backup, verify, stage, rehearse
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -157,11 +157,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         if command == "ask":
             context_parser.add_argument("question")
             context_parser.add_argument("--scan-id")
-    for command in ("state-backup", "state-verify", "state-stage"):
+    for command in ("state-backup", "state-verify", "state-stage", "state-rehearse"):
         recovery_parser = sub.add_parser(command)
         recovery_parser.add_argument("path", type=Path)
         recovery_parser.add_argument("directory", type=Path)
-        if command == "state-stage":
+        if command in {"state-stage", "state-rehearse"}:
             recovery_parser.add_argument("destination", type=Path)
             recovery_parser.add_argument("manifest_sha256")
         if command != "state-verify":
@@ -196,6 +196,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             elif args.command == "state-stage":
                 result = stage(config, args.directory, args.destination, args.manifest_sha256,
                                confirmed=args.confirm)
+            elif args.command == "state-rehearse":
+                result = rehearse(config, args.directory, args.destination, args.manifest_sha256,
+                                  confirmed=args.confirm)
             elif args.command == "context":
                 result = organization_current(config, root_index=args.root)
             elif args.command == "context-revise":

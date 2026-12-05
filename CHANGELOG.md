@@ -43,3 +43,4 @@
 - Isolate browser fixtures and add independent checkpoint and scoped context/withdrawal acceptance tests.
 - Extract evidence and version UI controllers with independent local state and shared session gate.
 - Add isolated exact installed dependency inventory checks and license/notice/RECORD evidence in CI.
+- Rehearse state migration on verified isolated copies, compare full logical rows, and exercise actual historical v10 fixtures in CI.
