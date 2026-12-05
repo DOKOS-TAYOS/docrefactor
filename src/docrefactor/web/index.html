@@ -72,7 +72,10 @@
             <button id="clear" type="button" class="secondary" data-t="clear">Clear</button>
           </form>
         </div>
-        <div class="actions"><button id="source-status-load" class="secondary" data-t="loadSourceStatus">Check source identity</button><button id="issue-load" class="secondary" data-t="loadIssues">Load directory issues</button></div>
+        <div class="actions"><button id="source-status-load" class="secondary" data-t="loadSourceStatus">Check source identity</button><button id="scoped-report-load" class="secondary" data-t="loadScopedReport">Load directory report</button></div>
+        <p id="scoped-report-result" class="sub" role="status"></p>
+        <p id="scoped-report-note" class="sub" data-t="scopedReportHint" hidden>Historical subtree totals include the selected directory; status describes the whole inventory. ACL and content not scanned. In search mode, totals cover the selected source.</p>
+        <div class="actions"><label><span data-t="issueCategoryFilter">Issue category (optional code)</span> <input id="issue-category" maxlength="64" placeholder="restricted"></label><button id="issue-load" class="secondary" data-t="loadIssues">Load directory issues</button></div>
         <p id="source-status-result" class="sub" role="status"></p>
         <p id="issue-location" class="path"></p><p id="issue-empty" class="sub" data-t="noRecordedIssues" hidden>No recorded issues in this directory.</p>
         <div class="table-wrap"><table><thead><tr><th data-t="name">Name</th><th data-t="issueCategory">Issue</th></tr></thead><tbody id="issue-results"></tbody></table></div>

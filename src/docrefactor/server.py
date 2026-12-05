@@ -27,7 +27,7 @@ from .extraction import extract, extraction_capabilities
 from .evidence import dependencies, get_evidence, record, review, review_history, review_capabilities
 from .versions import candidates, compare_content, designate
 from .inventory import report, scan
-from .diagnostics import issues
+from .diagnostics import issues, scoped_report
 from .jobs import MAX_BATCH, cancel_job, job_events, job_status, list_jobs, start_job, step_job
 from .query import page
 from .policy import approve, describe, preview
@@ -179,11 +179,19 @@ def create_app(config_path: Path, token: str, port: int = 8765) -> ASGIApp:
         sessions.authenticate(request)
         return report(config())
 
+    @app.get("/api/scoped-report")
+    def inventory_scoped_report(request: Request, root: int = 0, scan_id: str | None = None,
+                                parent: str = ".") -> dict[str, object]:
+        sessions.authenticate(request)
+        return scoped_report(config(), root, scan_id=scan_id, parent=parent)
+
     @app.get("/api/issues")
     def inventory_issues(request: Request, root: int = 0, scan_id: str | None = None,
-                         parent: str = ".", after: int = 0, limit: int = 50) -> dict[str, object]:
+                         parent: str = ".", after: int = 0, limit: int = 50,
+                         category: str | None = None) -> dict[str, object]:
         sessions.authenticate(request)
-        return issues(config(), root, scan_id=scan_id, parent=parent, after=after, limit=limit)
+        return issues(config(), root, scan_id=scan_id, parent=parent, after=after,
+                      limit=limit, category=category)
 
     @app.get("/api/tree")
     def tree(

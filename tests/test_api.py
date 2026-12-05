@@ -513,3 +513,26 @@ class ApiTests(unittest.TestCase):
         result = json.loads(self.request("/api/duplicates", "POST", {"confirmed": True})[2])
         self.assertEqual(result["groups"], [])
         self.assertGreater(result["issues"]["read_restricted"], 0)
+
+    def test_scoped_report_and_category_filter_are_authenticated(self) -> None:
+        from docrefactor.demo import CONFIG
+
+        self.assertEqual(self.request("/api/scoped-report")[0], 401)
+        (self.workspace / "copy/engineering/project-a/hidden.secret").write_bytes(b"synthetic")
+        (self.workspace / "docrefactor.toml").write_text(
+            CONFIG + '\n[[deny]]\noperation="scan"\nkind="extension"\npattern=".secret"\n')
+        self.login()
+        self.assertEqual(self.request("/api/scan", "POST", {})[0], 200)
+        code, _, raw = self.request("/api/scoped-report?parent=engineering/project-a")
+        self.assertEqual(code, 200, raw)
+        result = json.loads(raw)
+        self.assertEqual(result["counts"], {"directory": 1, "file": 3})
+        self.assertEqual(result["issues"], {"restricted": 1})
+        self.assertEqual(result["status"], "partial")
+        self.assertNotIn(b"hidden.secret", raw)
+        self.assertEqual(self.request("/api/scoped-report?parent=missing")[0], 409)
+        code, _, raw = self.request("/api/issues?category=restricted")
+        self.assertEqual(code, 200, raw)
+        self.assertEqual(len(json.loads(raw)["items"]), 1)
+        self.assertNotIn(b"hidden.secret", raw)
+        self.assertEqual(self.request("/api/issues?category=%25")[0], 409)

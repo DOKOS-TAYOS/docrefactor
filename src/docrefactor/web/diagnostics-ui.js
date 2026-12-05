@@ -1,14 +1,23 @@
 // Explicit read-only diagnostics; all data is cleared with view/session changes.
 export function createDiagnosticsUI({$,t,make,api,analysis,run,getScanId,getJob,getParent,getTerm}) {
-  let stamp=0,source=null,issueRows=[],issueNext=null,issueContext=null,eventRows=[],eventNext=null,eventContext=null,eventInfo=null;
+  let stamp=0,source=null,summary=null,issueRows=[],issueNext=null,issueContext=null,eventRows=[],eventNext=null,eventContext=null,eventInfo=null;
   function clear(){
-    stamp++;source=null;issueRows=[];issueNext=null;issueContext=null;
+    stamp++;source=null;summary=null;issueRows=[];issueNext=null;issueContext=null;
+    $("issue-category").value="";
     eventRows=[];eventNext=null;eventContext=null;eventInfo=null;
     render();
   }
   function render(){
     $("source-status-result").textContent=source?
       t("sourceIdentity")+": "+t(source.identity_status)+" · "+t("identityCaution"):"";
+    $("scoped-report-result").textContent=summary?
+      t("source")+": "+String(summary.root_index+1)+" · "+summary.parent+" · "+
+      t("files")+": "+String(summary.counts.file||0)+" · "+
+      t("folders")+": "+String(summary.counts.directory||0)+" · "+
+      t("bytes")+": "+String(summary.logical_file_bytes)+" · "+
+      t("status")+": "+t(summary.inventory_status)+" · "+
+      t("issues")+": "+Object.values(summary.issues).reduce((a,b)=>a+b,0):"";
+    $("scoped-report-note").hidden=!summary;
     $("issue-location").textContent=issueContext?issueContext.parent:"";
     $("issue-results").replaceChildren(...issueRows.map(item=>{
       const row=document.createElement("tr");
@@ -29,6 +38,8 @@ export function createDiagnosticsUI({$,t,make,api,analysis,run,getScanId,getJob,
   }
   function updateControls(busy){
     $("source-status-load").disabled=busy;
+    $("scoped-report-load").disabled=busy||!getScanId();
+    $("issue-category").disabled=busy||!getScanId();
     $("issue-load").disabled=busy||!getScanId();
     $("issue-more").disabled=busy||issueNext===null;
     $("job-events-load").disabled=busy||!getJob();
@@ -43,17 +54,33 @@ export function createDiagnosticsUI({$,t,make,api,analysis,run,getScanId,getJob,
       source=result.roots.find(item=>item.root_index===index)||null;render();
     });
   }
+  async function loadSummary(){
+    await analysis(async()=>{
+      const current=stamp,scan=getScanId(),root=Number($("root").value);
+      const parent=getTerm()?".":getParent();
+      if(!scan)return;
+      summary=null;render();
+      const params=new URLSearchParams({scan_id:scan,root:String(root),parent});
+      const result=await api("/api/scoped-report?"+params.toString());
+      if(current!==stamp||scan!==getScanId()||root!==Number($("root").value))return;
+      summary=result;render();
+    });
+  }
   async function loadIssues(reset){
     await analysis(async()=>{
       const current=stamp,scan=getScanId(),root=Number($("root").value);
       const parent=getTerm()?".":getParent();
       if(!scan)return;
       if(reset){issueRows=[];issueNext=null;issueContext=null;render();}
-      else if(!issueContext||issueContext.scan!==scan||issueContext.root!==root||issueContext.parent!==parent)return;
+      const category=$("issue-category").value.trim();
+      if(!reset&&(!issueContext||issueContext.scan!==scan||issueContext.root!==root||
+          issueContext.parent!==parent||issueContext.category!==category))return;
       const params=new URLSearchParams({scan_id:scan,root:String(root),parent,after:String(issueNext||0),limit:"20"});
+      if(category)params.set("category",category);
       const result=await api("/api/issues?"+params.toString());
-      if(current!==stamp||scan!==getScanId()||root!==Number($("root").value))return;
-      issueContext={scan,root,parent};issueRows.push(...result.items);issueNext=result.next_after;render();
+      if(current!==stamp||scan!==getScanId()||root!==Number($("root").value)||
+          category!==$("issue-category").value.trim())return;
+      issueContext={scan,root,parent,category};issueRows.push(...result.items);issueNext=result.next_after;render();
     });
   }
   async function loadEvents(reset){
@@ -68,6 +95,10 @@ export function createDiagnosticsUI({$,t,make,api,analysis,run,getScanId,getJob,
     });
   }
   $("source-status-load").addEventListener("click",()=>run(loadSource));
+  $("scoped-report-load").addEventListener("click",()=>run(loadSummary));
+  $("issue-category").addEventListener("input",()=>{
+    issueRows=[];issueNext=null;issueContext=null;render();
+  });
   $("issue-load").addEventListener("click",()=>run(()=>loadIssues(true)));
   $("issue-more").addEventListener("click",()=>run(()=>loadIssues(false)));
   $("job-events-load").addEventListener("click",()=>run(()=>loadEvents(true)));

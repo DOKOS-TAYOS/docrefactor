@@ -388,3 +388,13 @@ pattern = "size>=1048576"
 Scan rules evaluate freshly observed regular-file sizes before inventory insertion; directories are not matched by file-size rules and are not pruned by these rules. Read and AI-deny metadata checks use the scoped historical inventory. Any explicit source read must still match the recorded file revision, including size. Unknown non-directory size denies conservatively; no content is opened to learn size. Targeted change hints abstain before leaf inspection if an applicable scan/read size rule cannot be evaluated without new metadata. Historical issue paths with unknown size are redacted; known observed directories can still be selected. Preview reports historical size evidence and unknown-size denials; approval is digest-bound and requires a rescan. Existing exact/path/regex rules remain unchanged.
 
 MIME determined from bytes, ACL-derived decisions, tags and dependencies are not supported restriction types yet. Filename extensions are not verified MIME. They must not be used to grant access, and no content may be read to evaluate a rule that has not already permitted that read. See [policy evidence contract](docs/POLICY_EVIDENCE_CONTRACT.md).
+
+
+## Scoped historical reports and issue filters
+
+```sh
+docrefactor scoped-report synthetic-demo/docrefactor.toml --root 0 --parent engineering
+docrefactor issues synthetic-demo/docrefactor.toml --root 0 --parent engineering --category restricted
+```
+
+The authenticated browser directory report and corresponding API use a selected source and observed directory (or root), include the directory itself and its recorded descendants, and count only observed metadata and recorded issues. A partial inventory remains partial even if the selected subtree has no recorded issues. In search mode these controls cover the selected source, not a search-result subset. Issue category is an optional exact lowercase ASCII code; unknown valid codes return an empty page, not proof of absence. Reuse the same scan, source, parent and category with the issue pagination cursor. Restricted/unknown issue paths remain redacted; arbitrary unobserved directories are rejected. No export or live access verification.
