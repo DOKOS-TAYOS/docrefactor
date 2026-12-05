@@ -38,3 +38,4 @@
 - Reproducible synthetic scale verification and phase timings, with 1,000-file integration in Linux/Windows CI.
 - Private SQLite snapshot backup, integrity verification and non-activating recovery staging with exact manifest digest.
 - SQLite v11 bounded committed scan diagnostics and v10 backup staging compatibility.
+- Separate loopback HTTP security and strict request contracts from server routing; focused security regressions.
