@@ -88,10 +88,14 @@ def report(config: Config, scan_id: str | None = None) -> dict[str, object]:
         total_bytes = db.execute(
             "SELECT COALESCE(SUM(size),0) FROM entries WHERE scan_id=?", (row["id"],),
         ).fetchone()[0]
+        efficiency = db.execute("SELECT * FROM scan_efficiency WHERE scan_id=?", (row["id"],)).fetchone()
         return {
             "scan_id": row["id"], "status": row["status"],
             "started_at": row["started_at"], "finished_at": row["finished_at"],
             "configured_roots": row["root_count"], "counts": counts,
             "logical_file_bytes": total_bytes, "issues": issues,
             "content_coverage": "not_scanned", "acl_coverage": "not_scanned",
+            "metadata_efficiency": ({k: efficiency[k] for k in efficiency.keys() if k != "scan_id"}
+                                    if efficiency else None),
+            "metadata_strategy": "fresh_item_metadata_with_checkpoint_ancestor_cache" if efficiency else "legacy",
         }

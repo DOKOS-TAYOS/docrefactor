@@ -127,6 +127,7 @@ def start_job(config: Config) -> dict[str, object]:
 class Checkpoint:
     def __init__(
         self, db: sqlite3.Connection, config: Config, row: sqlite3.Row,
+        *, cache_ancestors: bool = True,
     ) -> None:
         self.db = db
         self.config = config
@@ -134,6 +135,11 @@ class Checkpoint:
         self.discovered = row["discovered"]
         self.attempted = row["attempted"]
         self.limit_hit = bool(row["limit_hit"])
+        self.cache_ancestors = cache_ancestors
+        self.ancestor_cache: dict[tuple[int, str], tuple[Path, str, list[str], sqlite3.Row, frozenset[tuple[int, int]]]] = {}
+        self.validations = 0
+        self.cache_hits = 0
+        self.revalidations = 0
 
     def issue(self, source: str, relative: str, category: str) -> None:
         self.db.execute(
@@ -149,6 +155,7 @@ class Checkpoint:
     def verify_ancestors(
         self, root: Path, source: str, parts: list[str], expected: sqlite3.Row,
     ) -> frozenset[tuple[int, int]]:
+        self.validations += 1
         # Check the external path to the configured root, then each observed
         # directory in order. Never intentionally traverse an observed link.
         plain_directory(root.parent)
@@ -180,6 +187,37 @@ class Checkpoint:
             keys.add((info.st_dev, info.st_ino))
         return frozenset(keys)
 
+    def ancestors(self, root_index: int, root: Path, source: str, parts: list[str],
+                  expected: sqlite3.Row) -> frozenset[tuple[int, int]]:
+        if not self.cache_ancestors or not parts:
+            return self.verify_ancestors(root, source, parts, expected)
+        key = (root_index, "/".join(parts[:-1]))
+        cached = self.ancestor_cache.get(key)
+        if cached is not None:
+            self.cache_hits += 1
+            return cached[-1]
+        ancestry = self.verify_ancestors(root, source, parts, expected)
+        self.ancestor_cache[key] = (root, source, parts, expected, ancestry)
+        return ancestry
+
+    def revalidate(self) -> None:
+        # Validate all reused ancestor observations before publishing anything.
+        # The savepoint caller discards the entire speculative batch on failure.
+        for root, source, parts, expected, original in self.ancestor_cache.values():
+            self.revalidations += 1
+            if self.verify_ancestors(root, source, parts, expected) != original:
+                raise AuditError("ancestor_changed")
+
+    def record_efficiency(self, *, fallback: bool = False) -> None:
+        self.db.execute(
+            "INSERT INTO scan_efficiency VALUES (?,?,?,?,?) ON CONFLICT(scan_id) DO UPDATE SET "
+            "ancestor_validations=ancestor_validations+excluded.ancestor_validations,"
+            "ancestor_cache_hits=ancestor_cache_hits+excluded.ancestor_cache_hits,"
+            "ancestor_revalidations=ancestor_revalidations+excluded.ancestor_revalidations,"
+            "fallback_checkpoints=fallback_checkpoints+excluded.fallback_checkpoints",
+            (self.scan_id, self.validations, self.cache_hits, self.revalidations, int(fallback)),
+        )
+
     def visit(self, pending: sqlite3.Row) -> None:
         root_index = pending["root_index"]
         root = self.config.roots[root_index]
@@ -194,7 +232,7 @@ class Checkpoint:
         ).fetchone()
         self.attempted += 1
         try:
-            ancestry = self.verify_ancestors(root, source, parts, expected)
+            ancestry = self.ancestors(root_index, root, source, parts, expected)
             path = root.joinpath(*parts)
             info = path.lstat()
         except AuditError as exc:
@@ -278,6 +316,8 @@ class Checkpoint:
                 break
             self.visit(pending)
             self.db.execute("DELETE FROM scan_queue WHERE id=?", (pending["id"],))
+        if self.cache_ancestors:
+            self.revalidate()
         timestamp = now()
         self.db.execute(
             "UPDATE scan_jobs SET discovered=?,attempted=?,limit_hit=?,"
@@ -310,7 +350,23 @@ def step_job(
         if row["state"] == "cancelled":
             raise AuditError("scan_cancelled")
         if row["state"] == "active":
-            Checkpoint(db, config, row).run(batch_size)
+            checkpoint = Checkpoint(db, config, row)
+            db.execute("SAVEPOINT cached_checkpoint")
+            try:
+                checkpoint.run(batch_size)
+            except (AuditError, OSError):
+                db.execute("ROLLBACK TO cached_checkpoint")
+                db.execute("RELEASE cached_checkpoint")
+                conservative = Checkpoint(db, config, row, cache_ancestors=False)
+                conservative.run(batch_size)
+                # Account for the discarded speculative work too.
+                conservative.validations += checkpoint.validations
+                conservative.cache_hits += checkpoint.cache_hits
+                conservative.revalidations += checkpoint.revalidations
+                conservative.record_efficiency(fallback=True)
+            else:
+                db.execute("RELEASE cached_checkpoint")
+                checkpoint.record_efficiency()
         return _summary(_job(db, config, scan_id))
 
 
