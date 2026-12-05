@@ -417,3 +417,11 @@ python -m docrefactor.scale_benchmark synthetic-1m --files 1000000 --modify-ever
 ```
 
 Separate offline synthetic benchmark for two complete scans, bounded fixture validation, exact manifest hashes, phase times, process peak memory, process I/O counters and database size. Requires a new workspace and sufficient estimated free space. Large profiles are not run by default and have not yet been measured. See [scale benchmark contract](docs/SCALE_BENCHMARK.md).
+
+## Synthetic gold corpus evaluation
+
+```sh
+python -m docrefactor.corpus_benchmark synthetic-gold-v1
+```
+
+Creates only a new fictional workspace and evaluates the existing extraction pipeline against independent document-level labels, status/reference expectations and source byte hashes. Reports precision, observed/all-positive recall, abstention and per-format/locale metrics. See [gold corpus and candidate evaluation contract](docs/GOLD_CORPUS.md). No third-party candidate is enabled or approved.
