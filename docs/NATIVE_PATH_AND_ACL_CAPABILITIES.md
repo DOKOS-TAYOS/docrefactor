@@ -1,0 +1,33 @@
+# Native path, identity and ACL capability contract
+
+B2, initial bounded increment. Applies to trusted static synthetic or prepared read-only copies on Windows/Linux only. This contract does not certify local filesystem type, effective rights, complete alias detection, or malicious concurrent-filesystem isolation.
+
+## Native observations and limits
+
+| Surface | Supported observation or decision | Explicit limit |
+|---|---|---|
+| Root selection | Canonical paths, lexical overlap, nonzero observed device/inode equality, no symlink/reparse traversal | Same-device bind mounts, mapped drives, SMB and alias completeness unknown; identity matching does not prove continuity |
+| Inventory | Fresh metadata and relative-path IDs; junctions/reparse points and symlinks are recorded but not followed; foreign-device directories and files produce partial coverage | Paths and logical byte counts are not physical object IDs; no complete snapshot or provider identity |
+| Path spelling | Preserve enumerated spelling; deny matching conservatively casefolds on Windows; targeted hints reject ambiguous Windows spelling | No Unicode normalization or universal case equivalence; unsupported filenames/paths may abstain; long paths depend on native platform limits |
+| Explicit content | Check observed ancestor identities and device; require matching leaf metadata, single link, and path/handle revision around reads | No crossing observed device boundaries; same-device aliases and transient races not ruled out; hardlinks abstain |
+| Targeted changes | Bounded explicit paths, observed parents, root/leaf device and repeated metadata | Partial coverage only; unvisited paths, content equality and provider change tokens unknown |
+| Native permissions | Explicit page-bounded Linux mode/UID/GID/ACL xattrs or Windows owner/group/DACL observation, repeated with revision checks | No effective access, group expansion, share ACL, SACL, authority or verified rights; missing or unsupported observations are not clearance |
+| Duplicate/version evidence | Bounded read under current operation policy; no removal eligibility | Unknown ACL, dependencies, lineage and alias completeness remain blockers |
+
+A reported foreign-device regular file may remain visible as historical metadata, but the inventory is partial and its content is not opened. A previously observed foreign-device ancestor is also rejected even if its device/inode still match. This does not identify bind mounts on the same device. Do not equate any device ID with local or network filesystem status.
+
+## Synthetic case matrix
+
+| Case | Expected ground truth and acceptance | Current status |
+|---|---|---|
+| Root replacement / overlap / repeated identity | Reject or report changed; no new workspace on rejected preview | Existing source and reconciliation tests; additional alias cases open |
+| Symlink / reparse point / junction | No traversal; partial if encountered | Existing link guards; explicit Windows junction fixture pending |
+| File on different device | Inventory partial, mount_boundary issue, no explicit content open | New simulated native stat regression, CI pending |
+| Previously observed foreign-device ancestor | Reject before descendant content access | New synthetic metadata regression, CI pending |
+| Hardlinks | Count logical names, no duplicate read/removal eligibility | Existing duplicate tests; cross-root alias matrix pending |
+| Unicode composition, case variants and long paths | Preserve distinct observed paths; reject ambiguous targeted paths; unsupported cases visible as coverage gaps | Expanded native fixture matrix pending |
+| Inaccessible file or directory | Record safe category and partial coverage; never infer absence or access | Native ACL and error fixtures partial; expanded OS cases pending |
+| Network interruption / unstable observations | Abstain and preserve committed checkpoint; never publish inferred completeness | Simulated interruption/restart and network capability acceptance pending |
+| ACL absent / unsupported / changing | Distinguish observation states, no effective rights or clearance | Existing native ACL and revision tests; broader native and mocked matrix pending |
+
+No real data, real SMB server, privileged mount, external inference, dependency addition, schema change or source mutation is required for this increment. Native fixture support must be recorded as exercised, skipped or unsupported; mocks are not live-provider acceptance. Restriction grammar expansion remains a subsequent B2 increment.

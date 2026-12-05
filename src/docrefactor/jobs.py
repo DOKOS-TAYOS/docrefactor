@@ -321,6 +321,8 @@ class Checkpoint:
         if kind != "directory":
             if kind in {"link", "unsupported"}:
                 self.issue(source, relative, "not_followed_" + kind)
+            elif str(info.st_dev) != expected["device"]:
+                self.issue(source, relative, "mount_boundary")
             return
         if depth >= self.config.max_depth:
             self.issue(source, relative, "depth_limit")

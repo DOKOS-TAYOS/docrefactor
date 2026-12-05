@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -11,7 +12,7 @@ from unittest.mock import patch
 
 from docrefactor.core import AuditError, load_config
 from docrefactor.demo import CONFIG, initialize
-from docrefactor.duplicates import cross_fingerprint, duplicates, fingerprint
+from docrefactor.duplicates import cross_fingerprint, duplicates, fingerprint, verified_path
 from docrefactor.inventory import scan
 
 
@@ -112,3 +113,56 @@ pattern = "engineering/project-a/report-copy.txt"
             self.assertNotEqual(cross_fingerprint(path), cross_fingerprint(handle))
         with patch("docrefactor.duplicates.WINDOWS", False):
             self.assertNotEqual(cross_fingerprint(path), cross_fingerprint(handle))
+
+    def test_foreign_device_file_is_partial_and_never_opened(self) -> None:
+        target = self.folder / "report-copy.txt"
+        original_lstat = Path.lstat
+        actual = target.lstat()
+        fields = {name: getattr(actual, name) for name in dir(actual)
+                  if name.startswith("st_")}
+        fields["st_dev"] = self.root.stat().st_dev + 1
+        foreign = SimpleNamespace(**fields)
+
+        def observed(path: Path, *args: object, **kwargs: object) -> os.stat_result:
+            if path == target:
+                return foreign
+            return original_lstat(path, *args, **kwargs)
+
+        with patch.object(Path, "lstat", autospec=True, side_effect=observed):
+            inventory = scan(self.cfg)
+            self.assertEqual(inventory["status"], "partial", inventory)
+            self.assertEqual(inventory["issues"]["mount_boundary"], 1)
+            with patch("docrefactor.duplicates.os.open", wraps=os.open) as open_file:
+                result = duplicates(self.cfg, confirm_read=True)
+            self.assertNotIn(target, [call.args[0] for call in open_file.call_args_list])
+            self.assertEqual(result["groups"], [])
+            self.assertEqual(result["issues"]["mount_boundary"], 1)
+            self.assertEqual(result["status"], "partial")
+        self.assertEqual(target.lstat().st_dev, actual.st_dev)
+
+    def test_verified_path_refuses_observed_foreign_ancestor(self) -> None:
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.row_factory = sqlite3.Row
+        db.execute("CREATE TABLE entries (scan_id, source_id, relative_path, kind, device, inode)")
+        original_lstat = Path.lstat
+        for relative in (".", "engineering", "engineering/project-a"):
+            info = (self.root / relative).lstat()
+            device = info.st_dev + (1 if relative == "engineering/project-a" else 0)
+            db.execute("INSERT INTO entries VALUES (?,?,?,?,?,?)",
+                       ("scan", "source", relative, "directory", str(device), str(info.st_ino)))
+        actual = self.folder.lstat()
+        fields = {name: getattr(actual, name) for name in dir(actual)
+                  if name.startswith("st_")}
+        fields["st_dev"] = actual.st_dev + 1
+        foreign = SimpleNamespace(**fields)
+
+        def observed(path: Path, *args: object, **kwargs: object) -> os.stat_result:
+            if path == self.folder:
+                return foreign
+            return original_lstat(path, *args, **kwargs)
+
+        with patch.object(Path, "lstat", autospec=True, side_effect=observed):
+            with self.assertRaisesRegex(AuditError, "mount_boundary"):
+                verified_path(db, "scan", self.root, "source",
+                              "engineering/project-a/report.txt")

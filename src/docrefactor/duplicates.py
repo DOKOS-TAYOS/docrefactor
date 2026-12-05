@@ -77,6 +77,7 @@ def matches(info: os.stat_result, row: sqlite3.Row) -> bool:
 
 def verified_path(
     db: sqlite3.Connection, scan_id: str, root: Path, source: str, relative: str,
+    *, leaf_device: str | None = None,
 ) -> Path:
     parts = relative.split("/")
     if any(not p or p in {".", ".."} or "\\" in p or "\x00" in p
@@ -85,6 +86,7 @@ def verified_path(
     # Verify every directory against the observed snapshot. No symlink/reparse
     # traversal is permitted. This does not close all concurrent rename races.
     plain_directory(root)
+    root_device: str | None = None
     for index in range(len(parts)):
         parent = root.joinpath(*parts[:index])
         rel = "/".join(parts[:index]) or "."
@@ -101,6 +103,13 @@ def verified_path(
             or str(info.st_dev) != observed["device"]
         ):
             raise AuditError("directory_revision_changed")
+        device = str(info.st_dev)
+        if index == 0:
+            root_device = device
+            if leaf_device is not None and leaf_device != root_device:
+                raise AuditError("mount_boundary")
+        elif device != root_device:
+            raise AuditError("mount_boundary")
     path = root.joinpath(*parts)
     if root not in path.parents:
         raise AuditError("unsupported_path")
@@ -111,7 +120,8 @@ def verified_path(
 def verified_open(
     db: sqlite3.Connection, scan_id: str, root: Path, source: str, row: sqlite3.Row,
 ) -> Iterator[BinaryIO]:
-    path = verified_path(db, scan_id, root, source, row["relative_path"])
+    path = verified_path(db, scan_id, root, source, row["relative_path"],
+                         leaf_device=row["device"])
     before = path.lstat()
     if not matches(before, row):
         raise AuditError("file_revision_changed")
@@ -134,7 +144,8 @@ def verified_open(
             raise AuditError("file_handle_path_mismatch")
         yield stream
         after = os.fstat(stream.fileno())
-        verified_path(db, scan_id, root, source, row["relative_path"])
+        verified_path(db, scan_id, root, source, row["relative_path"],
+                      leaf_device=row["device"])
         current = path.lstat()
         if fingerprint(after) != fingerprint(opened):
             raise AuditError("file_handle_changed_during_read")
