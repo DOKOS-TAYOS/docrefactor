@@ -52,11 +52,23 @@ def pdf_availability() -> str:
     return "available"
 
 
-def extraction_capabilities() -> dict[str, object]:
+def isolation_rejection(config: Config, adapter: str) -> str | None:
+    """Static admission only; never claim the kernel is available from this check."""
+    if config.extraction_isolation is None:
+        return None
+    if config.extraction_isolation != LINUX_TEXT_PROFILE or adapter not in {"text", "markdown"}:
+        return "unsupported_extraction_isolation_profile"
+    if not platform_supported():
+        return "text_isolation_platform_unsupported"
+    return None
+
+
+def extraction_capabilities(config: Config | None = None) -> dict[str, object]:
     pdf_status = pdf_availability()
     return {
         "available_extensions": sorted(ext for ext, adapter in ADAPTERS.items()
-                                       if adapter != "pdf" or pdf_status == "available"),
+                                       if (adapter != "pdf" or pdf_status == "available")
+                                       and (config is None or isolation_rejection(config, adapter) is None)),
         "pdf_status": pdf_status,
         "max_file_bytes": MAX_BYTES,
         "worker_seconds": WORKER_SECONDS,
@@ -66,6 +78,8 @@ def extraction_capabilities() -> dict[str, object]:
         "os_sandbox": False,
         "experimental_text_isolation_profile": LINUX_TEXT_PROFILE if platform_supported() else None,
         "experimental_text_isolation_active": False,
+        "required_extraction_isolation": config.extraction_isolation if config is not None else None,
+        "isolation_availability": "requires_per_read_probe" if config is not None and config.extraction_isolation is not None else "not_required",
     }
 
 
@@ -107,7 +121,7 @@ def run_worker(raw: bytes, adapter: str, *, isolation: str | None = None) -> dic
     if not isinstance(result, dict):
         raise AuditError("extraction_worker_failed")
     error = result.get("error")
-    if isinstance(error, str) and error in FORMAT_ERRORS | {
+    if set(result) == {"error"} and isinstance(error, str) and error in FORMAT_ERRORS | {
         "file_size_limit", "unsupported_text_encoding", "unsupported_control_characters",
     }:
         raise AuditError(error)
@@ -221,6 +235,9 @@ def extract_in_snapshot(db: sqlite3.Connection, config: Config, item_id: str, *,
     adapter = ADAPTERS.get(suffix)
     if adapter is None:
         raise AuditError("unsupported_extraction_format")
+    rejection = isolation_rejection(config, adapter)
+    if rejection is not None:
+        raise AuditError(rejection)
     if adapter == "pdf":
         availability = pdf_availability()
         if availability != "available":
@@ -233,9 +250,15 @@ def extract_in_snapshot(db: sqlite3.Connection, config: Config, item_id: str, *,
     ).fetchone()
     if root_row is None or root_row["device"] != row["device"]:
         raise AuditError("mount_boundary")
+    if config.extraction_isolation is not None:
+        # Probe the exact profile with empty bytes before opening the source.
+        # The real child must independently confine itself again. A successful
+        # probe is not cached or treated as a guarantee of later setup.
+        run_worker(b"", adapter, isolation=config.extraction_isolation)
     with verified_open(db, scan_id, root, source, row) as stream:
         raw = read_exact(stream, row["size"])
-    data = run_worker(raw, adapter)
+    data = (run_worker(raw, adapter, isolation=config.extraction_isolation)
+            if config.extraction_isolation is not None else run_worker(raw, adapter))
     refs = [resolve_reference(db, config, scan_id, source, root_index, relative, ref)
             for ref in data["references"]]
     complex_format = adapter in COMPLEX_ADAPTERS
@@ -254,6 +277,8 @@ def extract_in_snapshot(db: sqlite3.Connection, config: Config, item_id: str, *,
         "item_id": item_id, "observed_at": now(),
         "adapter": adapter + ("_partial_v1" if complex_format else "_utf8_v1"),
         **coverage,
+        **({"extraction_isolation": config.extraction_isolation}
+           if config.extraction_isolation is not None else {}),
         "bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest(),
         "characters": data["characters"], "lines": data["lines"],
         "signals": data["signals"], "sensitivity": "unclassified",

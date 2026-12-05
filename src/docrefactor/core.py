@@ -24,6 +24,7 @@ OPERATIONS: Final = frozenset({
 })
 SUPPORTED_OPERATIONS: Final = frozenset({"scan", "read"})
 MAX_METADATA_SIZE: Final = 2**63 - 1
+EXTRACTION_ISOLATION_PROFILE: Final = "linux_x86_64_text_v1"
 
 
 def size_condition(pattern: str) -> tuple[str, int]:
@@ -115,6 +116,7 @@ class Config:
     restrictions: tuple[Restriction, ...] = ()
     policies: tuple[PolicyRule, ...] = ()
     managed_revision: int = 0
+    extraction_isolation: str | None = None
 
     @property
     def root_binding(self) -> str:
@@ -155,6 +157,8 @@ class Config:
         if (any(r.kind == "metadata" for r in self.restrictions)
                 or any(p.restriction.kind == "metadata" for p in self.policies)):
             value["metadata_size_semantics"] = 1
+        if self.extraction_isolation is not None:
+            value["extraction_isolation"] = self.extraction_isolation
         if self.managed_revision:
             value["managed_revision"] = self.managed_revision
         return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
@@ -241,7 +245,7 @@ def load_config(path: Path) -> Config:
         raw = tomllib.load(stream)
     allowed = {
         "schema_version", "roots", "max_depth", "max_entries",
-        "cloud_enabled", "source_writes_enabled", "exclude", "deny",
+        "cloud_enabled", "source_writes_enabled", "exclude", "deny", "extraction_isolation",
     }
     if set(raw) - allowed or type(raw.get("schema_version")) is not int:
         raise AuditError("invalid_config")
@@ -251,6 +255,9 @@ def load_config(path: Path) -> Config:
         raise AuditError("cloud_disabled")
     if raw.get("source_writes_enabled", False) is not False:
         raise AuditError("source_writes_disabled")
+    isolation = raw.get("extraction_isolation")
+    if "extraction_isolation" in raw and isolation != EXTRACTION_ISOLATION_PROFILE:
+        raise AuditError("unsupported_extraction_isolation_profile")
     roots = raw.get("roots")
     if not isinstance(roots, list) or not roots:
         raise AuditError("roots_required")
@@ -283,6 +290,7 @@ def load_config(path: Path) -> Config:
         tuple(selected), state, depth, entries,
         parse_restrictions(raw.get("exclude", [])),
         parse_policies(raw.get("deny", []), len(selected)),
+        extraction_isolation=isolation,
     )
     from .storage import read_managed_policies
 

@@ -141,7 +141,7 @@ def create_app(config_path: Path, token: str, port: int = 8765) -> ASGIApp:
             "roots": [{"index": n, "name": root.name or f"Root {n + 1}"}
                       for n, root in enumerate(cfg.roots)],
             "restriction_count": len(cfg.restrictions),
-            "extraction": extraction_capabilities(),
+            "extraction": extraction_capabilities(cfg),
             "sensitivity_review": review_capabilities(),
             "change_sources": change_capabilities(),
             "cloud_enabled": False, "source_writes_enabled": False,

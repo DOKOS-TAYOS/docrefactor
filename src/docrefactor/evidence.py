@@ -208,7 +208,7 @@ def review(config: Config, item_id: str, evidence_digest: str, label: str, *,
         # or adapter/result requires a new observation, even if size/mtime agree.
         keys = ("sha256", "adapter", "signals", "references", "references_truncated",
                 "reference_coverage", "sensitivity_coverage", "content_coverage",
-                "format_details", "coverage_gaps")
+                "format_details", "coverage_gaps", "extraction_isolation")
         if any(prior.get(k) != fresh.get(k) for k in keys):
             raise AuditError("evidence_revision_changed")
         db.execute(

@@ -9,9 +9,62 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from docrefactor.core import AuditError
+from docrefactor.core import AuditError, load_config
+from docrefactor.demo import CONFIG, initialize
+from docrefactor.inventory import scan
+from docrefactor.query import page
+from docrefactor.evidence import record, get_evidence, review
+from docrefactor import extraction_batch as batch
+from docrefactor.extraction import extract, extraction_capabilities
 from docrefactor.extraction import run_worker
 from docrefactor.linux_text_isolation import PROFILE, platform_supported
+
+
+class PolicyFixture(unittest.TestCase):
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.workspace = Path(temp.name).resolve() / "workspace"
+        initialize(self.workspace)
+        self.path = self.workspace / "docrefactor.toml"
+        self.root = self.workspace / "copy"
+        (self.root / "sample.md").write_bytes(b"password=fictional\n[ref](target.txt)")
+        (self.root / "target.txt").write_bytes(b"synthetic")
+        (self.root / "sample.pdf").write_bytes(b"fictional unsupported")
+        self.default = load_config(self.path)
+        self.path.write_text(CONFIG + f'extraction_isolation = "{PROFILE}"\n', encoding="utf-8")
+        self.cfg = load_config(self.path)
+        self.scan_id = scan(self.cfg)["scan_id"]
+        self.items = {row["relative_path"]: row["item_id"] for row in page(self.cfg, 0)["items"]}
+
+
+class IsolationPolicyTests(PolicyFixture):
+    def test_scope_and_strict_profile_config(self) -> None:
+        self.assertNotEqual(self.default.scope_digest, self.cfg.scope_digest)
+        self.assertEqual(self.cfg.extraction_isolation, PROFILE)
+        self.assertEqual(load_config(self.path).scope_digest, self.cfg.scope_digest)
+        for value in ('"unknown"', 'false', '1'):
+            self.path.write_text(CONFIG + f"extraction_isolation = {value}\n", encoding="utf-8")
+            with self.assertRaisesRegex(AuditError, "unsupported_extraction_isolation_profile"):
+                load_config(self.path)
+
+    def test_preflight_fails_before_source_open_and_preview_is_metadata_only(self) -> None:
+        with patch("docrefactor.extraction.platform_supported", return_value=True), \
+                patch("docrefactor.extraction.verified_open") as reader, \
+                patch("docrefactor.extraction.run_worker", side_effect=AuditError("extraction_worker_failed")) as worker:
+            with self.assertRaisesRegex(AuditError, "unsupported_extraction_isolation_profile"):
+                extract(self.cfg, self.items["sample.pdf"], confirm_read=True)
+            proposal = batch.preview(self.cfg, self.scan_id, [self.items["sample.md"], self.items["sample.pdf"]])
+            self.assertEqual(proposal["required_extraction_isolation"], PROFILE)
+            self.assertEqual(proposal["items"][1]["reason"], "unsupported_extraction_isolation_profile")
+            self.assertEqual(proposal["items"][0]["status"], "pending")
+            worker.assert_not_called()
+            self.assertEqual(extraction_capabilities(self.cfg)["available_extensions"], [".markdown", ".md", ".txt"])
+            with self.assertRaisesRegex(AuditError, "extraction_worker_failed"):
+                extract(self.cfg, self.items["sample.md"], confirm_read=True)
+            worker.assert_called_once_with(b"", "markdown", isolation=PROFILE)
+            reader.assert_not_called()
+        self.assertEqual(get_evidence(self.cfg, self.items["sample.md"])["status"], "not_observed")
 
 
 class IsolationAdmissionTests(unittest.TestCase):
@@ -91,3 +144,25 @@ print('kernel_isolation_probe_passed abi=' + str(abi))
             self.assertEqual(proc.returncode, 0, proc.stderr.decode(errors="replace"))
             self.assertIn(b"kernel_isolation_probe_passed abi=", proc.stdout)
             self.assertEqual(path.read_bytes(), b"fictional")
+
+
+@unittest.skipUnless(os.environ.get("DOCREFACTOR_TEST_LINUX_ISOLATION") == "1",
+                     "explicit mandatory Linux isolation CI profile")
+class LinuxPolicyIntegrationTests(PolicyFixture):
+    def test_actual_evidence_review_and_batch_bind_profile(self) -> None:
+        item = self.items["sample.md"]
+        value = record(self.cfg, item, confirmed=True)
+        self.assertEqual(value["observation"]["extraction_isolation"], PROFILE)
+        self.assertFalse(value["egress_authorized"])
+        self.assertEqual(get_evidence(self.cfg, item), value)
+        reviewed = review(self.cfg, item, value["evidence_digest"], "S3", confirmed=True)
+        self.assertEqual(reviewed["review"]["label"], "S3")
+        selected = [item, self.items["sample.pdf"]]
+        proposal = batch.preview(self.cfg, self.scan_id, selected)
+        job = batch.start(self.cfg, self.scan_id, selected, proposal["approval_digest"], confirmed=True)
+        self.assertEqual(job["required_extraction_isolation"], PROFILE)
+        result = batch.step(self.cfg, job["batch_id"], confirmed=True, expected_ordinal=0)
+        self.assertEqual(result["counts"]["completed"], 1)
+        self.assertEqual(result["counts"]["rejected"], 1)
+        self.assertEqual(get_evidence(self.cfg, item)["observation"]["extraction_isolation"], PROFILE)
+        self.assertFalse(result["eligible_for_removal"])

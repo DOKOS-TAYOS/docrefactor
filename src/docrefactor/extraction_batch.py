@@ -18,7 +18,7 @@ from typing import Sequence
 from .change_source import active_scan
 from .core import AuditError, Config
 from .evidence import record_in_snapshot
-from .extraction import ADAPTERS, MAX_BYTES, pdf_availability
+from .extraction import ADAPTERS, MAX_BYTES, isolation_rejection, pdf_availability
 from .inventory import now, select_scan, source_id
 from .storage import assert_policy_current, database
 
@@ -76,6 +76,8 @@ def _preview(db: sqlite3.Connection, config: Config, scan_id: str,
             reason = "unsupported_extraction_item"
         elif adapter is None:
             reason = "unsupported_extraction_format"
+        elif (rejection := isolation_rejection(config, adapter)) is not None:
+            reason = rejection
         elif adapter == "pdf" and pdf_availability() != "available":
             reason = pdf_availability()
         elif type(row["size"]) is not int or not 0 <= row["size"] <= MAX_BYTES:
@@ -93,6 +95,8 @@ def _preview(db: sqlite3.Connection, config: Config, scan_id: str,
         "status": "preview", "contract_version": CONTRACT_VERSION, "scan_id": scan_id,
         "scope_digest": config.scope_digest, "root_index": root_index,
         "inventory_status": snapshot["status"], "items": rows, "approved_bytes": total,
+        **({"required_extraction_isolation": config.extraction_isolation}
+           if config.extraction_isolation is not None else {}),
         "source_contents_read": False, "source_modified": False, "state_modified": False,
         "egress_authorized": False, "eligible_for_removal": False,
     }
@@ -137,6 +141,8 @@ def _result(db: sqlite3.Connection, config: Config, job: sqlite3.Row) -> dict[st
         "resume_allowed": state == "active" and current and not active_scan(db, config)
                           and job["contract_version"] == CONTRACT_VERSION,
         "coverage": "approved_selected_items_only", "freshness": "historical_observations_only",
+        **({"required_extraction_isolation": config.extraction_isolation}
+           if config.extraction_isolation is not None else {}),
         "complete_inventory_coverage": False, "dependency_absence_proven": False,
         "source_modified": False, "egress_authorized": False, "eligible_for_removal": False,
     }
