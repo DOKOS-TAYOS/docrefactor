@@ -179,9 +179,18 @@ export function createEvidenceUI({$, t, make, metric, api, analysis, run, render
     const body={...evidenceBody(ctx),evidence_digest:savedData.evidence_digest,label:$("review-label").value,tags};
     if(reviewEditing)body.previous_review_id=savedData.review.review_id;
     await analysis(async()=>{
-      const result=await api("/api/evidence/review",body);
-      if(stamp!==savedEpoch||ctx.root!==Number($("root").value))return;
-      savedData=result;resetReviewEditor(result.review);clearReviewHistory();renderSaved();
+      try{
+        const result=await api("/api/evidence/review",body);
+        if(stamp!==savedEpoch||ctx.root!==Number($("root").value))return;
+        savedData=result;resetReviewEditor(result.review);clearReviewHistory();renderSaved();
+      }catch(error){
+        if(stamp===savedEpoch&&["stale_evidence_digest","stale_evidence_scan","stale_previous_review",
+          "evidence_already_reviewed","evidence_revision_changed","unknown_item_for_current_scope",
+          "read_restricted","no_scan_for_current_scope","stale_policy_revision"].includes(error.message)){
+          clearSaved();clearDependencies();
+        }
+        throw error;
+      }
     });
   }
   function editReview(){

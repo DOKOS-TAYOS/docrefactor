@@ -410,3 +410,69 @@ class BrowserTests(unittest.TestCase):
                 "button", name="Saved evidence").click()
             expect(page.locator("#saved-status")).to_contain_text("No observation saved")
             self.assertEqual(outside, [])
+
+    def browser_post(self, page, path: str, data: dict) -> dict:
+        """Simulate an intervening authorized operation in the same session."""
+        result = page.evaluate("""async ({path, data}) => {
+            const session = await fetch('/api/session').then(r => r.json());
+            const response = await fetch(path, {method: 'POST',
+                headers: {'Content-Type': 'application/json', 'X-CSRF-Token': session.csrf},
+                body: JSON.stringify(data)});
+            return {status: response.status, data: await response.json()};
+        }""", {"path": path, "data": data})
+        self.assertEqual(result["status"], 200, result)
+        return result["data"]
+
+    def test_intervening_observation_blocks_stale_review_and_clears_editor(self) -> None:
+        with self.browser_case(active=False) as (page, token, dialogs, outside, _):
+            self.login(page, token)
+            page.locator("#term").fill("report-copy.txt")
+            page.get_by_role("button", name="Search", exact=True).click()
+            row = page.locator("#entries tr").filter(has_text="report-copy.txt")
+            row.get_by_role("button", name="Saved evidence").click()
+            expect(page.locator("#saved-status")).to_contain_text("No observation saved")
+            with page.expect_response(lambda response: response.url.endswith("/api/evidence/record")) as pending:
+                page.locator("#saved-record").click()
+            initial = pending.value.json()
+            expect(page.locator("#saved-digest")).to_contain_text(initial["evidence_digest"])
+            request = pending.value.request.post_data_json
+            replacement = self.browser_post(page, "/api/evidence/record", request)
+            self.assertNotEqual(initial["evidence_digest"], replacement["evidence_digest"])
+            page.locator("#review-label").select_option("S3")
+            with page.expect_response(lambda response: response.url.endswith("/api/evidence/review")) as rejected:
+                page.locator("#review-submit").click()
+            self.assertEqual(rejected.value.status, 409)
+            self.assertEqual(rejected.value.json()["error"], "stale_evidence_digest")
+            expect(page.locator("#message")).to_contain_text("stale_evidence_digest")
+            expect(page.locator("#saved-evidence-panel")).to_be_hidden()
+            expect(page.locator("#saved-digest")).to_be_empty()
+            expect(page.locator("#review-tags")).to_be_empty()
+            row.get_by_role("button", name="Saved evidence").click()
+            expect(page.locator("#saved-digest")).to_contain_text(replacement["evidence_digest"])
+            expect(page.locator("#saved-review")).to_contain_text("Awaiting human review")
+            self.assertEqual(dialogs, ["confirm", "confirm"])
+            self.assertEqual(outside, [])
+
+    def test_intervening_scan_blocks_stale_policy_preview_and_clears_workspace(self) -> None:
+        with self.browser_case(active=False) as (page, token, dialogs, outside, _):
+            self.login(page, token)
+            page.locator("#policy-operation").select_option("read")
+            page.locator("#policy-kind").select_option("subtree")
+            page.locator("#policy-pattern").fill("engineering/project-a")
+            page.locator("#policy-preview").click()
+            expect(page.locator("#policy-approve")).to_be_enabled()
+            self.browser_post(page, "/api/scan", {})
+            with page.expect_response(lambda response: response.url.endswith("/api/policies/approve")) as rejected:
+                page.locator("#policy-approve").click()
+            self.assertEqual(rejected.value.status, 409)
+            self.assertEqual(rejected.value.json()["error"], "stale_policy_preview")
+            expect(page.locator("#login")).to_be_visible()
+            expect(page.locator("#policy-digest")).to_be_empty()
+            expect(page.locator("#entries")).to_be_empty()
+            expect(page.locator("#saved-digest")).to_be_empty()
+            expect(page.locator("#message")).to_contain_text("policy preview is no longer current")
+            page.reload()
+            expect(page.locator("#workspace")).to_be_visible()
+            expect(page.locator("#policy-revision")).to_contain_text("Managed revision: 0")
+            self.assertEqual(dialogs, ["confirm"])
+            self.assertEqual(outside, [])

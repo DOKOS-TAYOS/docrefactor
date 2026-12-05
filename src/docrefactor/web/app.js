@@ -245,6 +245,14 @@ async function approvePolicy(){
     $("compare-base").replaceChildren();$("compare-target").replaceChildren();
     await refreshPolicies();await refreshJobs();await refresh();await refreshHistory();
     msg(t("approvedRescan"));
+  }catch(error){
+    if(epoch===sessionEpoch&&["stale_policy_preview","stale_policy_revision","no_scan_for_current_scope","policy_already_present"].includes(error.message)){
+      // The visible inventory may belong to a superseded scope or scan.
+      // Clear it, rather than allowing another approval of stale evidence.
+      showLogin();msg(t("stalePolicyReload"));
+      return;
+    }
+    throw error;
   }finally{if(epoch===sessionEpoch){operation=null;renderJob();}}
 }
 function clearComparison(){
