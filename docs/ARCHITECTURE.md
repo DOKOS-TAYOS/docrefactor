@@ -73,3 +73,15 @@ Path-based observation requires trusted static copies; ACL changes after the
 observation, share permissions, non-POSIX security mechanisms and effective
 rights are outside this evidence. See https://man7.org/linux/man-pages/man5/acl.5.html
 and https://learn.microsoft.com/en-us/windows/win32/api/securitybaseapi/nf-securitybaseapi-getfilesecurityw.
+
+The first text adapter operates on one selected item ID in the current
+scope-bound inventory, using revision-checked reads and an explicit byte
+limit. Trusted parser code runs in a separate Python process with a bounded
+input, minimal environment and a parser deadline, not a hardened OS sandbox.
+It returns counts and bounded inline Markdown reference candidates; only
+observed, read-permitted relative targets can resolve to item IDs. No raw
+reference destinations or matched secret values leave the local analysis
+result. No model, network fetch, persistence of extracted content or
+authorization decision. Text signal counts are heuristics, never clearance.
+No PDF/Office/OCR/archive/HTML parsing yet; full adapters require additional
+format coverage, isolation and adversarial tests.

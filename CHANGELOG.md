@@ -18,3 +18,4 @@
 - Append-only managed deny approvals in SQLite v4, exact preview binding, root binding and stale policy revision rejection.
 - Bilingual browser denial editor with scoped preview/approval, local view invalidation and completed-snapshot visual comparison.
 - Bounded explicit native owner/group/ACL observation for Linux and Windows, with revision checks and authenticated API.
+- Preliminary local UTF-8 text/Markdown extraction, bounded process parser, limited references and heuristic sensitivity signals without content persistence or external access.

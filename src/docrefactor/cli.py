@@ -15,6 +15,7 @@ from . import __version__
 from .core import AuditError, Capabilities, load_config
 from .demo import initialize
 from .duplicates import duplicates
+from .extraction import extract
 from .inventory import report, scan
 from .jobs import cancel_job, job_status, list_jobs, start_job, step_job
 from .query import page
@@ -64,6 +65,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     compare_parser.add_argument("--root", type=int, default=0)
     compare_parser.add_argument("--after", default="")
     compare_parser.add_argument("--limit", type=int, default=100)
+    extract_parser = sub.add_parser("extract")
+    extract_parser.add_argument("path", type=Path)
+    extract_parser.add_argument("item_id")
+    extract_parser.add_argument("--root", type=int, default=0)
+    extract_parser.add_argument("--scan-id")
+    extract_parser.add_argument("--confirm-read", action="store_true")
+    extract_parser.add_argument("--max-file-bytes", type=int, default=1024**2)
     acl_parser = sub.add_parser("permissions")
     acl_parser.add_argument("path", type=Path)
     acl_parser.add_argument("--confirm-inspect", action="store_true")
@@ -129,6 +137,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 result = compare(
                     config, args.base_id, args.target_id, root_index=args.root,
                     after=args.after, limit=args.limit,
+                )
+            elif args.command == "extract":
+                result = extract(
+                    config, args.item_id, root_index=args.root, scan_id=args.scan_id,
+                    confirm_read=args.confirm_read, max_file_bytes=args.max_file_bytes,
                 )
             elif args.command == "permissions":
                 result = permissions(

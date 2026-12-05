@@ -151,3 +151,26 @@ server-policy or account/group-membership evaluation. Read-denied entries
 are not inspected. No removal or ACL equivalence claim is made. The API
 POST /api/permissions requires session authentication, CSRF and confirmation.
 Keep these sensitive reports local.
+
+## Preliminary local text analysis
+
+Use the item_id from the inventory search/tree and explicitly approve a
+single-file read:
+
+```sh
+docrefactor search synthetic-demo/docrefactor.toml notes.md
+docrefactor extract synthetic-demo/docrefactor.toml ITEM_ID --confirm-read
+```
+
+The current adapter only accepts inventoried .txt, .md and .markdown files
+with strict UTF-8 (optional BOM), at most 1 MiB. It uses revision-verified
+read-only access, passes bytes to a trusted separate Python process with a
+10-second parser deadline and returns counts, a SHA-256 digest, limited inline
+Markdown reference observations and heuristic counts of email patterns,
+credential assignments and private-key markers. It does not expose extracted
+text or raw reference destinations, store content, fetch links, classify
+sensitivity, grant egress or evaluate whether a file can be removed. The
+parser is not a full Markdown or DLP implementation and is not an OS sandbox.
+Read-denied files/targets, unknown inventory entries, hardlinks, oversized
+files and unsupported encodings/formats are rejected or marked unresolved.
+The authenticated POST /api/extract endpoint requires CSRF and confirmation.

@@ -27,6 +27,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .core import AuditError, Config, load_config
 from .duplicates import duplicates
+from .extraction import extract
 from .inventory import report, scan
 from .jobs import MAX_BATCH, cancel_job, job_status, list_jobs, start_job, step_job
 from .query import page
@@ -198,6 +199,15 @@ class PolicyPreviewRequest(BaseModel):
 class PolicyApprovalRequest(PolicyPreviewRequest):
     approval_digest: str = Field(min_length=64, max_length=64)
     confirmed: bool
+
+
+class ExtractionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    confirmed: bool
+    item_id: str = Field(min_length=36, max_length=36)
+    root: int = Field(default=0, ge=0)
+    scan_id: str | None = Field(default=None, max_length=36)
+    max_file_bytes: int = Field(default=1024**2, ge=0, le=1024**2)
 
 
 class PermissionRequest(BaseModel):
@@ -385,6 +395,15 @@ def create_app(config_path: Path, token: str, port: int = 8765) -> ASGIApp:
         sessions.authenticate(request, write=True)
         with analysis():
             return scan(config())
+
+    @app.post("/api/extract")
+    def extract_document(body: ExtractionRequest, request: Request) -> dict[str, object]:
+        sessions.authenticate(request, write=True)
+        with analysis():
+            return extract(
+                config(), body.item_id, root_index=body.root, scan_id=body.scan_id,
+                confirm_read=body.confirmed, max_file_bytes=body.max_file_bytes,
+            )
 
     @app.post("/api/permissions")
     def inspect_permissions(body: PermissionRequest, request: Request) -> dict[str, object]:

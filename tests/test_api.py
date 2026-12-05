@@ -199,3 +199,23 @@ class ApiTests(unittest.TestCase):
         result = json.loads(self.request("/api/duplicates", "POST", {"confirmed": True})[2])
         self.assertEqual(result["groups"], [])
         self.assertEqual(result["issues"]["read_restricted"], 2)
+
+    def test_permission_and_extraction_require_auth_csrf_and_confirmation(self) -> None:
+        self.assertEqual(self.request("/api/permissions", "POST", {"confirmed": True})[0], 401)
+        self.login()
+        self.assertEqual(self.request("/api/scan", "POST", {})[0], 200)
+        self.assertEqual(self.request("/api/permissions", "POST", {"confirmed": True}, csrf=False)[0], 403)
+        self.assertEqual(self.request("/api/permissions", "POST", {"confirmed": False})[0], 409)
+        status, _, body = self.request("/api/permissions", "POST", {"confirmed": True, "limit": 1})
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["effective_access"], "not_evaluated")
+        result = json.loads(self.request("/api/search?term=notes.md")[2])
+        item = result["items"][0]["item_id"]
+        request = {"confirmed": True, "item_id": item}
+        self.assertEqual(self.request("/api/extract", "POST", request, authenticated=False)[0], 401)
+        self.assertEqual(self.request("/api/extract", "POST", request, csrf=False)[0], 403)
+        self.assertEqual(self.request("/api/extract", "POST", {**request, "confirmed": False})[0], 409)
+        status, _, body = self.request("/api/extract", "POST", request)
+        self.assertEqual(status, 200, body)
+        self.assertEqual(json.loads(body)["sensitivity"], "unclassified")
+        self.assertFalse(json.loads(body)["egress_authorized"])

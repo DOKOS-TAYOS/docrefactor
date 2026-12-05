@@ -10,7 +10,9 @@ Version 0.1.0a1, foundation and partial deterministic audit. Initial repository 
 | FR-03/04 | Partial: metadata, path-based stable IDs, history, bounds and coverage issues; durable checkpoint/resume/cancel CLI and local browser; completed-snapshot metadata reconciliation; explicit paginated native permission observations; no effective ACL evaluation, full inventory hashing, rename continuity or IO-optimized incremental scanning. |
 | FR-05/06 | Partial: scope and aggregate report; CLI scan exclusions and bounded tree/search; local browser navigation/search; typed root-scoped scan/read deny rules and CLI/API impact preview; append-only authenticated managed deny approval; visual restriction preview and deny approval; no policy removal. |
 | FR-07 | Partial: explicit bounded sibling equality with SHA-256 and byte comparison; no effective ACL/reference clearance or removal. |
-| FR-08–19 | Not implemented. No AI, transfer, execution or corpus export. |
+| FR-08 | Not implemented: version families and owner review. |
+| FR-09/10 | Partial: bounded local UTF-8 text/Markdown adapter, limited inline reference observations and heuristic signal counts; no persistent dependency graph, full extraction, privacy classification or clearance. |
+| FR-11–19 | Not implemented. No AI, transfer, execution or corpus export. |
 | FR-20/21/22 | Partial: CLI, config, MIT, synthetic demo and CI definition; optional single-operator authenticated bilingual local browser preview; no enterprise auth, full telemetry or deployment acceptance. |
 
 ## Validation
@@ -28,3 +30,5 @@ Managed policy schema v4 adds three tests for digest-bound approval, stale confi
 Windows timestamp correction 38b2ede9bf9bdf7557ee245ebb9a3a0669563626 passed both runs 47503180072 and 47503184578. Managed policy commit b87f27c4275471c9f6b18a9ec6902f8518067e61 passed both runs 47503388938 and 47503393366. No recurrence in these runs; historical cause is not proven. Browser increment push run 47503653068 passed all five jobs: 45 core and nine API tests on each Windows/Linux Python 3.11/3.12 combination, one Chromium end-to-end test including comparison, policy preview, approval, scope invalidation and restricted reads. Documentation-only head requires its own checks. No new runtime dependencies.
 
 Previous documentation head 16897c24806fb6052beb03e8f4b5ddf1cee80989 passed push CI 47503775940. Native permission increment adds seven synthetic tests, explicit CLI/API and no new dependencies. It observes current native metadata, not persisted scan-time ACL history or effective access. Fresh CI required.
+
+Text adapter increment adds seven core tests and one API boundary regression. Explicit local reads only, limited format/coverage, no sensitivity classification or full dependency graph. Fresh CI required. IO-optimized incremental scanning remains pending; unchanged metadata alone is not safe evidence to skip reading content.
