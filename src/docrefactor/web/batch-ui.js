@@ -1,0 +1,141 @@
+// Explicit selection, digest-bound approval and one confirmed checkpoint.
+// No implicit processing; stale UI responses never repopulate another root.
+export function createBatchUI({$,t,make,api,analysis,run,renderJob,getScanId,getOperation,getJob}) {
+  const maxSelection=96; // Retain the HTTP 4096-byte body boundary.
+  let stamp=0,selection=new Map(),proposal=null,current=null,jobs=[],graph=null;
+  const root=()=>Number($("root").value);
+  const context=()=>({stamp,root:root(),scan:getScanId()});
+  const valid=c=>c.stamp===stamp&&c.root===root()&&c.scan===getScanId();
+  const base="/api/extraction-batches";
+  const path=id=>base+"/"+encodeURIComponent(id);
+  function invalidateProposal(){proposal=null;}
+  function clear(){
+    stamp++;selection=new Map();proposal=null;current=null;jobs=[];graph=null;render();
+  }
+  function selectedBody(){return {scan_id:getScanId(),root:root(),items:[...selection.keys()]};}
+  function selectionButton(item,scan,index){
+    const button=make("button",t(selection.has(item.item_id)?"batchRemove":"batchAdd"),"batch-selection-action secondary");
+    button.type="button";button.dataset.itemId=item.item_id;
+    button.disabled=Boolean(getOperation()||getJob()?.state==="active")||
+      (!selection.has(item.item_id)&&selection.size>=maxSelection);
+    button.addEventListener("click",()=>{
+      if(getOperation()||getJob()?.state==="active"||scan!==getScanId()||index!==root())return;
+      if(selection.has(item.item_id))selection.delete(item.item_id);
+      else if(selection.size<maxSelection)selection.set(item.item_id,item.relative_path);
+      invalidateProposal();render();renderJob();
+    });
+    return button;
+  }
+  function render(){
+    $("batch-selection-count").textContent=t("batchSelected")+": "+selection.size+" / "+maxSelection;
+    $("batch-selection").replaceChildren(...[...selection.values()].map(name=>make("li",name)));
+    for(const button of document.querySelectorAll(".batch-selection-action"))
+      button.textContent=t(selection.has(button.dataset.itemId)?"batchRemove":"batchAdd");
+    $("batch-preview-result").textContent=proposal?
+      t("batchApprovedBytes")+": "+proposal.approved_bytes+" · "+t("pending")+": "+
+      proposal.items.filter(row=>row.status==="pending").length+" · "+t("batch_rejected")+": "+
+      proposal.items.filter(row=>row.status==="rejected").length:"";
+    $("batch-digest").textContent=proposal?.approval_digest||"";
+    const list=$("batch-list"), previous=current?.batch_id||list.value;
+    list.replaceChildren(...jobs.map(job=>{
+      const option=make("option",job.batch_id.slice(0,8)+" · "+t(job.state)+" · "+t("pending")+": "+job.counts.pending);
+      option.value=job.batch_id;return option;
+    }));
+    if(jobs.some(job=>job.batch_id===previous))list.value=previous;
+    $("batch-progress").textContent=current?
+      t(current.state)+" · "+Object.entries(current.counts).map(([key,value])=>t("batch_"+key)+": "+value).join(" · ")+
+      (current.current_scan?"":" · "+t("batchStale")):"";
+    const rows=current?.items||proposal?.items||[];
+    $("batch-items").replaceChildren(...rows.map((item,index)=>{
+      const row=document.createElement("tr");
+      row.append(make("td",String((item.ordinal??index)+1)+" · "+item.item_id),
+                 make("td",t("batch_"+item.status)),make("td",item.reason||""));
+      return row;
+    }));
+    $("graph-coverage-result").textContent=graph?
+      t("graphExamined")+": "+graph.examined_files+" · "+
+      t(graph.examined_all_observed_files?"graphAllObserved":"graphLimit")+" · "+
+      Object.entries(graph.counts).map(([key,value])=>t("graph_"+key)+": "+value).join(" · ")+" · "+
+      t("graphEdges")+": "+Object.values(graph.edges_by_status).reduce((a,b)=>a+b,0):"";
+  }
+  function updateControls(busy,active){
+    const blocked=busy||active||!getScanId();
+    for(const button of document.querySelectorAll(".batch-selection-action"))
+      button.disabled=blocked||(!selection.has(button.dataset.itemId)&&selection.size>=maxSelection);
+    $("batch-clear").disabled=busy||!selection.size;
+    $("batch-preview").disabled=blocked||!selection.size;
+    $("batch-start").disabled=blocked||!proposal||!proposal.items.some(item=>item.status==="pending");
+    $("batch-list-load").disabled=busy||!getScanId();
+    $("batch-list").disabled=busy||!jobs.length;
+    $("batch-status-load").disabled=busy||!jobs.length;
+    $("batch-step").disabled=blocked||!current?.resume_allowed;
+    $("batch-cancel").disabled=busy||current?.state!=="active";
+    $("graph-coverage-load").disabled=busy||!getScanId();
+  }
+  function upsert(job){
+    const {items,...summary}=job;
+    jobs=[summary,...jobs.filter(row=>row.batch_id!==job.batch_id)];current=job;
+  }
+  async function preview(){
+    await analysis(async()=>{
+      const c=context(),body=selectedBody();proposal=null;current=null;render();
+      const result=await api(base+"/preview",body);
+      if(valid(c)){proposal=result;render();}
+    });
+  }
+  async function start(){
+    if(!proposal||!window.confirm(t("batchApprovalConfirm")+"\n"+proposal.approval_digest))return;
+    const accepted=proposal;
+    await analysis(async()=>{
+      const c=context(),body=selectedBody();proposal=null;render();
+      const result=await api(base+"/start",{...body,approval_digest:accepted.approval_digest,confirmed:true});
+      if(valid(c)){selection.clear();upsert(result);graph=null;render();}
+    });
+  }
+  async function list(){
+    await analysis(async()=>{
+      const c=context();jobs=[];current=null;proposal=null;render();
+      const result=await api(base+"?root="+c.root);
+      if(valid(c)){jobs=result.batches;render();}
+    });
+  }
+  async function load(){
+    await analysis(async()=>{
+      const c=context(),id=$("batch-list").value;current=null;proposal=null;render();
+      if(!id)return;
+      const result=await api(path(id));
+      if(valid(c)&&result.root_index===c.root){upsert(result);render();}
+    });
+  }
+  async function advance(cancel){
+    if(!current)return;
+    const accepted=current;
+    const pending=accepted.items.find(item=>item.status==="pending");
+    if(!cancel&&(!accepted.resume_allowed||!pending))return;
+    if(!window.confirm(t(cancel?"batchCancelConfirm":"batchStepConfirm")+
+        "\n"+accepted.batch_id+(cancel?"":" / "+String(pending.ordinal+1))))return;
+    await analysis(async()=>{
+      const c=context();current=null;graph=null;render();
+      const body=cancel?{confirmed:true}:{confirmed:true,expected_ordinal:pending.ordinal};
+      const result=await api(path(accepted.batch_id)+(cancel?"/cancel":"/step"),body);
+      if(valid(c)&&result.root_index===c.root){upsert(result);render();}
+    });
+  }
+  async function coverage(){
+    await analysis(async()=>{
+      const c=context();graph=null;render();
+      const result=await api("/api/graph-coverage?"+new URLSearchParams({root:String(c.root),scan_id:c.scan}));
+      if(valid(c)){graph=result;render();}
+    });
+  }
+  $("batch-clear").addEventListener("click",()=>{selection.clear();invalidateProposal();render();renderJob();});
+  $("batch-preview").addEventListener("click",()=>run(preview));
+  $("batch-start").addEventListener("click",()=>run(start));
+  $("batch-list-load").addEventListener("click",()=>run(list));
+  $("batch-list").addEventListener("change",()=>{current=null;proposal=null;renderJob();$("batch-progress").textContent="";$("batch-items").replaceChildren();});
+  $("batch-status-load").addEventListener("click",()=>run(load));
+  $("batch-step").addEventListener("click",()=>run(()=>advance(false)));
+  $("batch-cancel").addEventListener("click",()=>run(()=>advance(true)));
+  $("graph-coverage-load").addEventListener("click",()=>run(coverage));
+  return {clear,render,updateControls,selectionButton};
+}

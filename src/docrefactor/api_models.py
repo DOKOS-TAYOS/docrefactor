@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from pydantic import BaseModel, ConfigDict, Field
 
 from .jobs import MAX_BATCH
+from .extraction_batch import MAX_ITEMS
 
 class Login(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
@@ -103,3 +106,27 @@ class PermissionRequest(BaseModel):
 class DuplicateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     confirmed: bool
+
+
+HTTP_BATCH_MAX_ITEMS = 96  # Keep the existing 4096-byte request boundary.
+
+
+class BatchPreviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    scan_id: str = Field(min_length=36, max_length=36)
+    root: int = Field(default=0, ge=0)
+    items: list[Annotated[str, Field(min_length=36, max_length=36)]] = Field(min_length=1, max_length=HTTP_BATCH_MAX_ITEMS)
+
+
+class BatchStartRequest(BatchPreviewRequest):
+    approval_digest: str = Field(min_length=64, max_length=64)
+    confirmed: bool
+
+
+class BatchCancelRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    confirmed: bool
+
+
+class BatchStepRequest(BatchCancelRequest):
+    expected_ordinal: int = Field(ge=0, lt=MAX_ITEMS)

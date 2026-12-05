@@ -291,3 +291,60 @@ def dependencies(config: Config, item_id: str, *, root_index: int = 0,
             "freshness": "historical_observations_not_live_revalidated",
             "absence_proven": False, "egress_authorized": False, "eligible_for_removal": False,
         }
+
+
+MAX_COVERAGE_FILES = 10_000
+
+
+def graph_coverage(config: Config, *, root_index: int = 0,
+                   scan_id: str | None = None, limit: int = MAX_COVERAGE_FILES) -> dict[str, object]:
+    """Bounded historical evidence accounting; never infer absent dependencies."""
+    if (type(root_index) is not int or not 0 <= root_index < len(config.roots)
+            or type(limit) is not int or not 1 <= limit <= MAX_COVERAGE_FILES):
+        raise AuditError("invalid_graph_coverage_request")
+    source = source_id(config.roots[root_index])
+    counts = dict.fromkeys(("read_denied", "not_observed", "reference_not_evaluated",
+                            "limited_reference_observed", "reference_truncated"), 0)
+    edges: dict[str, int] = {}
+    partial_content = 0
+    with database(config.state, create=False, config=config) as db:
+        current = _latest_scan(db, config, scan_id)
+        snapshot = select_scan(db, config, current)
+        rows = db.execute(
+            "SELECT item_id,relative_path,size FROM entries WHERE scan_id=? AND source_id=? "
+            "AND kind='file' ORDER BY relative_path LIMIT ?",
+            (current, source, limit + 1),
+        ).fetchall()
+        for row in rows[:limit]:
+            if not config.allows("read", root_index, row["relative_path"],
+                                 directory=False, size=row["size"]):
+                counts["read_denied"] += 1
+                continue
+            evidence = _latest(db, current, source, row["item_id"])
+            if evidence is None:
+                counts["not_observed"] += 1
+                continue
+            data = json.loads(evidence["payload_json"])
+            partial_content += int(data["status"] != "completed")
+            if data["reference_coverage"] != "limited_inline_markdown":
+                counts["reference_not_evaluated"] += 1
+            elif data["references_truncated"]:
+                counts["reference_truncated"] += 1
+            else:
+                counts["limited_reference_observed"] += 1
+            for edge in db.execute(
+                "SELECT status,COUNT(*) AS n FROM reference_edges WHERE evidence_id=? GROUP BY status",
+                (evidence["id"],),
+            ):
+                edges[edge["status"]] = edges.get(edge["status"], 0) + edge["n"]
+        return {
+            "status": "partial", "scope_digest": config.scope_digest, "scan_id": current,
+            "root_index": root_index, "inventory_status": snapshot["status"],
+            "examined_files": min(len(rows), limit), "file_limit": limit,
+            "examined_all_observed_files": len(rows) <= limit,
+            "counts": counts, "observed_partial_content": partial_content,
+            "edges_by_status": edges, "coverage": "latest_historical_observations_only",
+            "absence_proven": False, "complete_graph": False,
+            "source_contents_read": False, "state_modified": False,
+            "egress_authorized": False, "eligible_for_removal": False,
+        }

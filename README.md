@@ -431,3 +431,5 @@ Corpus v2 is the default (39 cases); select the historical v1 baseline with --ve
 ## Resumable extraction batches (CLI)
 
 Select at most 128 observed item IDs from the latest finalized same-scope scan. Use extraction-batch-preview, then extraction-batch-start with its exact approval digest and --confirm. Each extraction-batch-step requires --confirm and commits one item and its derived evidence atomically; extraction-batch-status and extraction-batch-cancel expose committed progress. No background scheduler, source writes or full-coverage/clearance inference. SQLite v12 adds batch state; see [extraction batch contract](docs/EXTRACTION_BATCH_CONTRACT.md).
+
+Extraction batches are now available in the authenticated local browser and API. Browser/API selections are limited to 96 IDs to preserve the existing 4096-byte request boundary (CLI remains 128); every step binds the expected pending ordinal and requires explicit confirmation. Load saved batches after reconnecting, and use graph-coverage CONFIG --root 0 for bounded historical reference coverage, never proof of absence.

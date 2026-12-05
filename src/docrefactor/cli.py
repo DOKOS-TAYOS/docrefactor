@@ -17,7 +17,7 @@ from .demo import initialize
 from .duplicates import duplicates
 from .extraction import extract, extraction_capabilities
 from . import extraction_batch
-from .evidence import dependencies, get_evidence, record, review, review_history, review_capabilities
+from .evidence import dependencies, get_evidence, record, review, review_history, review_capabilities, graph_coverage
 from .versions import candidates, compare_content, designate
 from .inventory import report, scan
 from .jobs import cancel_job, job_events, job_status, list_jobs, start_job, step_job
@@ -126,6 +126,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     extract_parser.add_argument("--scan-id")
     extract_parser.add_argument("--confirm-read", action="store_true")
     extract_parser.add_argument("--max-file-bytes", type=int, default=1024**2)
+    list_parser = sub.add_parser("extraction-batches")
+    list_parser.add_argument("path", type=Path)
+    list_parser.add_argument("--root", type=int, default=0)
+    graph_parser = sub.add_parser("graph-coverage")
+    graph_parser.add_argument("path", type=Path)
+    graph_parser.add_argument("--root", type=int, default=0)
+    graph_parser.add_argument("--scan-id")
+    graph_parser.add_argument("--limit", type=int, default=10000)
     for command in ("extraction-batch-preview", "extraction-batch-start"):
         batch_parser = sub.add_parser(command)
         batch_parser.add_argument("path", type=Path)
@@ -141,6 +149,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         batch_parser.add_argument("batch_id")
         if command != "extraction-batch-status":
             batch_parser.add_argument("--confirm", action="store_true")
+        if command == "extraction-batch-step":
+            batch_parser.add_argument("--expected-ordinal", type=int)
     for command in ("evidence-record", "evidence", "sensitivity-review", "review-history", "dependencies"):
         evidence_parser = sub.add_parser(command)
         evidence_parser.add_argument("path", type=Path)
@@ -342,6 +352,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                     config, args.item_id, root_index=args.root, scan_id=args.scan_id,
                     confirm_read=args.confirm_read, max_file_bytes=args.max_file_bytes,
                 )
+            elif args.command == "extraction-batches":
+                result = extraction_batch.list_batches(config, root_index=args.root)
+            elif args.command == "graph-coverage":
+                result = graph_coverage(config, root_index=args.root, scan_id=args.scan_id, limit=args.limit)
             elif args.command == "extraction-batch-preview":
                 result = extraction_batch.preview(config, args.scan_id, args.item, root_index=args.root)
             elif args.command == "extraction-batch-start":
@@ -350,7 +364,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             elif args.command == "extraction-batch-status":
                 result = extraction_batch.status(config, args.batch_id)
             elif args.command == "extraction-batch-step":
-                result = extraction_batch.step(config, args.batch_id, confirmed=args.confirm)
+                result = extraction_batch.step(config, args.batch_id, confirmed=args.confirm,
+                                               expected_ordinal=args.expected_ordinal)
             elif args.command == "extraction-batch-cancel":
                 result = extraction_batch.cancel(config, args.batch_id, confirmed=args.confirm)
             elif args.command == "evidence-record":

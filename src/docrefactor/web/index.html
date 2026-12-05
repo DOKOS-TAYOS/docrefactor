@@ -89,6 +89,34 @@
         </div>
         <button id="more" class="secondary" data-t="more" hidden>Load more</button>
       </section>
+      <section class="panel" id="batch-panel">
+        <h2 data-t="batchTitle">Extraction batches</h2>
+        <p class="sub" data-t="batchHint">Select files from the current source. Preview does not read contents. Each confirmed step reads one approved file and records historical evidence. No automatic processing or clearance.</p>
+        <p id="batch-selection-count" role="status"></p>
+        <ul id="batch-selection"></ul>
+        <div class="actions">
+          <button id="batch-clear" class="secondary" data-t="clearBatchSelection">Clear selection</button>
+          <button id="batch-preview" data-t="batchPreview">Preview batch</button>
+          <button id="batch-start" data-t="batchStart" disabled>Approve exact batch</button>
+        </div>
+        <p id="batch-preview-result" class="sub" role="status"></p>
+        <p id="batch-digest" class="path"></p>
+        <div class="actions">
+          <button id="batch-list-load" class="secondary" data-t="batchLoad">Load saved batches</button>
+          <label><span data-t="batchSaved">Saved batch</span> <select id="batch-list"></select></label>
+          <button id="batch-status-load" class="secondary" data-t="batchStatusLoad">Load batch status</button>
+        </div>
+        <p id="batch-progress" role="status"></p>
+        <div class="actions">
+          <button id="batch-step" data-t="batchStep" disabled>Process next approved file</button>
+          <button id="batch-cancel" class="secondary" data-t="batchCancel" disabled>Cancel batch</button>
+        </div>
+        <div class="table-wrap"><table><thead><tr><th data-t="batchOrdinal">Item</th><th data-t="status">Status</th><th data-t="issueCategory">Issue</th></tr></thead><tbody id="batch-items"></tbody></table></div>
+        <h3 data-t="graphCoverageTitle">Reference graph coverage</h3>
+        <p class="sub" data-t="graphCoverageHint">Counts describe a bounded historical observation, not a complete graph. Missing edges do not prove absence of dependencies.</p>
+        <button id="graph-coverage-load" class="secondary" data-t="graphCoverageLoad">Load graph coverage</button>
+        <p id="graph-coverage-result" class="sub" role="status"></p>
+      </section>
       <section class="panel">
         <div class="heading"><h2 data-t="organizationTitle">Organization context</h2>
           <button id="context-load" class="secondary" data-t="loadContext">Load context</button></div>

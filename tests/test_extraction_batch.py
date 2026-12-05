@@ -124,3 +124,42 @@ class ExtractionBatchTests(unittest.TestCase):
         self.assertEqual(result["counts"]["rejected"], 1)
         with database(self.cfg.state, create=False, config=self.cfg) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM document_evidence").fetchone()[0], 0)
+
+    def test_discovery_and_stale_step_retry_do_not_advance(self) -> None:
+        job = self.start(["a.md", "b.txt"])
+        key = job["batch_id"]
+        jobs = batch.list_batches(self.cfg)["batches"]
+        self.assertEqual([row["batch_id"] for row in jobs], [key])
+        self.assertNotIn("items", jobs[0])
+        first = batch.step(self.cfg, key, confirmed=True, expected_ordinal=0)
+        with patch("docrefactor.extraction_batch.record_in_snapshot") as reader:
+            with self.assertRaisesRegex(AuditError, "stale_extraction_batch_checkpoint"):
+                batch.step(self.cfg, key, confirmed=True, expected_ordinal=0)
+            reader.assert_not_called()
+        self.assertEqual(batch.status(self.cfg, key), first)
+        self.assertEqual(batch.step(self.cfg, key, confirmed=True, expected_ordinal=1)["state"], "finished")
+        self.assertEqual(batch.list_batches(self.cfg)["batches"][0]["state"], "finished")
+
+    def test_graph_coverage_tracks_latest_evidence_not_absence(self) -> None:
+        from docrefactor.evidence import graph_coverage, record
+
+        initial = graph_coverage(self.cfg)
+        self.assertEqual(initial["counts"]["read_denied"], 1)
+        self.assertEqual(initial["counts"]["not_observed"], 4)
+        self.assertTrue(initial["examined_all_observed_files"])
+        job = self.start(["a.md", "b.txt"])
+        batch.step(self.cfg, job["batch_id"], confirmed=True)
+        batch.step(self.cfg, job["batch_id"], confirmed=True)
+        record(self.cfg, self.items["a.md"], confirmed=True)
+        result = graph_coverage(self.cfg)
+        self.assertEqual(result["counts"], {"read_denied": 1, "not_observed": 2,
+                         "reference_not_evaluated": 1, "limited_reference_observed": 1,
+                         "reference_truncated": 0})
+        self.assertEqual(result["edges_by_status"], {"observed_target": 1})
+        self.assertFalse(result["absence_proven"])
+        self.assertFalse(result["complete_graph"])
+        self.assertNotIn("restricted.txt", str(result))
+        limited = graph_coverage(self.cfg, limit=1)
+        self.assertEqual(limited["examined_files"], 1)
+        self.assertFalse(limited["examined_all_observed_files"])
+        self.assertFalse(limited["complete_graph"])

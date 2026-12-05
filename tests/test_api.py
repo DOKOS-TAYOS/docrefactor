@@ -551,3 +551,42 @@ class ApiTests(unittest.TestCase):
         self.assertFalse(result["incremental_inventory_supported"])
         self.assertEqual(result["recommended_action"], "full_scan")
         self.assertFalse(result["inventory_published"])
+
+    def test_extraction_batch_authenticated_checkpoint_and_graph(self) -> None:
+        base = "/api/extraction-batches"
+        self.assertEqual(self.request(base)[0], 401)
+        self.assertEqual(self.request("/api/graph-coverage")[0], 401)
+        self.login()
+        self.assertEqual(self.request("/api/scan", "POST", {})[0], 200)
+        report = json.loads(self.request("/api/report")[2])
+        rows = json.loads(self.request("/api/search?term=report.txt")[2])["items"]
+        items = [row["item_id"] for row in rows]
+        self.assertEqual(len(items), 2)
+        body = {"scan_id": report["scan_id"], "root": 0, "items": items}
+        self.assertEqual(self.request(base + "/preview", "POST", body, csrf=False)[0], 403)
+        self.assertEqual(self.request(base + "/preview", "POST", {**body, "items": [7]})[0], 422)
+        code, _, raw = self.request(base + "/preview", "POST", body)
+        self.assertEqual(code, 200, raw)
+        proposal = json.loads(raw)
+        start = {**body, "approval_digest": proposal["approval_digest"], "confirmed": True}
+        self.assertEqual(self.request(base + "/start", "POST", {**start, "confirmed": False})[0], 409)
+        code, _, raw = self.request(base + "/start", "POST", start)
+        self.assertEqual(code, 200, raw)
+        job = json.loads(raw)
+        route = base + "/" + job["batch_id"]
+        self.assertEqual(self.request(route, authenticated=False)[0], 401)
+        self.assertEqual(len(json.loads(self.request(base)[2])["batches"]), 1)
+        self.assertEqual(self.request(route + "/step", "POST", {"confirmed": True})[0], 422)
+        self.assertEqual(self.request(route + "/step", "POST",
+                         {"confirmed": True, "expected_ordinal": 0}, csrf=False)[0], 403)
+        code, _, raw = self.request(route + "/step", "POST", {"confirmed": True, "expected_ordinal": 0})
+        self.assertEqual(code, 200, raw)
+        self.assertEqual(json.loads(raw)["counts"]["completed"], 1)
+        self.assertEqual(self.request(route + "/step", "POST",
+                         {"confirmed": True, "expected_ordinal": 0})[0], 409)
+        self.assertEqual(json.loads(self.request(route)[2])["counts"]["pending"], 1)
+        coverage = json.loads(self.request("/api/graph-coverage")[2])
+        self.assertEqual(coverage["counts"]["reference_not_evaluated"], 1)
+        self.assertFalse(coverage["absence_proven"])
+        self.assertEqual(self.request(route + "/cancel", "POST", {"confirmed": True})[0], 200)
+        self.assertEqual(json.loads(self.request(route)[2])["state"], "cancelled")

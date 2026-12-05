@@ -178,9 +178,33 @@ def status(config: Config, batch_id: str) -> dict[str, object]:
         return _result(db, config, _job(db, config, batch_id))
 
 
-def step(config: Config, batch_id: str, *, confirmed: bool = False) -> dict[str, object]:
+def list_batches(config: Config, *, root_index: int = 0) -> dict[str, object]:
+    """Bounded current-scope job discovery without opening source files."""
+    if type(root_index) is not int or not 0 <= root_index < len(config.roots):
+        raise AuditError("invalid_root_index")
+    with database(config.state, create=False, config=config) as db:
+        rows = db.execute(
+            "SELECT * FROM extraction_batches WHERE scope_digest=? AND root_index=? "
+            "ORDER BY (state='active') DESC,created_at DESC,id LIMIT ?",
+            (config.scope_digest, root_index, MAX_BATCHES),
+        ).fetchall()
+        jobs = []
+        for row in rows:
+            summary = _result(db, config, row)
+            summary.pop("items")
+            jobs.append(summary)
+        return {"batches": jobs, "root_index": root_index, "scope_digest": config.scope_digest,
+                "source_contents_read": False, "state_modified": False}
+
+
+def step(config: Config, batch_id: str, *, confirmed: bool = False,
+         expected_ordinal: int | None = None) -> dict[str, object]:
     if confirmed is not True:
         raise AuditError("explicit_extraction_batch_step_required")
+    if expected_ordinal is not None and (
+        type(expected_ordinal) is not int or not 0 <= expected_ordinal < MAX_ITEMS
+    ):
+        raise AuditError("invalid_extraction_batch_ordinal")
     with database(config.state, create=True) as db, db:
         db.execute("BEGIN IMMEDIATE")
         assert_policy_current(db, config)
@@ -196,6 +220,8 @@ def step(config: Config, batch_id: str, *, confirmed: bool = False) -> dict[str,
         ).fetchone()
         if pending is None:
             raise AuditError("extraction_batch_inconsistent")
+        if expected_ordinal is not None and pending["ordinal"] != expected_ordinal:
+            raise AuditError("stale_extraction_batch_checkpoint")
         db.execute("SAVEPOINT item_observation")
         try:
             observation = record_in_snapshot(db, config, pending["item_id"],

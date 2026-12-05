@@ -27,3 +27,5 @@ button,input,select{font:inherit;border:1px solid var(--line);border-radius:.35r
 #version-comparison-hashes .path{overflow-wrap:anywhere;word-break:break-word}
 
 .context-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:.75rem;margin:.9rem 0}.context-form label{display:grid;gap:.3rem;min-width:0}.context-wide{grid-column:1/-1}.context-form textarea{font:inherit;width:100%;padding:.55rem;border:1px solid var(--line);border-radius:.4rem;background:var(--panel);color:inherit;resize:vertical}.context-text{white-space:pre-wrap;overflow-wrap:anywhere}#context-scope{overflow-wrap:anywhere}#ask-results{overflow-x:auto;margin-top:.7rem}#ask-form{margin:.8rem 0}#ask-answer{margin-top:1rem}
+
+#batch-selection{max-height:12rem;overflow:auto;overflow-wrap:anywhere}#batch-digest,#batch-items td:first-child{overflow-wrap:anywhere;word-break:break-word}#batch-items td:first-child{font-family:monospace;font-size:.78rem}#batch-list{max-width:100%}

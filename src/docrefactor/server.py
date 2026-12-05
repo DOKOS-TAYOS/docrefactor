@@ -24,7 +24,8 @@ from starlette.types import ASGIApp
 from .core import AuditError, Config, load_config
 from .duplicates import duplicates
 from .extraction import extract, extraction_capabilities
-from .evidence import dependencies, get_evidence, record, review, review_history, review_capabilities
+from . import extraction_batch
+from .evidence import dependencies, get_evidence, record, review, review_history, review_capabilities, graph_coverage
 from .versions import candidates, compare_content, designate
 from .inventory import report, scan
 from .diagnostics import issues, scoped_report
@@ -54,6 +55,7 @@ from .api_models import (
     VersionDesignationRequest,
     PermissionRequest,
     DuplicateRequest,
+    BatchPreviewRequest, BatchStartRequest, BatchStepRequest, BatchCancelRequest,
 )
 
 
@@ -102,6 +104,7 @@ def create_app(config_path: Path, token: str, port: int = 8765) -> ASGIApp:
         allowed = {"app.js": "text/javascript", "translations.js": "text/javascript",
                    "organization-ui.js": "text/javascript", "evidence-ui.js": "text/javascript",
                    "versions-ui.js": "text/javascript", "diagnostics-ui.js": "text/javascript",
+                   "batch-ui.js": "text/javascript",
                    "style.css": "text/css"}
         if name not in allowed:
             raise HTTPException(404)
@@ -307,6 +310,48 @@ def create_app(config_path: Path, token: str, port: int = 8765) -> ASGIApp:
                 config(), body.item_id, root_index=body.root, scan_id=body.scan_id,
                 confirm_read=body.confirmed, max_file_bytes=body.max_file_bytes,
             )
+
+    @app.get("/api/extraction-batches")
+    def list_extraction_batches(request: Request, root: int = 0) -> dict[str, object]:
+        sessions.authenticate(request)
+        return extraction_batch.list_batches(config(), root_index=root)
+
+    @app.post("/api/extraction-batches/preview")
+    def preview_extraction_batch(body: BatchPreviewRequest, request: Request) -> dict[str, object]:
+        sessions.authenticate(request, write=True)
+        with analysis():
+            return extraction_batch.preview(config(), body.scan_id, body.items, root_index=body.root)
+
+    @app.post("/api/extraction-batches/start")
+    def start_extraction_batch(body: BatchStartRequest, request: Request) -> dict[str, object]:
+        sessions.authenticate(request, write=True)
+        with analysis():
+            return extraction_batch.start(config(), body.scan_id, body.items, body.approval_digest,
+                                          root_index=body.root, confirmed=body.confirmed)
+
+    @app.get("/api/extraction-batches/{batch_id}")
+    def extraction_batch_status(batch_id: str, request: Request) -> dict[str, object]:
+        sessions.authenticate(request)
+        return extraction_batch.status(config(), batch_id)
+
+    @app.post("/api/extraction-batches/{batch_id}/step")
+    def extraction_batch_step(batch_id: str, body: BatchStepRequest, request: Request) -> dict[str, object]:
+        sessions.authenticate(request, write=True)
+        with analysis():
+            return extraction_batch.step(config(), batch_id, confirmed=body.confirmed,
+                                         expected_ordinal=body.expected_ordinal)
+
+    @app.post("/api/extraction-batches/{batch_id}/cancel")
+    def extraction_batch_cancel(batch_id: str, body: BatchCancelRequest, request: Request) -> dict[str, object]:
+        sessions.authenticate(request, write=True)
+        with analysis():
+            return extraction_batch.cancel(config(), batch_id, confirmed=body.confirmed)
+
+    @app.get("/api/graph-coverage")
+    def reference_coverage(request: Request, root: int = 0, scan_id: str | None = None,
+                           limit: int = 10_000) -> dict[str, object]:
+        sessions.authenticate(request)
+        return graph_coverage(config(), root_index=root, scan_id=scan_id, limit=limit)
 
     @app.post("/api/evidence/record")
     def record_evidence(body: EvidenceRequest, request: Request) -> dict[str, object]:
