@@ -33,7 +33,7 @@ Architecture and constraints: [ADR](docs/ARCHITECTURE.md). Licensed under MIT.
 
 ## Scoped inventory navigation
 
-Configure optional `[[exclude]]` tables with `kind` and `pattern`: exact, subtree, extension, substring or glob. Exact/subtree and glob are case-sensitive on POSIX and conservatively case-insensitive on Windows; extension and substring are case-insensitive. A matched directory is pruned, and legacy exclusions also deny content reads. Operation-specific deny rules are described below; arbitrary regular expressions are not implemented. Excluded items are reported as coverage issues, not as absent files.
+Configure optional `[[exclude]]` tables with `kind` and `pattern`: exact, subtree, extension, substring, glob or bounded regex. Exact/subtree and glob are case-sensitive on POSIX and conservatively case-insensitive on Windows; extension and substring are case-insensitive. A matched directory is pruned, and legacy exclusions also deny content reads. Operation-specific deny rules are described below; arbitrary regular expressions are not implemented; see the bounded regex contract below. Excluded items are reported as coverage issues, not as absent files.
 
 ```sh
 docrefactor tree synthetic-demo/docrefactor.toml --root 0 --parent engineering --limit 50
@@ -356,3 +356,19 @@ The audit interface can explicitly load source identity status, recorded issue d
 See [native path, identity and ACL capability contract](docs/NATIVE_PATH_AND_ACL_CAPABILITIES.md) for the B2 capability and synthetic acceptance matrix. A foreign-device regular file is recorded as partial coverage; explicit content reads refuse recorded foreign-device leaves and ancestors. This does not detect same-device aliases or certify effective access or locality. No source mutation or new dependency.
 
 The native path test matrix now includes distinct case and Unicode names, long paths, Windows junctions and alternate-case hints, cross-root hardlinks, injected inaccessible metadata and interrupted enumeration. Platform-dependent creation tests report skips when unavailable. This is synthetic evidence, not a live network or filesystem certification.
+
+
+## Bounded regular-expression denials
+
+Use kind = "regex" with ASCII patterns of at most 256 characters. Matching is against the entire slash-separated relative path (no implicit substring search); dot matches any code point including slash/newline. Supported atoms are literals, dot, escaped metacharacters and positive ASCII letter/digit/underscore classes with same-alphabet ranges. One atom per pattern may use *, + or ?. Groups, alternation, anchors, backreferences, lookaround, negated classes, counted repetitions and multiple quantifiers are rejected. Windows casefolds pattern and path before evaluation. Any path exceeding 4096 code points before or after folding is conservatively denied by a regex rule. Directory matches protect descendants; read/scan scope and explicit approval are unchanged.
+
+Example TOML literal string:
+
+```toml
+[[deny]]
+operation = "read"
+kind = "regex"
+pattern = 'engineering/project-[a-z]/.*\.txt'
+```
+
+Use the existing CLI/API preview and browser editor to inspect impact before approval. The evaluator does not call a general regex engine: a fixed prefix/suffix determines the repeated span, so one match is linear in pattern and path length with a fixed maximum input size. No latency SLA across all rules, ancestors and inventory rows. Unsupported syntax fails configuration or preview validation, never falls back to glob or a permissive rule. No source writes or new dependencies.

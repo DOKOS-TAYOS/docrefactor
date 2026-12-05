@@ -56,7 +56,7 @@ pattern = ".txt"
             page(cfg, 0, scan_id=previous)
 
     def test_invalid_rule_and_query(self) -> None:
-        self.config.write_text(CONFIG + '\n[[exclude]]\nkind="regex"\npattern=".*"\n')
+        self.config.write_text(CONFIG + '\n[[exclude]]\nkind="regex"\npattern="(a+)+"\n')
         with self.assertRaises(AuditError):
             load_config(self.config)
         self.config.write_text(CONFIG)

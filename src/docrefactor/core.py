@@ -12,6 +12,8 @@ from dataclasses import dataclass, replace
 from typing import Final
 from pathlib import Path
 
+from .bounded_regex import MAX_PATH as MAX_REGEX_PATH, compile_pattern
+
 
 class AuditError(Exception):
     """A safe, machine-readable error category."""
@@ -30,6 +32,8 @@ class Restriction:
 
     def matches(self, relative: str, *, directory: bool) -> bool:
         pattern = self.pattern
+        if self.kind == "regex" and len(relative) > MAX_REGEX_PATH:
+            return True
         # Deny conservatively on Windows, where most volumes are case-insensitive.
         if os.name == "nt":
             relative, pattern = relative.casefold(), pattern.casefold()
@@ -42,6 +46,12 @@ class Restriction:
             return not directory and name.casefold().endswith(pattern.casefold())
         if self.kind == "substring":
             return pattern.casefold() in name.casefold()
+        if self.kind == "regex":
+            try:
+                return compile_pattern(pattern).fullmatch(relative)
+            except ValueError:
+                # A directly constructed invalid denial must never grant access.
+                return True
         return fnmatchcase(relative, pattern)
 
 
@@ -109,6 +119,9 @@ class Config:
                 (p.operation, p.root_index, p.restriction.kind, p.restriction.pattern)
                 for p in self.policies
             ]
+        if (any(r.kind == "regex" for r in self.restrictions)
+                or any(p.restriction.kind == "regex" for p in self.policies)):
+            value["bounded_regex_semantics"] = 1
         if self.managed_revision:
             value["managed_revision"] = self.managed_revision
         return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
@@ -123,17 +136,23 @@ def parse_restrictions(raw: object) -> tuple[Restriction, ...]:
             raise AuditError("invalid_restriction")
         kind, pattern = rule["kind"], rule["pattern"]
         if not isinstance(kind, str) or kind not in {
-            "exact", "subtree", "extension", "substring", "glob",
+            "exact", "subtree", "extension", "substring", "glob", "regex",
         }:
             raise AuditError("unsupported_restriction")
         if (
             not isinstance(pattern, str) or not 1 <= len(pattern) <= 256
-            or "\\" in pattern or "\x00" in pattern or pattern.startswith("/")
+            or (kind != "regex" and "\\" in pattern) or "\x00" in pattern or pattern.startswith("/")
             or ".." in pattern.split("/") or ":" in pattern
             or (kind in {"exact", "subtree"} and pattern == ".")
             or (kind == "extension" and not pattern.startswith("."))
         ):
             raise AuditError("invalid_restriction_pattern")
+        if kind == "regex":
+            try:
+                compile_pattern(pattern)
+                compile_pattern(pattern.casefold())
+            except ValueError as exc:
+                raise AuditError("unsupported_bounded_regex") from exc
         result.append(Restriction(kind, pattern))
     return tuple(result)
 

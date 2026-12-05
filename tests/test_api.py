@@ -179,12 +179,14 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.request("/api/history", authenticated=False)[0], 401)
 
     def test_policy_preview_and_approval_are_authenticated_and_scope_bound(self) -> None:
-        rule = {"operation": "read", "kind": "subtree", "pattern": "engineering/project-a"}
+        rule = {"operation": "read", "kind": "regex", "pattern": "engineering/project-[a]"}
         self.assertEqual(self.request("/api/policies")[0], 401)
         self.assertEqual(self.request("/api/policies/preview", "POST", rule)[0], 401)
         self.login()
         self.assertEqual(self.request("/api/scan", "POST", {})[0], 200)
         self.assertEqual(self.request("/api/policies/preview", "POST", rule, csrf=False)[0], 403)
+        self.assertEqual(self.request("/api/policies/preview", "POST",
+                                      {**rule, "pattern": "(a+)+"})[0], 409)
         status, _, body = self.request("/api/policies/preview", "POST", rule)
         self.assertEqual(status, 200)
         preview = json.loads(body)

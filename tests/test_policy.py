@@ -82,7 +82,7 @@ class PolicyTests(unittest.TestCase):
 
     def test_invalid_operation_and_rule_never_grants(self) -> None:
         for operation, kind, pattern in (("allow", "exact", "file.txt"),
-                                         ("read", "regex", ".*"),
+                                         ("read", "regex", "(a+)+"),
                                          ("read", "exact", "../outside")):
             self.set_rule(operation, kind, pattern)
             with self.assertRaises(AuditError):

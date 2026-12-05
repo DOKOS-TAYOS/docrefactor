@@ -21,13 +21,13 @@ A reported foreign-device regular file may remain visible as historical metadata
 | Case | Expected ground truth and acceptance | Current status |
 |---|---|---|
 | Root replacement / overlap / repeated identity | Reject or report changed; no new workspace on rejected preview | Existing source and reconciliation tests; additional alias cases open |
-| Symlink / reparse point / junction | No traversal; partial if encountered | Existing link guards; new explicit Windows junction fixture pending CI |
+| Symlink / reparse point / junction | No traversal; partial if encountered | Native Windows junction fixture passed (Python 3.11/3.12); Linux not applicable |
 | File on different device | Inventory partial, mount_boundary issue, no explicit content open | Simulated native stat regression passed in Linux/Windows CI at f394c74 |
 | Previously observed foreign-device ancestor | Reject before descendant content access | Synthetic metadata regression passed in Linux/Windows CI at f394c74 |
-| Hardlinks | Count logical names, no duplicate read/removal eligibility | Existing duplicate tests; new cross-root hardlink fixture pending CI |
-| Unicode composition, case variants and long paths | Preserve distinct observed paths; reject ambiguous targeted paths; unsupported cases visible as coverage gaps | New native Unicode, case, Windows alternate-case and long-path fixtures pending CI; unsupported creation is explicitly skipped |
-| Inaccessible file or directory | Record safe category and partial coverage; never infer absence or access | New injected metadata denial fixture pending CI; native access-denial matrix still open |
-| Network interruption / unstable observations | Abstain and preserve committed checkpoint; never publish inferred completeness | New injected enumeration I/O failure and independent full rescan fixture pending CI; existing transaction/process restart tests; live network acceptance open |
+| Hardlinks | Count logical names, no duplicate read/removal eligibility | Native cross-root hardlink fixture passed on Linux/Windows |
+| Unicode composition, case variants and long paths | Preserve distinct observed paths; reject ambiguous targeted paths; unsupported cases visible as coverage gaps | Unicode and long paths passed on both OS; distinct case passed on Linux and skipped on the case-insensitive Windows volume; alternate-case hint passed on Windows |
+| Inaccessible file or directory | Record safe category and partial coverage; never infer absence or access | Injected metadata denial passed on both OS; native access-denial matrix still open |
+| Network interruption / unstable observations | Abstain and preserve committed checkpoint; never publish inferred completeness | Injected enumeration failure and independent full rescan passed on both OS; existing restart tests; live network acceptance open |
 | ACL absent / unsupported / changing | Distinguish observation states, no effective rights or clearance | Existing native ACL and revision tests; broader native and mocked matrix pending |
 
-No real data, real SMB server, privileged mount, external inference, dependency addition, schema change or source mutation is required for this increment. Native fixture support must be recorded as exercised, skipped or unsupported; mocks are not live-provider acceptance. Restriction grammar expansion remains a subsequent B2 increment.
+No real data, real SMB server, privileged mount, external inference, dependency addition, schema change or source mutation is required for this increment. Native fixture support must be recorded as exercised, skipped or unsupported; mocks are not live-provider acceptance. Initial bounded regex grammar is implemented; see README for exact syntax and limits. MIME/metadata/ACL/tag/dependency restrictions still require their own evidence contracts.
