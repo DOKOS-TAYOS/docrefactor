@@ -103,3 +103,5 @@ Priority A frontend split: prior head 541291a705dc5678305c21f8a0b1ca9efd059053 p
 Priority A independent browser tests: refactored fresh workspace/server/browser setup into a shared context-managed fixture, preserved the full cross-feature cleanup test, added independent resume-after-reload and two-source context/withdrawal/translation/logout tests. Fresh CI required.
 
 Priority A frontend second split: moved evidence/permission/extraction/review/dependency and version controllers into dedicated ES modules; shared controller service object, explicit local capabilities reset, same asset allowlist and API tests. Fresh CI required; no new dependencies or functionality.
+
+Priority A dependency inventory increment: new isolated Linux/Windows CI job for exact installed dependency closure, pip check and license/notice/RECORD inventory (Linux additionally PDF/browser test). Four synthetic pin/closure/path regressions. Fresh CI required. Not a complete SBOM, artifact authenticity, native component or vulnerability audit.

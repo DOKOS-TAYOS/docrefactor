@@ -50,3 +50,39 @@ jobs:
       - run: python -m pip check
       - run: python -m playwright install --with-deps chromium
       - run: python -m unittest discover -s tests -p test_browser.py -v
+
+  dependency-inventory:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify installed profiles in isolated virtual environment
+        shell: bash
+        run: |
+          python -m venv .dependency-venv
+          if [ "$RUNNER_OS" = Windows ]; then
+            PY=.dependency-venv/Scripts/python.exe
+          else
+            PY=.dependency-venv/bin/python
+          fi
+          "$PY" -m pip install .
+          "$PY" -m pip check
+          "$PY" scripts/dependency_inventory.py
+          "$PY" -m pip install ".[server]"
+          "$PY" -m pip check
+          "$PY" scripts/dependency_inventory.py --profiles server
+          if [ "$RUNNER_OS" = Linux ]; then
+            "$PY" -m pip install ".[pdf]"
+            "$PY" -m pip check
+            "$PY" scripts/dependency_inventory.py --profiles server pdf
+            "$PY" -m pip install ".[browser-test]"
+            "$PY" -m pip check
+            "$PY" scripts/dependency_inventory.py --profiles server pdf browser-test
+          fi

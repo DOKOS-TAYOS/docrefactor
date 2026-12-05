@@ -42,3 +42,4 @@
 - Extract bilingual translations and organization/query UI into native JavaScript modules; preserve shared operation and session gate.
 - Isolate browser fixtures and add independent checkpoint and scoped context/withdrawal acceptance tests.
 - Extract evidence and version UI controllers with independent local state and shared session gate.
+- Add isolated exact installed dependency inventory checks and license/notice/RECORD evidence in CI.

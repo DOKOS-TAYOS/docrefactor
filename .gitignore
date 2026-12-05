@@ -14,3 +14,5 @@ audit-workspace/
 
 backup-*/
 recovery-*/
+
+.dependency-venv/

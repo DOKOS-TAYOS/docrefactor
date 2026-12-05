@@ -318,3 +318,5 @@ The SQLite online backup API captures a consistent committed snapshot, including
 The local HTTP boundary/session implementation and strict request contracts now live in separate modules, `http_security.py` and `api_models.py`; the public server routes and security configuration are unchanged. Independent tests cover expiry, CSRF, login throttling, strict typing and duplicate Host rejection.
 
 See [state recovery and retention contract](docs/STATE_RECOVERY_AND_RETENTION.md) for what backups preserve, how to verify/stage them, and the still-blocked activation and retention requirements.
+
+Development CI also inventories installed dependency profiles in isolated virtual environments with exact version/closure checks, pip check and installed license/notice/RECORD evidence. See [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md). No runtime dependency or external service added.
