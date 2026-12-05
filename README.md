@@ -441,3 +441,5 @@ The trusted parser subprocess now drains input/output concurrently and enforces 
 Corpus v3 (55 cases) adds explicitly unsupported PII categories, PDF annotation/metadata gaps and page limits, and more Office hidden-part and active-content fixtures. Select historical versions using --version 1 or --version 2. Unsupported PII is reported as not evaluated, never as a clean negative or a detector failure. The lexical comparison remains fixed to v2.
 
 Run python -m docrefactor.family_benchmark for the fictional 24-document/276-pair family evaluation. It compares current explicit version-marker name hints, an additive standard-library fuzzy name candidate, and word-trigram similarity at predeclared thresholds. Unknown lineage and content abstention remain distinct; no threshold is adopted or current version inferred.
+
+Run python -m docrefactor.pii_benchmark for the research-only comparison of shape and contextual identifier recognition on 20 exact-span fictional fixtures and the 55-document gold v3 corpus. Person names and postal addresses remain unsupported; no actual identifier validity or clearance is inferred.
