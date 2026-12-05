@@ -13,7 +13,7 @@ import sys
 import uuid
 from pathlib import PurePosixPath
 
-from .core import AuditError, Config
+from .core import AuditError, Config, OFFICE_ISOLATION_PROFILE
 from .duplicates import read_exact, verified_open
 from .inventory import now, select_scan, source_id
 from .storage import database
@@ -26,6 +26,10 @@ WORKER_SECONDS = 10
 COMPLEX_ADAPTERS = frozenset({"docx", "xlsx", "pptx", "pdf"})
 ADAPTERS = {".txt": "text", ".md": "markdown", ".markdown": "markdown",
             **{"." + name: name for name in COMPLEX_ADAPTERS}}
+ISOLATION_ADAPTERS = {
+    LINUX_TEXT_PROFILE: frozenset({"text", "markdown"}),
+    OFFICE_ISOLATION_PROFILE: frozenset({"text", "markdown", "docx", "xlsx", "pptx"}),
+}
 FORMAT_ERRORS = frozenset({
     "office_xml_encoding_unsupported", "office_xml_structure_limit", "office_xml_dtd_forbidden",
     "office_xml_invalid", "office_archive_part_limit", "office_archive_path_forbidden",
@@ -56,7 +60,7 @@ def isolation_rejection(config: Config, adapter: str) -> str | None:
     """Static admission only; never claim the kernel is available from this check."""
     if config.extraction_isolation is None:
         return None
-    if config.extraction_isolation != LINUX_TEXT_PROFILE or adapter not in {"text", "markdown"}:
+    if adapter not in ISOLATION_ADAPTERS.get(config.extraction_isolation, frozenset()):
         return "unsupported_extraction_isolation_profile"
     if not platform_supported():
         return "text_isolation_platform_unsupported"
@@ -78,6 +82,7 @@ def extraction_capabilities(config: Config | None = None) -> dict[str, object]:
         "os_sandbox": False,
         "experimental_text_isolation_profile": LINUX_TEXT_PROFILE if platform_supported() else None,
         "experimental_text_isolation_active": False,
+        "experimental_isolation_profiles": sorted(ISOLATION_ADAPTERS) if platform_supported() else [],
         "required_extraction_isolation": config.extraction_isolation if config is not None else None,
         "isolation_availability": "requires_per_read_probe" if config is not None and config.extraction_isolation is not None else "not_required",
     }
@@ -93,11 +98,12 @@ def run_worker(raw: bytes, adapter: str, *, isolation: str | None = None) -> dic
         raise AuditError("invalid_extraction_worker_request")
     module = "docrefactor.text_worker"
     if isolation is not None:
-        if isolation != LINUX_TEXT_PROFILE or adapter not in {"text", "markdown"}:
+        if adapter not in ISOLATION_ADAPTERS.get(isolation, frozenset()):
             raise AuditError("unsupported_extraction_isolation_profile")
         if not platform_supported():
             raise AuditError("text_isolation_platform_unsupported")
-        module = "docrefactor.isolated_text_worker"
+        module = ("docrefactor.isolated_office_worker" if isolation == OFFICE_ISOLATION_PROFILE
+                  else "docrefactor.isolated_text_worker")
     output = bounded_worker(
         [sys.executable, "-I", "-B", "-m", module, adapter],
         raw, env, max_output=MAX_OUTPUT, timeout=WORKER_SECONDS,
@@ -254,7 +260,10 @@ def extract_in_snapshot(db: sqlite3.Connection, config: Config, item_id: str, *,
         # Probe the exact profile with empty bytes before opening the source.
         # The real child must independently confine itself again. A successful
         # probe is not cached or treated as a guarantee of later setup.
-        run_worker(b"", adapter, isolation=config.extraction_isolation)
+        # Office rejects empty input as an invalid archive. Its profile runs
+        # fixed ZIP/XML self-tests even for the empty text preflight.
+        probe_adapter = "text" if config.extraction_isolation == OFFICE_ISOLATION_PROFILE else adapter
+        run_worker(b"", probe_adapter, isolation=config.extraction_isolation)
     with verified_open(db, scan_id, root, source, row) as stream:
         raw = read_exact(stream, row["size"])
     data = (run_worker(raw, adapter, isolation=config.extraction_isolation)

@@ -25,6 +25,8 @@ OPERATIONS: Final = frozenset({
 SUPPORTED_OPERATIONS: Final = frozenset({"scan", "read"})
 MAX_METADATA_SIZE: Final = 2**63 - 1
 EXTRACTION_ISOLATION_PROFILE: Final = "linux_x86_64_text_v1"
+OFFICE_ISOLATION_PROFILE: Final = "linux_x86_64_office_v1"
+EXTRACTION_ISOLATION_PROFILES: Final = frozenset({EXTRACTION_ISOLATION_PROFILE, OFFICE_ISOLATION_PROFILE})
 
 
 def size_condition(pattern: str) -> tuple[str, int]:
@@ -256,7 +258,8 @@ def load_config(path: Path) -> Config:
     if raw.get("source_writes_enabled", False) is not False:
         raise AuditError("source_writes_disabled")
     isolation = raw.get("extraction_isolation")
-    if "extraction_isolation" in raw and isolation != EXTRACTION_ISOLATION_PROFILE:
+    if "extraction_isolation" in raw and (
+            not isinstance(isolation, str) or isolation not in EXTRACTION_ISOLATION_PROFILES):
         raise AuditError("unsupported_extraction_isolation_profile")
     roots = raw.get("roots")
     if not isinstance(roots, list) or not roots:

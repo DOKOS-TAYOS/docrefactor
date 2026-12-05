@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from docrefactor.core import AuditError, load_config
+from docrefactor.core import AuditError, load_config, OFFICE_ISOLATION_PROFILE
 from docrefactor.demo import CONFIG, initialize
 from docrefactor.inventory import scan
 from docrefactor.query import page
@@ -166,3 +166,94 @@ class LinuxPolicyIntegrationTests(PolicyFixture):
         self.assertEqual(result["counts"]["rejected"], 1)
         self.assertEqual(get_evidence(self.cfg, item)["observation"]["extraction_isolation"], PROFILE)
         self.assertFalse(result["eligible_for_removal"])
+
+
+class OfficeIsolationPolicyTests(PolicyFixture):
+    def test_separate_scope_and_static_admission(self) -> None:
+        self.path.write_text(CONFIG + f'extraction_isolation = "{OFFICE_ISOLATION_PROFILE}"\n',
+                             encoding="utf-8")
+        cfg = load_config(self.path)
+        self.assertNotEqual(cfg.scope_digest, self.cfg.scope_digest)
+        self.assertNotEqual(cfg.scope_digest, self.default.scope_digest)
+        with patch("docrefactor.extraction.platform_supported", return_value=True):
+            self.assertEqual(extraction_capabilities(cfg)["available_extensions"],
+                             [".docx", ".markdown", ".md", ".pptx", ".txt", ".xlsx"])
+        with patch("docrefactor.extraction.bounded_worker") as child:
+            with self.assertRaisesRegex(AuditError, "unsupported_extraction_isolation_profile"):
+                run_worker(b"fictional", "docx", isolation=PROFILE)
+            with self.assertRaisesRegex(AuditError, "unsupported_extraction_isolation_profile"):
+                run_worker(b"fictional", "pdf", isolation=OFFICE_ISOLATION_PROFILE)
+            child.assert_not_called()
+
+    def test_office_preflight_failure_and_metadata_only_preview(self) -> None:
+        from docrefactor.isolated_office_worker import synthetic_archives
+        name, raw = synthetic_archives()[0]
+        (self.root / f"sample.{name}").write_bytes(raw)
+        self.path.write_text(CONFIG + f'extraction_isolation = "{OFFICE_ISOLATION_PROFILE}"\n',
+                             encoding="utf-8")
+        cfg = load_config(self.path)
+        scan_id = scan(cfg)["scan_id"]
+        items = {row["relative_path"]: row["item_id"] for row in page(cfg, 0)["items"]}
+        item = items[f"sample.{name}"]
+        with patch("docrefactor.extraction.platform_supported", return_value=True), \
+                patch("docrefactor.extraction.verified_open") as reader, \
+                patch("docrefactor.extraction.run_worker", side_effect=AuditError("extraction_worker_failed")) as worker:
+            proposal = batch.preview(cfg, scan_id, [item, items["sample.pdf"]])
+            self.assertEqual(proposal["items"][0]["status"], "pending")
+            self.assertEqual(proposal["items"][1]["reason"], "unsupported_extraction_isolation_profile")
+            worker.assert_not_called()
+            with self.assertRaisesRegex(AuditError, "extraction_worker_failed"):
+                extract(cfg, item, confirm_read=True)
+            worker.assert_called_once_with(b"", "text", isolation=OFFICE_ISOLATION_PROFILE)
+            reader.assert_not_called()
+        self.assertEqual(get_evidence(cfg, item)["status"], "not_observed")
+
+
+@unittest.skipUnless(os.environ.get("DOCREFACTOR_TEST_LINUX_ISOLATION") == "1",
+                     "explicit mandatory Linux isolation CI profile")
+class LinuxOfficeIsolationTests(PolicyFixture):
+    def test_all_gold_office_fixtures_match_baseline(self) -> None:
+        from docrefactor.gold_corpus import cases
+        self.assertTrue(platform_supported())
+        observed, rejected = set(), set()
+        for case in cases(3):
+            adapter = Path(case.name).suffix[1:]
+            if adapter not in {"docx", "xlsx", "pptx"}:
+                continue
+            with self.subTest(case=case.name):
+                try:
+                    expected = run_worker(case.raw, adapter)
+                except AuditError as exc:
+                    rejected.add(adapter)
+                    with self.assertRaises(AuditError) as actual:
+                        run_worker(case.raw, adapter, isolation=OFFICE_ISOLATION_PROFILE)
+                    self.assertEqual(str(actual.exception), str(exc))
+                else:
+                    observed.add(adapter)
+                    self.assertEqual(run_worker(case.raw, adapter, isolation=OFFICE_ISOLATION_PROFILE),
+                                     expected)
+        self.assertEqual(observed, {"docx", "xlsx", "pptx"})
+        self.assertTrue(rejected)
+        self.assertEqual(run_worker(b"", "text", isolation=OFFICE_ISOLATION_PROFILE),
+                         run_worker(b"", "text"))
+
+    def test_office_batch_evidence_is_partial_and_profile_bound(self) -> None:
+        from docrefactor.isolated_office_worker import synthetic_archives
+        for adapter, raw in synthetic_archives():
+            (self.root / f"sample.{adapter}").write_bytes(raw)
+        self.path.write_text(CONFIG + f'extraction_isolation = "{OFFICE_ISOLATION_PROFILE}"\n',
+                             encoding="utf-8")
+        cfg = load_config(self.path)
+        scan_id = scan(cfg)["scan_id"]
+        items = {row["relative_path"]: row["item_id"] for row in page(cfg, 0)["items"]}
+        selected = [items["sample.docx"], items["sample.xlsx"], items["sample.pptx"], items["sample.pdf"]]
+        proposal = batch.preview(cfg, scan_id, selected)
+        job = batch.start(cfg, scan_id, selected, proposal["approval_digest"], confirmed=True)
+        for ordinal, item in enumerate(selected[:3]):
+            job = batch.step(cfg, job["batch_id"], confirmed=True, expected_ordinal=ordinal)
+            evidence = get_evidence(cfg, item)
+            self.assertEqual(evidence["observation"]["extraction_isolation"], OFFICE_ISOLATION_PROFILE)
+            self.assertEqual(evidence["observation"]["status"], "partial")
+            self.assertFalse(evidence["egress_authorized"])
+        self.assertEqual(job["counts"], {"pending": 0, "completed": 0, "partial": 3, "rejected": 1})
+        self.assertFalse(job["eligible_for_removal"])
