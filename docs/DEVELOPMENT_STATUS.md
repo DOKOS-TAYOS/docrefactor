@@ -1,6 +1,6 @@
 # Development status
 
-Version 0.1.0a1, foundation, partial deterministic audit and preliminary local document analysis. Initial repository was empty. This increment introduces a dependency-free CLI runtime, strict TOML, CLI, SQLite schema, metadata scanner, summary reports and synthetic fixtures.
+Version 0.1.0a1, foundation, partial deterministic audit, preliminary local document analysis and initial organization context/model-free analytics. Initial repository was empty. This increment introduces a dependency-free CLI runtime, strict TOML, CLI, SQLite schema, metadata scanner, summary reports and synthetic fixtures.
 
 ## Acceptance matrix
 
@@ -12,7 +12,10 @@ Version 0.1.0a1, foundation, partial deterministic audit and preliminary local d
 | FR-07 | Partial: explicit bounded sibling equality with SHA-256 and byte comparison; no effective ACL/reference clearance or removal. |
 | FR-08 | Partial: bounded explicit filename-suffix sibling candidates and metadata-only local operator current-version designation; fresh bounded pair byte equality and optional lexical similarity; no verified owner identity, native history, semantic family validation or archive/restoration. |
 | FR-09/10 | Partial: bounded local UTF-8 text/Markdown, partial DOCX/XLSX/PPTX and optional Linux PDF adapters, limited inline reference observations and heuristic signal counts; persistent revision-bound derived evidence, limited directed/unresolved graph and explicit S2–S4 review, orthogonal suspected/present tags and append-only correction history; no full extraction, full privacy classification or clearance. |
-| FR-11–19 | Not implemented. No AI, transfer, execution or corpus export. |
+| FR-11 | Not implemented: no model or external egress. |
+| FR-12 | Partial: scoped versioned operator declarations, provenance, immutable category, explicit corrections/withdrawal and seven guided interview topics. No automatic knowledge inference, context migration or effective policy edits. |
+| FR-13 | Partial: finite bilingual model-free commands for summary, extension/folder/pattern counts, largest files, search and explicit context retrieval. Bounded typed results with read/AI restrictions and literal-text UI; no free-form reasoning, live ACL verification, plan proposals or model. |
+| FR-14–19 | Not implemented. No taxonomy inference, planning, execution, enterprise connectors or corpus export. |
 | FR-20/21/22 | Partial: CLI, config, MIT, synthetic demo and CI definition; optional single-operator authenticated bilingual local browser preview; no enterprise auth, full telemetry or deployment acceptance. |
 
 ## Validation
@@ -69,8 +72,12 @@ Version comparison core f96b69ff5d55cc72b4bc2a8b876b03812e5b1b31 passed push 475
 
 Next priorities: reliable incremental delta materialization and provider change tokens (no timestamp-based skipping); expand revision-bound reference discovery, evidence retention, and initial versioned organization context/read-only analytics (FR-12/13). Content comparison is pairwise, ephemeral and lexical, not semantic family discovery or ownership verification. Ancestor cache assumes trusted static copies; it cannot prevent all concurrent path replacement races. All source mutation and egress remain disabled.
 
-Prior documentation head ddf1fad4ff498d83ac54367de933e78657627775 passed push 47517284596. Initial FR-12/13 implementation: schema v9 scoped append-only organization context with provenance, correction/withdrawal and bounded history; finite bilingual model-free analytics grammar, read/AI policy filtering, fixed metadata queries and explicit coverage. Six new core and one API regression. Fresh CI required. No free-form model, full conversational onboarding, effective ACL evaluation, native policy changes, context migration/retention or source writes.
+Prior documentation head ddf1fad4ff498d83ac54367de933e78657627775 passed push 47517284596. Initial FR-12/13 implementation: schema v9 scoped append-only organization context with provenance, correction/withdrawal and bounded history; finite bilingual model-free analytics grammar, read/AI policy filtering, fixed metadata queries and explicit coverage. Six new core and one API regression. Both initial CI runs passed. No free-form model, full conversational onboarding, effective ACL evaluation, native policy changes, context migration/retention or source writes.
 
-Initial context and model-free query browser increment adds explicit editor, history, bounded table results, and browser tests for literal-text rendering, correction, retrieval and scope/session cleanup. Fresh CI required. Full interview, taxonomy and free-form reasoning remain pending.
+Initial context and model-free query browser increment adds explicit editor, history, bounded table results, and browser tests for literal-text rendering, correction, retrieval and scope/session cleanup. Both UI CI runs passed. Taxonomy and free-form reasoning remain pending.
 
-Guided interview and structural analytics increment adds seven fixed onboarding topics, folder and naming-pattern tools, one core regression and expanded API/browser acceptance. Fresh CI required. No free-form reasoning, automated facts, taxonomy inference, or plan proposals.
+Guided interview and structural analytics increment adds seven fixed onboarding topics, folder and naming-pattern tools, one core regression and expanded API/browser acceptance. Both final code CI runs passed. No free-form reasoning, automated facts, taxonomy inference, or plan proposals.
+
+Organization core SHA 0d2b6e943a67ab8d00d48f24db365d31b7251d5e passed push 47517920862 and PR 47517925662. Context UI SHA fc2a97269e998b14380a58572611085551c8a5bf passed push 47518145870 and PR 47518150960. Latest tested code SHA 7875186b8b2c689629622c4cb7e54dd24a2b5f7f passed push 47518375507 and PR 47518380478, all five jobs each. 119 distinct tests: 102 core including two optional PDF tests; base Linux executed 100 core, 16 API per matrix combination, one Chromium end-to-end. Linux PDF extra reruns all 11 format tests. No failed jobs observed this increment, no new dependencies. Real browser exercises interview prompts, explicit context recording and correction, literal-text rendering, history, deterministic analytics and policy/session cleanup. Documentation-only head requires exact-head checks. No local execution claimed.
+
+Next priorities: richer scoped analytics (directory-level and evidence/review coverage, explicit pagination), approved taxonomy templates and deterministic plan proposals with no mutation; incremental delta materialization, richer reference discovery and secure evidence retention remain outstanding. Model integration is still pending; default remains model-free. Context facts and policy notes are declarations, not verified evidence or authorization. The 25,000 inspected-row budget can make aggregate answers partial; they are not full-inventory counts when coverage is limited. No production or effective ACL readiness claim.
