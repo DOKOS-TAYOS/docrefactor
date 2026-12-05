@@ -13,7 +13,7 @@ import sys
 import uuid
 from pathlib import PurePosixPath
 
-from .core import AuditError, Config, OFFICE_ISOLATION_PROFILE
+from .core import AuditError, Config, OFFICE_ISOLATION_PROFILE, PDF_ISOLATION_PROFILE
 from .duplicates import read_exact, verified_open
 from .inventory import now, select_scan, source_id
 from .storage import database
@@ -29,6 +29,7 @@ ADAPTERS = {".txt": "text", ".md": "markdown", ".markdown": "markdown",
 ISOLATION_ADAPTERS = {
     LINUX_TEXT_PROFILE: frozenset({"text", "markdown"}),
     OFFICE_ISOLATION_PROFILE: frozenset({"text", "markdown", "docx", "xlsx", "pptx"}),
+    PDF_ISOLATION_PROFILE: frozenset({"text", "markdown", "pdf"}),
 }
 FORMAT_ERRORS = frozenset({
     "office_xml_encoding_unsupported", "office_xml_structure_limit", "office_xml_dtd_forbidden",
@@ -64,6 +65,10 @@ def isolation_rejection(config: Config, adapter: str) -> str | None:
         return "unsupported_extraction_isolation_profile"
     if not platform_supported():
         return "text_isolation_platform_unsupported"
+    if config.extraction_isolation == PDF_ISOLATION_PROFILE:
+        availability = pdf_availability()
+        if availability != "available":
+            return availability
     return None
 
 
@@ -102,8 +107,15 @@ def run_worker(raw: bytes, adapter: str, *, isolation: str | None = None) -> dic
             raise AuditError("unsupported_extraction_isolation_profile")
         if not platform_supported():
             raise AuditError("text_isolation_platform_unsupported")
-        module = ("docrefactor.isolated_office_worker" if isolation == OFFICE_ISOLATION_PROFILE
-                  else "docrefactor.isolated_text_worker")
+        if isolation == PDF_ISOLATION_PROFILE:
+            availability = pdf_availability()
+            if availability != "available":
+                raise AuditError(availability)
+            module = "docrefactor.isolated_pdf_worker"
+        elif isolation == OFFICE_ISOLATION_PROFILE:
+            module = "docrefactor.isolated_office_worker"
+        else:
+            module = "docrefactor.isolated_text_worker"
     output = bounded_worker(
         [sys.executable, "-I", "-B", "-m", module, adapter],
         raw, env, max_output=MAX_OUTPUT, timeout=WORKER_SECONDS,
@@ -260,9 +272,9 @@ def extract_in_snapshot(db: sqlite3.Connection, config: Config, item_id: str, *,
         # Probe the exact profile with empty bytes before opening the source.
         # The real child must independently confine itself again. A successful
         # probe is not cached or treated as a guarantee of later setup.
-        # Office rejects empty input as an invalid archive. Its profile runs
-        # fixed ZIP/XML self-tests even for the empty text preflight.
-        probe_adapter = "text" if config.extraction_isolation == OFFICE_ISOLATION_PROFILE else adapter
+        # Complex profiles reject empty document containers. Their workers
+        # run fixed format self-tests even for the empty text preflight.
+        probe_adapter = "text" if config.extraction_isolation in {OFFICE_ISOLATION_PROFILE, PDF_ISOLATION_PROFILE} else adapter
         run_worker(b"", probe_adapter, isolation=config.extraction_isolation)
     with verified_open(db, scan_id, root, source, row) as stream:
         raw = read_exact(stream, row["size"])
