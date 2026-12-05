@@ -2,7 +2,7 @@
 
 Local-first, human-supervised document inventory and refactoring for existing enterprise file stores.
 
-**Development preview (0.1.0a1).** The current model-free preview includes CLI and optional browser auditing of explicitly selected, trusted, read-only copies. Native permission inspection and limited UTF-8 text/Markdown analysis require explicit confirmation. No cloud requests, source writes, deletion, or AI is implemented. Duplicate and text analyses read file bytes locally within bounded limits. Do not run against production stores. See [development status](docs/DEVELOPMENT_STATUS.md) and [security](SECURITY.md).
+**Development preview (0.1.0a1).** The current model-free preview includes CLI and optional browser auditing of explicitly selected, trusted, read-only copies. Native permission inspection and limited UTF-8 text/Markdown analysis require explicit confirmation; saved evidence, conservative human sensitivity review, dependency pages and metadata-only version designation are also available. No cloud requests, source writes, deletion, or AI is implemented. Duplicate and text analyses read file bytes locally within bounded limits. Do not run against production stores. See [development status](docs/DEVELOPMENT_STATUS.md) and [security](SECURITY.md).
 
 ## Quick start
 
