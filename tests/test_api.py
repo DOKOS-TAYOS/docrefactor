@@ -289,3 +289,27 @@ class ApiTests(unittest.TestCase):
         status, _, raw = self.request("/api/evidence/record", "POST", body)
         self.assertEqual(status, 200, raw)
         self.assertEqual(json.loads(raw)["observation"]["status"], "partial")
+
+    def test_review_tags_correction_history_and_stale_prior(self) -> None:
+        self.login()
+        self.assertEqual(self.request("/api/scan", "POST", {})[0], 200)
+        item = json.loads(self.request("/api/search?term=notes.md")[2])["items"][0]["item_id"]
+        request = {"item_id": item, "confirmed": True}
+        status, _, raw = self.request("/api/evidence/record", "POST", request)
+        self.assertEqual(status, 200, raw)
+        evidence = json.loads(raw)
+        body = {**request, "evidence_digest": evidence["evidence_digest"], "label": "S3",
+                "tags": {"credentials": "present"}}
+        status, _, raw = self.request("/api/evidence/review", "POST", body)
+        self.assertEqual(status, 200, raw)
+        first = json.loads(raw)["review"]
+        body = {**body, "label": "S4", "previous_review_id": first["review_id"]}
+        self.assertEqual(self.request("/api/evidence/review", "POST", body, csrf=False)[0], 403)
+        status, _, raw = self.request("/api/evidence/review", "POST", body)
+        self.assertEqual(status, 200, raw)
+        second = json.loads(raw)["review"]
+        self.assertEqual(second["tags"], {"credentials": "present"})
+        self.assertEqual(self.request("/api/evidence/review", "POST", body)[0], 409)
+        route = "/api/evidence/reviews?item_id=" + item
+        self.assertEqual(self.request(route, authenticated=False)[0], 401)
+        self.assertEqual(json.loads(self.request(route)[2])["items"], [first, second])

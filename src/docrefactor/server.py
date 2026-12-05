@@ -28,7 +28,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from .core import AuditError, Config, load_config
 from .duplicates import duplicates
 from .extraction import extract, extraction_capabilities
-from .evidence import dependencies, get_evidence, record, review
+from .evidence import dependencies, get_evidence, record, review, review_history, review_capabilities
 from .versions import candidates, designate
 from .inventory import report, scan
 from .jobs import MAX_BATCH, cancel_job, job_status, list_jobs, start_job, step_job
@@ -223,6 +223,8 @@ class EvidenceRequest(BaseModel):
 class SensitivityReviewRequest(EvidenceRequest):
     evidence_digest: str = Field(min_length=64, max_length=64)
     label: str = Field(min_length=2, max_length=2)
+    tags: dict[str, str] | None = Field(default=None, max_length=11)
+    previous_review_id: int | None = Field(default=None, ge=1, le=2**53 - 1)
 
 
 class VersionDesignationRequest(EvidenceRequest):
@@ -323,6 +325,7 @@ def create_app(config_path: Path, token: str, port: int = 8765) -> ASGIApp:
                       for n, root in enumerate(cfg.roots)],
             "restriction_count": len(cfg.restrictions),
             "extraction": extraction_capabilities(),
+            "sensitivity_review": review_capabilities(),
             "cloud_enabled": False, "source_writes_enabled": False,
         }
 
@@ -444,7 +447,16 @@ def create_app(config_path: Path, token: str, port: int = 8765) -> ASGIApp:
         sessions.authenticate(request, write=True)
         with analysis():
             return review(config(), body.item_id, body.evidence_digest, body.label,
-                          root_index=body.root, scan_id=body.scan_id, confirmed=body.confirmed)
+                          root_index=body.root, scan_id=body.scan_id, confirmed=body.confirmed,
+                          tags=body.tags, previous_review_id=body.previous_review_id)
+
+    @app.get("/api/evidence/reviews")
+    def list_reviews(request: Request, item_id: str, root: int = 0,
+                     scan_id: str | None = None, evidence_digest: str | None = None,
+                     after: int = 0, limit: int = 50) -> dict[str, object]:
+        sessions.authenticate(request)
+        return review_history(config(), item_id, root_index=root, scan_id=scan_id,
+                              evidence_digest=evidence_digest, after=after, limit=limit)
 
     @app.get("/api/dependencies")
     def get_dependencies(request: Request, item_id: str, root: int = 0,

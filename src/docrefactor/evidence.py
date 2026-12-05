@@ -19,6 +19,30 @@ from .storage import assert_policy_current, database
 
 MAX_PAGE = 100
 LABELS = frozenset({"S2", "S3", "S4"})
+TAG_CODES = frozenset({
+    "personal_data", "special_category_data", "commercial_confidentiality",
+    "technical_confidentiality", "credentials", "security", "contractual_restriction",
+    "intellectual_property", "third_party_rights", "lifecycle_issue", "quality_issue",
+})
+TAG_STATES = frozenset({"suspected", "present"})
+
+
+def review_capabilities() -> dict[str, object]:
+    return {"labels": sorted(LABELS), "tag_codes": sorted(TAG_CODES),
+            "tag_states": sorted(TAG_STATES), "unlisted_tag_state": "unknown",
+            "egress_authorized": False}
+
+
+def validate_tags(tags: object) -> dict[str, str]:
+    if not isinstance(tags, dict) or len(tags) > len(TAG_CODES):
+        raise AuditError("invalid_review_tags")
+    result = {}
+    for key, value in tags.items():
+        if (not isinstance(key, str) or key not in TAG_CODES
+                or not isinstance(value, str) or value not in TAG_STATES):
+            raise AuditError("invalid_review_tags")
+        result[key] = value
+    return result
 
 
 def _identity(config: Config, root_index: int, item_id: str) -> str:
@@ -64,15 +88,27 @@ def _latest(db: sqlite3.Connection, scan_id: str, source: str,
     ).fetchone()
 
 
-def _result(db: sqlite3.Connection, row: sqlite3.Row) -> dict[str, object]:
-    review = db.execute(
-        "SELECT label,actor,reviewed_at FROM sensitivity_reviews WHERE evidence_id=?",
-        (row["id"],),
+def _latest_review(db: sqlite3.Connection, evidence_id: int) -> sqlite3.Row | None:
+    return db.execute(
+        "SELECT id AS review_id,label,tags_json,actor,reviewed_at,previous_id "
+        "FROM review_revisions WHERE evidence_id=? ORDER BY id DESC LIMIT 1",
+        (evidence_id,),
     ).fetchone()
+
+
+def _review_data(row: sqlite3.Row) -> dict[str, object]:
+    value = dict(row)
+    value["tags"] = validate_tags(json.loads(value.pop("tags_json")))
+    value["unlisted_tag_state"] = "unknown"
+    return value
+
+
+def _result(db: sqlite3.Connection, row: sqlite3.Row) -> dict[str, object]:
+    review = _latest_review(db, row["id"])
     return {
         "evidence_id": row["id"], "evidence_digest": row["digest"],
         "observation": json.loads(row["payload_json"]),
-        "review": dict(review) if review else None,
+        "review": _review_data(review) if review else None,
         "freshness": "historical_observation_not_live_revalidated",
         "egress_authorized": False, "eligible_for_removal": False,
     }
@@ -130,13 +166,19 @@ def get_evidence(config: Config, item_id: str, *, root_index: int = 0,
 
 def review(config: Config, item_id: str, evidence_digest: str, label: str, *,
            root_index: int = 0, scan_id: str | None = None,
-           confirmed: bool = False) -> dict[str, object]:
+           confirmed: bool = False, tags: dict[str, str] | None = None,
+           previous_review_id: int | None = None) -> dict[str, object]:
     if confirmed is not True:
         raise AuditError("explicit_sensitivity_review_required")
     if label not in LABELS:
         raise AuditError("unsupported_sensitivity_label_for_coverage")
     if len(evidence_digest) != 64 or not evidence_digest.isascii():
         raise AuditError("invalid_evidence_digest")
+    if previous_review_id is not None and (
+        type(previous_review_id) is not int or not 1 <= previous_review_id <= 2**53 - 1
+    ):
+        raise AuditError("invalid_previous_review")
+    chosen_tags = validate_tags(tags) if tags is not None else None
     source = _identity(config, root_index, item_id)
     with database(config.state, create=True) as db, db:
         db.execute("BEGIN IMMEDIATE")
@@ -146,8 +188,14 @@ def review(config: Config, item_id: str, evidence_digest: str, label: str, *,
         row = _latest(db, scan_id, source, item_id)
         if row is None or not secrets.compare_digest(row["digest"], evidence_digest):
             raise AuditError("stale_evidence_digest")
-        if db.execute("SELECT 1 FROM sensitivity_reviews WHERE evidence_id=?", (row["id"],)).fetchone():
+        current = _latest_review(db, row["id"])
+        current_id = current["review_id"] if current else None
+        if current_id is not None and previous_review_id is None:
             raise AuditError("evidence_already_reviewed")
+        if previous_review_id != current_id:
+            raise AuditError("stale_previous_review")
+        if chosen_tags is None:
+            chosen_tags = _review_data(current)["tags"] if current else {}
         prior = json.loads(row["payload_json"])
         fresh = extract_in_snapshot(db, config, item_id, root_index=root_index, scan_id=scan_id)
         # The operator approves this observation only. A changed content hash
@@ -157,9 +205,45 @@ def review(config: Config, item_id: str, evidence_digest: str, label: str, *,
                 "format_details", "coverage_gaps")
         if any(prior.get(k) != fresh.get(k) for k in keys):
             raise AuditError("evidence_revision_changed")
-        db.execute("INSERT INTO sensitivity_reviews VALUES (?,?,?,?)",
-                   (row["id"], label, "local_operator", now()))
+        db.execute(
+            "INSERT INTO review_revisions(evidence_id,label,tags_json,actor,reviewed_at,previous_id) "
+            "VALUES (?,?,?,?,?,?)",
+            (row["id"], label, _canonical(chosen_tags), "local_operator", now(), current_id),
+        )
         return _result(db, row)
+
+
+def review_history(config: Config, item_id: str, *, root_index: int = 0,
+                   scan_id: str | None = None, evidence_digest: str | None = None,
+                   after: int = 0, limit: int = 50) -> dict[str, object]:
+    source = _identity(config, root_index, item_id)
+    if (type(after) is not int or not 0 <= after <= 2**63 - 1
+            or type(limit) is not int or not 1 <= limit <= MAX_PAGE
+            or (after and evidence_digest is None)):
+        raise AuditError("invalid_review_history_page")
+    if evidence_digest is not None and (len(evidence_digest) != 64 or not evidence_digest.isascii()):
+        raise AuditError("invalid_evidence_digest")
+    with database(config.state, create=False, config=config) as db:
+        scan_id = _latest_scan(db, config, scan_id)
+        _entry(db, config, scan_id, source, root_index, item_id)
+        evidence = _latest(db, scan_id, source, item_id)
+        if evidence_digest is not None and (
+            evidence is None or not secrets.compare_digest(evidence["digest"], evidence_digest)
+        ):
+            raise AuditError("stale_evidence_digest")
+        rows = [] if evidence is None else db.execute(
+            "SELECT id AS review_id,label,tags_json,actor,reviewed_at,previous_id "
+            "FROM review_revisions WHERE evidence_id=? AND id>? ORDER BY id LIMIT ?",
+            (evidence["id"], after, limit + 1),
+        ).fetchall()
+        return {
+            "scan_id": scan_id, "item_id": item_id,
+            "evidence_digest": evidence["digest"] if evidence else None,
+            "items": [_review_data(row) for row in rows[:limit]],
+            "next_after": rows[limit - 1]["review_id"] if len(rows) > limit else None,
+            "freshness": "historical_observation_not_live_revalidated",
+            "egress_authorized": False, "eligible_for_removal": False,
+        }
 
 
 def dependencies(config: Config, item_id: str, *, root_index: int = 0,

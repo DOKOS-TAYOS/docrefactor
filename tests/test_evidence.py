@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from docrefactor.core import AuditError, load_config
 from docrefactor.demo import CONFIG, initialize
-from docrefactor.evidence import dependencies, get_evidence, record, review
+from docrefactor.evidence import dependencies, get_evidence, record, review, review_history
 from docrefactor.inventory import scan
 from docrefactor.policy import approve, preview
 from docrefactor.query import page
@@ -126,7 +126,7 @@ class EvidenceTests(unittest.TestCase):
         plan = preview(self.cfg, raw)
         approve(self.cfg, raw, plan["approval_digest"], confirmed=True)
         with closing(sqlite3.connect(self.cfg.state / "inventory.sqlite3")) as db, db:
-            for table in ("version_designations", "sensitivity_reviews", "reference_edges", "document_evidence", "evidence_sources"):
+            for table in ("review_revisions", "version_designations", "sensitivity_reviews", "reference_edges", "document_evidence", "evidence_sources"):
                 db.execute("DROP TABLE " + table)
             db.execute("PRAGMA user_version=4")
         cfg = load_config(self.path)
@@ -134,3 +134,65 @@ class EvidenceTests(unittest.TestCase):
         scan(cfg)
         self.assertEqual(load_config(self.path).managed_revision, 1)
         self.assertTrue(record(cfg, self.item, confirmed=True)["observation"]["derived_evidence_persisted"])
+
+    def test_orthogonal_tags_and_exact_prior_review_correction(self) -> None:
+        observation = record(self.cfg, self.item, confirmed=True)
+        digest = observation["evidence_digest"]
+        first = review(self.cfg, self.item, digest, "S3", confirmed=True,
+                       tags={"credentials": "present", "personal_data": "suspected"})
+        self.assertEqual(first["review"]["tags"], {"credentials": "present", "personal_data": "suspected"})
+        self.assertEqual(first["review"]["unlisted_tag_state"], "unknown")
+        self.assertIsNone(first["review"]["previous_id"])
+        old = first["review"]["review_id"]
+        with self.assertRaisesRegex(AuditError, "stale_previous_review"):
+            review(self.cfg, self.item, digest, "S4", confirmed=True, previous_review_id=old + 1)
+        second = review(self.cfg, self.item, digest, "S4", confirmed=True, previous_review_id=old)
+        self.assertEqual(second["review"]["tags"], first["review"]["tags"])
+        self.assertEqual(second["review"]["previous_id"], old)
+        new = second["review"]["review_id"]
+        with self.assertRaisesRegex(AuditError, "stale_previous_review"):
+            review(self.cfg, self.item, digest, "S2", confirmed=True, previous_review_id=old)
+        third = review(self.cfg, self.item, digest, "S2", confirmed=True, previous_review_id=new, tags={})
+        self.assertEqual(third["review"]["tags"], {})
+        self.assertEqual(third["review"]["unlisted_tag_state"], "unknown")
+        self.assertFalse(third["egress_authorized"])
+        first_page = review_history(self.cfg, self.item, limit=1)
+        self.assertEqual(first_page["items"], [first["review"]])
+        self.assertEqual(first_page["next_after"], old)
+        with self.assertRaisesRegex(AuditError, "invalid_review_history_page"):
+            review_history(self.cfg, self.item, after=old)
+        rest = review_history(self.cfg, self.item, after=old, evidence_digest=digest)
+        self.assertEqual(rest["items"], [second["review"], third["review"]])
+        record(self.cfg, self.item, confirmed=True)
+        with self.assertRaisesRegex(AuditError, "stale_evidence_digest"):
+            review_history(self.cfg, self.item, evidence_digest=digest)
+
+    def test_invalid_or_clearance_tags_rejected_before_source_read(self) -> None:
+        observation = record(self.cfg, self.item, confirmed=True)
+        digest = observation["evidence_digest"]
+        for tags in ({"credentials": "absent"}, {"egress": "present"},
+                     {"credentials": True}, {"fictional-secret": "present"}):
+            with self.subTest(tags=tags), patch("docrefactor.evidence.extract_in_snapshot") as reader:
+                with self.assertRaisesRegex(AuditError, "invalid_review_tags"):
+                    review(self.cfg, self.item, digest, "S3", confirmed=True, tags=tags)
+                reader.assert_not_called()
+        self.assertIsNone(get_evidence(self.cfg, self.item)["review"])
+
+    def test_v6_legacy_review_migrates_with_unknown_tags(self) -> None:
+        observation = record(self.cfg, self.item, confirmed=True)
+        evidence_id = observation["evidence_id"]
+        with closing(sqlite3.connect(self.cfg.state / "inventory.sqlite3")) as db, db:
+            db.execute("DROP TABLE review_revisions")
+            db.execute("INSERT INTO sensitivity_reviews VALUES (?,?,?,?)",
+                       (evidence_id, "S3", "local_operator", "2026-01-01T00:00:00+00:00"))
+            db.execute("PRAGMA user_version=6")
+        cfg = load_config(self.path)
+        # A writer migrates without a new scan, preserving the legacy evidence.
+        with self.assertRaisesRegex(AuditError, "evidence_already_reviewed"):
+            review(cfg, self.item, observation["evidence_digest"], "S4", confirmed=True)
+        migrated = get_evidence(cfg, self.item)["review"]
+        self.assertEqual(migrated["label"], "S3")
+        self.assertEqual(migrated["tags"], {})
+        self.assertEqual(migrated["unlisted_tag_state"], "unknown")
+        self.assertEqual(migrated["reviewed_at"], "2026-01-01T00:00:00+00:00")
+        self.assertEqual(review_history(cfg, self.item)["items"], [migrated])

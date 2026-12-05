@@ -16,7 +16,7 @@ from .core import AuditError, Capabilities, load_config
 from .demo import initialize
 from .duplicates import duplicates
 from .extraction import extract, extraction_capabilities
-from .evidence import dependencies, get_evidence, record, review
+from .evidence import dependencies, get_evidence, record, review, review_history, review_capabilities
 from .versions import candidates, designate
 from .inventory import report, scan
 from .jobs import cancel_job, job_status, list_jobs, start_job, step_job
@@ -74,7 +74,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     extract_parser.add_argument("--scan-id")
     extract_parser.add_argument("--confirm-read", action="store_true")
     extract_parser.add_argument("--max-file-bytes", type=int, default=1024**2)
-    for command in ("evidence-record", "evidence", "sensitivity-review", "dependencies"):
+    for command in ("evidence-record", "evidence", "sensitivity-review", "review-history", "dependencies"):
         evidence_parser = sub.add_parser(command)
         evidence_parser.add_argument("path", type=Path)
         evidence_parser.add_argument("item_id")
@@ -85,6 +85,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         if command == "sensitivity-review":
             evidence_parser.add_argument("evidence_digest")
             evidence_parser.add_argument("label", choices=["S2", "S3", "S4"])
+            evidence_parser.add_argument("--tag", action="append", default=None, metavar="CODE=STATE")
+            evidence_parser.add_argument("--clear-tags", action="store_true")
+            evidence_parser.add_argument("--previous-review-id", type=int)
+        if command == "review-history":
+            evidence_parser.add_argument("--evidence-digest")
+            evidence_parser.add_argument("--after", type=int, default=0)
+            evidence_parser.add_argument("--limit", type=int, default=50)
         if command == "dependencies":
             evidence_parser.add_argument("--direction", choices=["incoming", "outgoing"], default="incoming")
             evidence_parser.add_argument("--after", type=int, default=0)
@@ -133,6 +140,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "status": "valid", "root_count": len(config.roots),
                     "capabilities": asdict(Capabilities()),
                     "extraction": extraction_capabilities(),
+                    "sensitivity_review": review_capabilities(),
                 }
             elif args.command == "scan":
                 result = scan(config)
@@ -177,8 +185,21 @@ def main(argv: Sequence[str] | None = None) -> int:
             elif args.command == "evidence":
                 result = get_evidence(config, args.item_id, root_index=args.root, scan_id=args.scan_id)
             elif args.command == "sensitivity-review":
+                if args.clear_tags and args.tag:
+                    raise AuditError("invalid_review_tags")
+                tags = {} if args.clear_tags or args.tag is not None else None
+                for tag in args.tag or []:
+                    code, separator, state = tag.partition("=")
+                    if not separator or code in tags:
+                        raise AuditError("invalid_review_tags")
+                    tags[code] = state
                 result = review(config, args.item_id, args.evidence_digest, args.label,
-                                root_index=args.root, scan_id=args.scan_id, confirmed=args.confirm)
+                                root_index=args.root, scan_id=args.scan_id, confirmed=args.confirm,
+                                tags=tags, previous_review_id=args.previous_review_id)
+            elif args.command == "review-history":
+                result = review_history(config, args.item_id, root_index=args.root,
+                                        scan_id=args.scan_id, evidence_digest=args.evidence_digest,
+                                        after=args.after, limit=args.limit)
             elif args.command == "dependencies":
                 result = dependencies(config, args.item_id, root_index=args.root, scan_id=args.scan_id,
                                       direction=args.direction, after=args.after, limit=args.limit)

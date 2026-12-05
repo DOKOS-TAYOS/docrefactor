@@ -11,7 +11,7 @@ from typing import Iterator
 
 from .core import AuditError, Config, PolicyRule, is_link, parse_policies, plain_directory
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 SCHEMA = """
 CREATE TABLE scans (
     id TEXT PRIMARY KEY, started_at TEXT NOT NULL, finished_at TEXT,
@@ -126,6 +126,22 @@ CREATE INDEX version_family ON version_designations(scan_id,source_id,family_key
 """
 
 
+REVIEW_SCHEMA = """
+CREATE TABLE review_revisions (
+    id INTEGER PRIMARY KEY,
+    evidence_id INTEGER NOT NULL REFERENCES document_evidence(id),
+    label TEXT NOT NULL CHECK(label IN ('S2','S3','S4')),
+    tags_json TEXT NOT NULL,
+    actor TEXT NOT NULL,
+    reviewed_at TEXT NOT NULL,
+    previous_id INTEGER REFERENCES review_revisions(id)
+);
+CREATE INDEX review_evidence ON review_revisions(evidence_id,id);
+INSERT INTO review_revisions(evidence_id,label,tags_json,actor,reviewed_at,previous_id)
+    SELECT evidence_id,label,'{}',actor,reviewed_at,NULL FROM sensitivity_reviews;
+"""
+
+
 def _apply_schema(connection: sqlite3.Connection, script: str) -> None:
     for statement in script.split(";"):
         if statement.strip():
@@ -156,6 +172,9 @@ def _migrate(connection: sqlite3.Connection) -> None:
         if version == 5:
             _apply_schema(connection, VERSION_SCHEMA)
             version = 6
+        if version == 6:
+            _apply_schema(connection, REVIEW_SCHEMA)
+            version = 7
         if version != SCHEMA_VERSION:
             raise AuditError("unsupported_db_version")
         connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
@@ -196,7 +215,7 @@ def read_managed_policies(config: Config) -> tuple[int, tuple[PolicyRule, ...]]:
         version = db.execute("PRAGMA user_version").fetchone()[0]
         if version in {0, 1, 2, 3}:
             return 0, ()
-        if version not in {4, 5, SCHEMA_VERSION}:
+        if version not in {4, 5, 6, SCHEMA_VERSION}:
             raise AuditError("unsupported_db_version")
         rows = db.execute(
             "SELECT id,root_binding,rule_json FROM policy_revisions ORDER BY id LIMIT 257"
