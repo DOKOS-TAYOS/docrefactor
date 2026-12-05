@@ -29,7 +29,7 @@ except ModuleNotFoundError as error:
 @unittest.skipIf(sync_playwright is None, "optional browser test dependencies not installed")
 class BrowserTests(unittest.TestCase):
     @contextmanager
-    def browser_case(self, *, active=True, two_roots=False, dismiss_confirmations=False):
+    def browser_case(self, *, active=True, two_roots=False, dismiss_confirmations=False, setup_mode=False):
         with tempfile.TemporaryDirectory() as temp:
             workspace = Path(temp).resolve() / "workspace"
             initialize(workspace, synthetic=True)
@@ -46,14 +46,16 @@ class BrowserTests(unittest.TestCase):
             if os.name != "nt":
                 (workspace / "copy" / malicious_name).write_text("fictional")
             config_path = workspace / "docrefactor.toml"
-            if two_roots:
+            if two_roots or setup_mode:
                 second = workspace / "second"
                 second.mkdir()
                 (second / "other.txt").write_text("fictional second source")
                 config_path.write_text(config_path.read_text().replace(
                     'roots = ["./copy"]', 'roots = ["./copy", "./second"]'), encoding="utf-8")
             config = load_config(config_path)
-            if active:
+            if setup_mode:
+                pass
+            elif active:
                 job = start_job(config)
                 step_job(config, job["scan_id"], batch_size=1)
             else:
@@ -63,10 +65,13 @@ class BrowserTests(unittest.TestCase):
                 port = sock.getsockname()[1]
             url = f"http://127.0.0.1:{port}"
             token = "synthetic-browser-token-" + "x" * 24
-            env = dict(os.environ, DOCREFACTOR_UI_TOKEN=token)
+            env = dict(os.environ, DOCREFACTOR_UI_TOKEN=token, DOCREFACTOR_SETUP_TOKEN=token)
+            command = ["serve", str(config_path)]
+            if setup_mode:
+                command = ["serve-setup", str(workspace.parent / "new-workspace"),
+                           "--root", str(workspace / "copy"), "--root", str(workspace / "second")]
             process = subprocess.Popen(
-                [sys.executable, "-m", "docrefactor", "serve",
-                 str(workspace / "docrefactor.toml"), "--port", str(port)],
+                [sys.executable, "-m", "docrefactor", *command, "--port", str(port)],
                 env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             )
             try:
@@ -475,4 +480,41 @@ class BrowserTests(unittest.TestCase):
             expect(page.locator("#workspace")).to_be_visible()
             expect(page.locator("#policy-revision")).to_contain_text("Managed revision: 0")
             self.assertEqual(dialogs, ["confirm"])
+            self.assertEqual(outside, [])
+
+    def test_separate_graphical_setup_creates_only_selected_configuration(self) -> None:
+        with self.browser_case(setup_mode=True) as (page, token, dialogs, outside, _):
+            expect(page.locator("#login")).to_be_visible()
+            page.locator("#token").fill(token)
+            page.get_by_role("button", name="Setup sign in").click()
+            expect(page.locator("#workspace")).to_be_visible()
+            destination = Path(page.locator("#destination").inner_text())
+            self.assertFalse(destination.exists())
+            expect(page.locator("#preview")).to_be_disabled()
+            page.locator("#root-list input[value='0']").check()
+            page.locator("#preview").click()
+            expect(page.locator("#digest")).not_to_be_empty()
+            expect(page.locator("#create")).to_be_disabled()
+            page.locator("#root-list input[value='1']").check()
+            expect(page.locator("#digest")).to_be_empty()
+            page.locator("#root-list input[value='0']").uncheck()
+            page.locator("#lang").select_option("es")
+            expect(page.locator("#preview")).to_have_text("Previsualizar selección")
+            page.locator("#preview").click()
+            expect(page.locator("#selected-roots")).to_contain_text("second")
+            page.locator("#confirm").check()
+            page.locator("#create").click()
+            expect(page.locator("#done")).to_be_visible()
+            cfg = load_config(destination / "docrefactor.toml")
+            self.assertEqual(cfg.roots, (destination.parent / "workspace" / "second",))
+            self.assertFalse(cfg.state.exists())
+            self.assertEqual((cfg.roots[0] / "other.txt").read_text(), "fictional second source")
+            page.reload()
+            expect(page.locator("#done")).to_be_visible()
+            expect(page.locator("#preview")).to_be_disabled()
+            page.locator("#logout").click()
+            expect(page.locator("#login")).to_be_visible()
+            expect(page.locator("#destination")).to_be_empty()
+            expect(page.locator("#root-list")).to_be_empty()
+            self.assertEqual(dialogs, [])
             self.assertEqual(outside, [])

@@ -111,10 +111,11 @@ class LocalGuard:
 
 
 class Sessions:
-    def __init__(self, token: str) -> None:
+    def __init__(self, token: str, *, cookie_name: str = COOKIE) -> None:
         if not 32 <= len(token) <= 256 or not token.isascii():
             raise AuditError("strong_ascii_ui_token_required")
         self.token = token.encode()
+        self.cookie_name = cookie_name
         self.lock = threading.Lock()
         self.values: dict[str, tuple[str, float]] = {}
         self.attempts: deque[float] = deque()
@@ -138,7 +139,7 @@ class Sessions:
             return session, csrf
 
     def authenticate(self, request: Request, *, write: bool = False) -> str:
-        session = request.cookies.get(COOKIE, "")
+        session = request.cookies.get(self.cookie_name, "")
         with self.lock:
             record = self.values.get(session)
             if record is None or record[1] <= time.monotonic():
@@ -153,4 +154,4 @@ class Sessions:
 
     def logout(self, request: Request) -> None:
         with self.lock:
-            self.values.pop(request.cookies.get(COOKIE, ""), None)
+            self.values.pop(request.cookies.get(self.cookie_name, ""), None)

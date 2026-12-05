@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DocRefactor setup</title>
+  <link rel="stylesheet" href="/assets/style.css">
+  <script type="module" src="/assets/setup.js"></script>
+</head>
+<body>
+  <header><h1 data-t="title">DocRefactor setup</h1>
+    <label>Language / Idioma <select id="lang"><option value="en">English</option><option value="es">Español</option></select></label>
+  </header>
+  <main>
+    <section class="panel" id="login">
+      <h2 data-t="signIn">Setup sign in</h2>
+      <form id="login-form"><label><span data-t="token">Setup token</span>
+        <input id="token" type="password" maxlength="256" required autocomplete="off"></label>
+        <button data-t="signIn">Setup sign in</button></form>
+    </section>
+    <section class="panel" id="workspace" hidden>
+      <div class="heading"><h2 data-t="selection">New workspace</h2>
+        <button id="logout" type="button" class="secondary" data-t="logout">Sign out</button></div>
+      <p class="sub" data-t="hint">Only launch-authorized folders can be selected. This is a new independent workspace, not a way to bypass existing policies. Use trusted prepared copies only.</p>
+      <p id="destination" class="path"></p><p id="limits" class="sub"></p>
+      <fieldset id="candidates"><legend data-t="roots">Choose source folders in launch order</legend><div id="root-list"></div></fieldset>
+      <div class="actions"><button id="preview" type="button" data-t="preview">Preview selection</button></div>
+      <div id="proposal" class="job-panel" hidden>
+        <h3 data-t="review">Review exact selection</h3><ul id="selected-roots"></ul>
+        <p data-t="limitations">Directory observations only. Effective permissions, local filesystem and read-only mounts are not verified. No inventory or documents are read.</p>
+        <p class="path" id="digest"></p>
+        <label><input id="confirm" type="checkbox"> <span data-t="confirm">I authorize creating only this new configuration.</span></label>
+        <button id="create" type="button" disabled data-t="create">Create workspace</button>
+      </div>
+      <div id="done" hidden>
+        <p data-t="complete">Configuration created. Stop this setup process and explicitly launch the audit server with the new configuration and a separate audit token.</p>
+        <p id="config-path" class="path"></p>
+      </div>
+    </section>
+    <p id="message" role="status" aria-live="polite"></p>
+  </main>
+  <footer data-t="footer">Restricted development preview. No source changes, cloud calls or policy migration.</footer>
+</body>
+</html>

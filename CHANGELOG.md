@@ -52,3 +52,4 @@
 - Add explicit new-workspace source selection with digest confirmation and varied 10,000-file synthetic acceptance case.
 - Report observed root identity and reject comparison/materialization across changed or unknown root identities.
 - Add bounded targeted metadata change observations against the latest complete inventory without publishing a partial snapshot.
+- Add a separate authenticated graphical setup process for a new workspace from launch-authorized source candidates.

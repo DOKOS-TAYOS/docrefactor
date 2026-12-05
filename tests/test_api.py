@@ -422,3 +422,56 @@ class ApiTests(unittest.TestCase):
         self.assertFalse(data["effective_access_verified"])
         self.assertNotIn(str(self.workspace), raw.decode())
         self.assertEqual(self.request(route + "?scan_id=unknown")[0], 409)
+
+    def test_setup_server_is_separate_and_one_shot(self) -> None:
+        from docrefactor.setup_server import create_setup_app
+
+        destination = self.workspace.parent / "new-workspace"
+        other = self.workspace / "other"
+        other.mkdir()
+        roots = [self.workspace / "copy", other]
+        self.login()
+        self.assertEqual(self.request("/api/setup")[0], 404)
+        old_cookie = self.cookie
+        self.app = create_setup_app(destination, roots, self.token, 8765)
+        self.assertEqual(self.request("/api/setup")[0], 401)
+        self.assertNotIn(str(destination).encode(), self.request("/")[2])
+        self.assertEqual(self.request("/assets/app.js")[0], 404)
+        self.login()
+        self.assertIn("docrefactor_setup_session=", self.cookie)
+        self.assertNotEqual(old_cookie, self.cookie)
+        self.assertEqual(self.request("/api/config")[0], 404)
+        self.assertEqual(self.request("/api/scan", "POST", {})[0], 404)
+        self.assertEqual(self.request("/api/setup/preview", "POST", {"indices": [0]}, csrf=False)[0], 403)
+        for selection in ({"indices": [2]}, {"indices": [1, 0]}, {"indices": [0, 0]},
+                          {"indices": [0], "workspace": str(other)}, {"indices": [True]}):
+            self.assertIn(self.request("/api/setup/preview", "POST", selection)[0], (409, 422))
+        code, _, raw = self.request("/api/setup/preview", "POST", {"indices": [1]})
+        self.assertEqual(code, 200, raw)
+        self.assertFalse(destination.exists())
+        payload = {"indices": [1], "selection_digest": json.loads(raw)["selection_digest"], "confirmed": True}
+        self.assertEqual(self.request("/api/setup/create", "POST", {**payload, "indices": [0]})[0], 409)
+        self.assertEqual(self.request("/api/setup/create", "POST", {**payload, "confirmed": False})[0], 409)
+        self.assertFalse(destination.exists())
+        self.assertEqual(self.request("/api/setup/create", "POST", payload)[0], 200)
+        from docrefactor.core import load_config
+        cfg = load_config(destination / "docrefactor.toml")
+        self.assertEqual(cfg.roots, (other,))
+        self.assertFalse(cfg.state.exists())
+        self.assertEqual(self.request("/api/setup/create", "POST", payload)[0], 409)
+        self.assertEqual(self.request("/api/logout", "POST", {})[0], 200)
+        self.assertEqual(self.request("/api/setup")[0], 401)
+
+    def test_setup_rejects_replaced_candidate_after_launch(self) -> None:
+        from docrefactor.setup_server import create_setup_app
+
+        destination = self.workspace.parent / "new-workspace"
+        root = self.workspace / "copy"
+        self.app = create_setup_app(destination, [root], self.token, 8765)
+        self.login()
+        root.rename(self.workspace / "old-copy")
+        root.mkdir()
+        code, _, raw = self.request("/api/setup/preview", "POST", {"indices": [0]})
+        self.assertEqual(code, 409)
+        self.assertEqual(json.loads(raw)["error"], "setup_identity_changed")
+        self.assertFalse(destination.exists())
