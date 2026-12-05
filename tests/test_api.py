@@ -266,3 +266,26 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(json.loads(body)["designation"]["selected_item_id"], item)
         self.assertFalse(json.loads(body)["archive_authorized"])
         self.assertEqual(self.request("/api/versions/designate", "POST", data)[0], 409)
+
+    def test_office_analysis_and_partial_evidence_api(self) -> None:
+        from test_formats import sample_docx
+
+        self.assertEqual(self.request("/api/config")[0], 401)
+        self.login()
+        config = json.loads(self.request("/api/config")[2])
+        self.assertIn(".docx", config["extraction"]["available_extensions"])
+        self.assertFalse(config["extraction"]["os_sandbox"])
+        (self.workspace / "copy" / "sample.docx").write_bytes(sample_docx())
+        self.assertEqual(self.request("/api/scan", "POST", {})[0], 200)
+        item = json.loads(self.request("/api/search?term=sample.docx")[2])["items"][0]["item_id"]
+        body = {"item_id": item, "confirmed": True}
+        status, _, raw = self.request("/api/extract", "POST", body)
+        self.assertEqual(status, 200, raw)
+        result = json.loads(raw)
+        self.assertEqual(result["status"], "partial")
+        self.assertEqual(result["content_coverage"], "partial_office_xml")
+        self.assertFalse(result["egress_authorized"])
+        self.assertNotIn("fictional", raw.decode())
+        status, _, raw = self.request("/api/evidence/record", "POST", body)
+        self.assertEqual(status, 200, raw)
+        self.assertEqual(json.loads(raw)["observation"]["status"], "partial")

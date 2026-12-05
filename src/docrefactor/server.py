@@ -27,7 +27,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .core import AuditError, Config, load_config
 from .duplicates import duplicates
-from .extraction import extract
+from .extraction import extract, extraction_capabilities
 from .evidence import dependencies, get_evidence, record, review
 from .versions import candidates, designate
 from .inventory import report, scan
@@ -322,6 +322,7 @@ def create_app(config_path: Path, token: str, port: int = 8765) -> ASGIApp:
             "roots": [{"index": n, "name": root.name or f"Root {n + 1}"}
                       for n, root in enumerate(cfg.roots)],
             "restriction_count": len(cfg.restrictions),
+            "extraction": extraction_capabilities(),
             "cloud_enabled": False, "source_writes_enabled": False,
         }
 

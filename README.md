@@ -263,3 +263,5 @@ process-launch and filesystem write operations on both platforms. This is
 defense in depth, not an OS sandbox, and Windows lacks the Linux hard
 resource caps. PDF is unavailable on Windows in this preview. Use trusted
 static copies only; adversarial parsing requires stronger isolation.
+
+The browser inventory lists installed supported formats, with the PDF availability reason if applicable. Analyze document and Saved evidence show explicit format coverage, counts and known gaps for Office/PDF; no reference discovery is implied by an empty reference list. The check command and authenticated configuration endpoint expose the same adapter availability, including missing/mismatched PDF extra and platform limitation.

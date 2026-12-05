@@ -15,7 +15,7 @@ from . import __version__
 from .core import AuditError, Capabilities, load_config
 from .demo import initialize
 from .duplicates import duplicates
-from .extraction import extract
+from .extraction import extract, extraction_capabilities
 from .evidence import dependencies, get_evidence, record, review
 from .versions import candidates, designate
 from .inventory import report, scan
@@ -132,6 +132,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 result = {
                     "status": "valid", "root_count": len(config.roots),
                     "capabilities": asdict(Capabilities()),
+                    "extraction": extraction_capabilities(),
                 }
             elif args.command == "scan":
                 result = scan(config)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import importlib.metadata
 import importlib.util
 import json
 import os
@@ -34,6 +35,33 @@ FORMAT_ERRORS = frozenset({
     "pdf_adapter_version_mismatch", "pdf_encrypted", "pdf_page_limit", "pdf_stream_limit",
     "pdf_invalid_or_unsupported", "parser_resource_limit", "extracted_text_limit",
 })
+
+
+def pdf_availability() -> str:
+    if sys.platform != "linux":
+        return "pdf_platform_unsupported"
+    if importlib.util.find_spec("pypdf") is None:
+        return "pdf_extra_required"
+    try:
+        version = importlib.metadata.version("pypdf")
+    except importlib.metadata.PackageNotFoundError:
+        return "pdf_extra_required"
+    if version != "7.2.0":
+        return "pdf_adapter_version_mismatch"
+    return "available"
+
+
+def extraction_capabilities() -> dict[str, object]:
+    pdf_status = pdf_availability()
+    return {
+        "available_extensions": sorted(ext for ext, adapter in ADAPTERS.items()
+                                       if adapter != "pdf" or pdf_status == "available"),
+        "pdf_status": pdf_status,
+        "max_file_bytes": MAX_BYTES,
+        "worker_seconds": WORKER_SECONDS,
+        "linux_resource_limits": sys.platform == "linux",
+        "os_sandbox": False,
+    }
 
 
 def run_worker(raw: bytes, adapter: str) -> dict[str, object]:
@@ -172,10 +200,9 @@ def extract_in_snapshot(db: sqlite3.Connection, config: Config, item_id: str, *,
     if adapter is None:
         raise AuditError("unsupported_extraction_format")
     if adapter == "pdf":
-        if sys.platform != "linux":
-            raise AuditError("pdf_platform_unsupported")
-        if importlib.util.find_spec("pypdf") is None:
-            raise AuditError("pdf_extra_required")
+        availability = pdf_availability()
+        if availability != "available":
+            raise AuditError(availability)
     if row["size"] > max_file_bytes:
         raise AuditError("file_size_limit")
     root_row = db.execute(

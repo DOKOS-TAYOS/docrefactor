@@ -25,3 +25,4 @@
 - Preliminary filename-marker sibling version families with exact-preview, append-only metadata-only current-version designation (SQLite v6).
 - Bilingual version-family viewer, explicit current-version selection and older-version browser acceptance.
 - Partial bounded OOXML (DOCX/XLSX/PPTX) and optional Linux PDF extraction, explicit coverage gaps and worker resource/side-effect safeguards.
+- Expose format capabilities and explicit partial Office/PDF evidence coverage in bilingual browser; reject mismatched PDF dependency before source reads.

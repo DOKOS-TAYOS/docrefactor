@@ -15,7 +15,7 @@ from unittest.mock import patch
 from docrefactor.core import AuditError, load_config
 from docrefactor.demo import CONFIG, initialize
 from docrefactor.evidence import record, review
-from docrefactor.extraction import extract, run_worker
+from docrefactor.extraction import extract, extraction_capabilities, run_worker
 from docrefactor.format_worker import MAIN, W, S, A, REL, CT
 from docrefactor.inventory import scan
 from docrefactor.query import page
@@ -164,6 +164,15 @@ class FormatTests(unittest.TestCase):
             with self.assertRaisesRegex(AuditError, "pdf_extra_required"):
                 extract(self.cfg, item, confirm_read=True)
         reader.assert_not_called()
+
+    def test_format_availability_and_version_mismatch_before_read(self) -> None:
+        item = self.prepare("synthetic.pdf", sample_pdf())
+        with patch("docrefactor.extraction.sys.platform", "linux"), patch("docrefactor.extraction.importlib.util.find_spec", return_value=object()), patch("docrefactor.extraction.importlib.metadata.version", return_value="0.0"), patch("docrefactor.extraction.verified_open") as reader:
+            self.assertNotIn(".pdf", extraction_capabilities()["available_extensions"])
+            with self.assertRaisesRegex(AuditError, "pdf_adapter_version_mismatch"):
+                extract(self.cfg, item, confirm_read=True)
+        reader.assert_not_called()
+        self.assertIn(".docx", extraction_capabilities()["available_extensions"])
 
     @unittest.skipUnless(sys.platform == "linux" and importlib.util.find_spec("pypdf"), "optional Linux PDF extra")
     def test_pdf_text_blank_and_corrupt(self) -> None:

@@ -67,6 +67,7 @@
             <button id="clear" type="button" class="secondary" data-t="clear">Clear</button>
           </form>
         </div>
+        <p id="format-capabilities" class="sub"></p>
         <div class="table-wrap">
           <table><thead><tr><th data-t="name">Name</th><th data-t="kind">Type</th><th data-t="size">Bytes</th><th data-t="analysisAction">Analysis</th></tr></thead>
           <tbody id="entries"></tbody></table>
@@ -82,12 +83,13 @@
         <button id="permissions-more" class="secondary" data-t="nextEvidencePage" hidden>Next page</button>
       </section>
       <section class="panel" id="extraction-panel" hidden>
-        <div class="heading"><h2 data-t="extractionTitle">Local text analysis</h2>
+        <div class="heading"><h2 data-t="localDocumentAnalysis">Local document analysis</h2>
           <button id="extraction-close" class="secondary" data-t="closeEvidence">Close</button></div>
         <p id="extraction-name" class="path"></p>
         <p class="sub" data-t="extractionHint">Heuristic signals and limited references only. Sensitivity remains unclassified. No egress or removal is authorized.</p>
         <div id="extraction-metrics" class="metrics"></div>
         <p id="extraction-digest" class="path"></p>
+        <div id="extraction-format-details" class="format-details" hidden></div>
         <h3 data-t="referencesTitle">Reference observations</h3>
         <p id="extraction-coverage" class="sub"></p>
         <div class="table-wrap"><table><thead><tr><th data-t="line">Line</th><th data-t="status">Status</th><th data-t="targetItem">Target item ID</th></tr></thead>
@@ -104,6 +106,7 @@
           <div class="metrics" id="saved-metrics"></div>
           <p id="saved-content-hash" class="path"></p>
           <p id="saved-digest" class="path"></p>
+          <div id="saved-format-details" class="format-details" hidden></div>
           <p id="saved-review" role="status"></p>
           <form id="review-form" class="rule-form" hidden>
             <label><span data-t="reviewLabel">Human review</span><select id="review-label">
