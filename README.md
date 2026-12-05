@@ -162,7 +162,7 @@ docrefactor search synthetic-demo/docrefactor.toml notes.md
 docrefactor extract synthetic-demo/docrefactor.toml ITEM_ID --confirm-read
 ```
 
-The current adapter only accepts inventoried .txt, .md and .markdown files
+The base text adapter accepts inventoried .txt, .md and .markdown files
 with strict UTF-8 (optional BOM), at most 1 MiB. It uses revision-verified
 read-only access, passes bytes to a trusted separate Python process with a
 10-second parser deadline and returns counts, a SHA-256 digest, limited inline
@@ -196,8 +196,7 @@ policy change does not transfer historical reviews to the new inventory.
 An explicit new observation supersedes the previous observation in
 queries; earlier evidence remains stored privately. Human review is bound
 to the exact evidence digest and re-reads the document to verify its hash
-and analysis result. One review per observation; record a new observation
-to change it. Labels S2 (indeterminate), S3 (confidential), S4 (restricted)
+and analysis result. Corrections append a review revision on the same observation after fresh verification; earlier reviews are retained. Labels S2 (indeterminate), S3 (confidential), S4 (restricted)
 are available; S0/S1 are blocked while coverage is insufficient. Neither
 review nor an empty graph grants egress, access or removal. Historical
 evidence is not a live revalidation. No raw reference destination or
@@ -269,3 +268,5 @@ The browser inventory lists installed supported formats, with the PDF availabili
 ## Orthogonal review tags and corrections
 
 Schema v7 adds explicit suspected/present tags for personal and special-category data, commercial/technical confidentiality, credentials, security, contractual restrictions, IP, third-party rights, lifecycle and quality. Unlisted tags remain unknown, never absent or cleared. Detector counts and operator findings remain separate. Use `docrefactor sensitivity-review CONFIG ITEM_ID EVIDENCE_DIGEST S3 --tag credentials=present --confirm`. To correct a saved review, pass `--previous-review-id ID` (the current review ID). Tags are preserved if omitted, or replaced by the explicitly supplied set; `--clear-tags` returns tags to unknown, not clearance. Corrections append a new revision, require a fresh matching read and reject stale previous IDs. `docrefactor review-history CONFIG ITEM_ID` lists bounded current-observation review history. Legacy reviews migrate with unknown tags. No S0/S1, rights grant, native label write, automatic classification or egress is authorized.
+
+The browser review editor offers the fixed independent tags as unknown/suspected/present, and a separate explicit correction action preserves previous review revisions. Review history is paginated and scoped to the current evidence. No automatic findings or rights claims are implied by an empty tag set.

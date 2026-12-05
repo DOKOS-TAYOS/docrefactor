@@ -52,3 +52,5 @@ Prior documentation head f87ea2eb129e607451ceeff6068e0eb43ee028fb passed push CI
 Complex format browser increment adds capability reporting, partial coverage/gap views, Office API/browser regressions and version-mismatch rejection before read. Core format commit 228ab7d7fcdee03f06ebb5814d89b9f0992b734b passed all four OS/Python jobs in push 47514987236, including both Linux PDF tests after optional install. Fresh CI required for UI.
 
 Format UI commit 603772bc41676f54d54abcb1c4e318b686e636db passed push 47515223936 and PR 47515229487 (all five jobs per run). Schema v7 review tag/correction increment adds three core and one API regression, legacy migration and exact-prior review concurrency guards; fresh CI required. Unknown tags are not clearance; no native labels or rights grants.
+
+Review browser increment adds independent tag controls, explicit correction and review history with scoped cleanup. Extended Chromium test records a suspected credential tag, corrects the review and confirms both historical labels. Added direct worker audit-hook side-effect/resource-limit regression. Fresh CI required. No tag clearance or source changes.

@@ -20,4 +20,6 @@ button,input,select{font:inherit;border:1px solid var(--line);border-radius:.35r
 
 #versions-name,#versions-digest,#versions-current{overflow-wrap:anywhere;word-break:break-word}#versions-entries td:first-child{overflow-wrap:anywhere}
 
-.format-details{margin:.8rem 0;padding:.75rem;border:1px solid var(--border);border-radius:.5rem}.format-details .metrics{margin:.6rem 0}
+.format-details{margin:.8rem 0;padding:.75rem;border:1px solid var(--line);border-radius:.5rem}.format-details .metrics{margin:.6rem 0}
+
+.review-editor{display:grid;gap:.8rem;margin:1rem 0}.review-editor[hidden]{display:none}.review-editor>label{display:grid;gap:.35rem;max-width:22rem}.review-editor fieldset{border:1px solid var(--line);border-radius:.45rem;padding:.8rem;min-width:0}.review-tags-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:.6rem}.review-tags-grid label{display:grid;gap:.3rem;min-width:0}.review-tags-grid select{width:100%}#review-history-panel{margin-top:1rem}

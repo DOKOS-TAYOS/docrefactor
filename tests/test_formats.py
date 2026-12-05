@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import io
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -198,3 +199,36 @@ class FormatTests(unittest.TestCase):
         writer.write(stream)
         with self.assertRaisesRegex(AuditError, "pdf_encrypted"):
             run_worker(stream.getvalue(), "pdf")
+
+    def test_worker_side_effect_guards_and_linux_resource_limits(self) -> None:
+        probe = self.workspace / "synthetic-probe.txt"
+        script = """
+import socket
+import subprocess
+import sys
+from docrefactor.text_worker import restrict_worker
+
+restrict_worker()
+if sys.platform == "linux":
+    import resource
+    assert resource.getrlimit(resource.RLIMIT_AS)[0] <= 512 * 1024**2
+    assert resource.getrlimit(resource.RLIMIT_CPU)[0] <= 8
+    assert resource.getrlimit(resource.RLIMIT_FSIZE)[0] == 0
+
+def blocked(operation):
+    try:
+        operation()
+    except PermissionError:
+        return
+    raise AssertionError("side effect was not blocked")
+
+blocked(lambda: open(sys.argv[1], "w"))
+blocked(lambda: socket.socket())
+blocked(lambda: subprocess.run([sys.executable, "-c", "pass"], check=True))
+"""
+        process = subprocess.run(
+            [sys.executable, "-I", "-B", "-c", script, str(probe)],
+            capture_output=True, timeout=15, check=False,
+        )
+        self.assertEqual(process.returncode, 0, process.stderr.decode(errors="replace"))
+        self.assertFalse(probe.exists())

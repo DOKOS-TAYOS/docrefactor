@@ -108,14 +108,28 @@
           <p id="saved-digest" class="path"></p>
           <div id="saved-format-details" class="format-details" hidden></div>
           <p id="saved-review" role="status"></p>
-          <form id="review-form" class="rule-form" hidden>
+          <p id="review-tags-summary" class="sub"></p>
+          <div class="actions"><button id="review-correct" class="secondary" data-t="correctReview" hidden>Correct review</button>
+            <button id="review-history" class="secondary" data-t="reviewHistory" hidden>Review history</button></div>
+          <form id="review-form" class="review-editor" hidden>
             <label><span data-t="reviewLabel">Human review</span><select id="review-label">
               <option value="S2" data-t="label_S2">S2 - Indeterminate</option>
               <option value="S3" data-t="label_S3">S3 - Confidential</option>
               <option value="S4" data-t="label_S4">S4 - Restricted</option>
             </select></label>
-            <button id="review-submit" data-t="reviewEvidence">Review exact evidence</button>
+            <fieldset>
+              <legend data-t="orthogonalTags">Independent review tags</legend>
+              <p class="sub" data-t="tagsHint">Unlisted tags remain unknown, not absent or cleared. Findings are not permissions or rights grants.</p>
+              <div id="review-tags" class="review-tags-grid"></div>
+            </fieldset>
+            <div class="actions"><button id="review-submit" data-t="reviewEvidence">Review exact evidence</button>
+              <button id="review-cancel" class="secondary" type="button" data-t="cancelReview" hidden>Cancel correction</button></div>
           </form>
+          <div id="review-history-panel" hidden>
+            <h3 data-t="reviewHistory">Review history</h3>
+            <div id="review-history-items"></div>
+            <button id="review-history-more" class="secondary" data-t="nextEvidencePage" hidden>Next page</button>
+          </div>
           <p class="sub" data-t="reviewHint">S0/S1 are unavailable with limited coverage. A review is bound to the exact observation and verifies the content again. No egress or removal is authorized.</p>
         </div>
       </section>

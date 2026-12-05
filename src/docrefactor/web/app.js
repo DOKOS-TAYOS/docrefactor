@@ -11,7 +11,7 @@ let job = null, operation = null, driveRequested = false;
 let permissionData=null, permissionEpoch=0, extractionData=null, extractionEpoch=0;
 let savedContext=null,savedData=null,savedEpoch=0,dependencyContext=null,dependencyData=null,dependencyEpoch=0;
 let versionContext=null,versionData=null,versionEpoch=0;
-let formatCapabilities=null;
+let formatCapabilities=null,reviewCapabilities=null,reviewEditing=false,reviewHistoryData=null;
 Object.assign(words.en,{
   historyTitle:"Inventory history",historyHint:"Compare completed scans of the same scope. Missing paths do not prove physical deletion.",baseScan:"Base scan",targetScan:"Target scan",compare:"Compare",change:"Change",beforeBytes:"Before (bytes)",afterBytes:"After (bytes)",added:"Added",missing:"Missing",metadata_changed:"Metadata changed",noComparison:"No observed metadata changes",policiesTitle:"Operation restrictions",policiesHint:"Deny-only rules. Scan denials hide metadata and block reads; read denials retain metadata. Other operations remain unavailable.",operation:"Operation",ruleKind:"Match",pattern:"Pattern",newRule:"Add denial",op_scan:"Scan",op_read:"Read",op_ai:"AI (unavailable)",op_cloud:"Cloud (unavailable)",op_export:"Export (unavailable)",op_move:"Move (unavailable)",op_rename:"Rename (unavailable)",op_modify:"Modify (unavailable)",op_delete:"Delete (unavailable)",rule_exact:"Exact path",rule_subtree:"Subtree",rule_extension:"Extension",rule_substring:"Name substring",rule_glob:"Glob",allRoots:"All sources",previewRule:"Preview impact",previewHint:"Matches are based on observed metadata, not all possible documents. At most 20 examples are shown.",approvalDigest:"Approval digest",approvalHint:"Approval adds a persistent denial and invalidates the previous inventory. Removal is not available in this preview.",approveRule:"Approve denial",approvalConfirm:"Persist this exact denial? This invalidates the current inventory and requires a new scan.",approvedRescan:"Denial approved. Run a new scan to see the current scope.",managedRevision:"Managed revision",noRules:"No configured denials",examined:"Examined",other:"Other",legacy:"Legacy scan rule"
 });
@@ -42,6 +42,12 @@ Object.assign(words.en,{
 Object.assign(words.es,{
   localDocumentAnalysis:"Análisis documental local",analyzeDocument:"Analizar documento",documentConfirm:"¿Leer y analizar localmente este documento? La extracción puede ser incompleta. No se envía ni almacena el contenido bruto.",availableFormats:"Formatos de análisis disponibles",pdf_platform_unsupported:"PDF requiere Linux en esta versión",pdf_extra_required:"Extra PDF opcional no instalado",pdf_adapter_version_mismatch:"Versión incorrecta del adaptador PDF",partial_office_xml:"Cobertura parcial de XML de Office",partial_pdf_text:"Cobertura textual parcial de PDF",units_seen:"Partes/páginas examinadas",units_with_text:"Partes/páginas con texto",external_relationships:"Relaciones externas (sin resolver)",omitted_parts:"Otras partes no inspeccionadas",not_evaluated:"No evaluado",coverageGaps:"Límites de cobertura",ocr_images:"OCR e imágenes",annotations_forms:"Anotaciones y formularios",attachments:"Adjuntos",actions_links:"Acciones y enlaces",hidden_layers_metadata:"Capas ocultas y metadatos",images_ocr:"Imágenes y OCR",unselected_parts:"Partes del paquete no seleccionadas",relationships_unresolved:"Relaciones no resueltas",format_semantics_hidden_content:"Semántica del formato y contenido oculto",noReferenceCoverage:"Descubrimiento de referencias no disponible para este formato",partialFormatWarning:"La extracción parcial no demuestra ausencia de sensibilidad ni de dependencias."
 });
+Object.assign(words.en,{
+  correctReview:"Correct review",reviewHistory:"Review history",orthogonalTags:"Independent review tags",tagsHint:"Unlisted tags remain unknown, not absent or cleared. Findings are not permissions or rights grants.",cancelReview:"Cancel correction",saveCorrection:"Save corrected review",correctionConfirm:"Re-read the document and append this corrected review? Earlier reviews are retained; no authorization is granted.",tag_unknown:"Unknown",tag_present:"Present (operator finding)",tag_suspected:"Suspected",tag_personal_data:"Personal data",tag_special_category_data:"Special-category personal data",tag_commercial_confidentiality:"Commercial confidentiality",tag_technical_confidentiality:"Technical confidentiality",tag_credentials:"Credentials",tag_security:"Security",tag_contractual_restriction:"Contractual restriction",tag_intellectual_property:"Intellectual property",tag_third_party_rights:"Third-party rights",tag_lifecycle_issue:"Lifecycle issue",tag_quality_issue:"Quality issue",reviewRevision:"Review revision",noReviewHistory:"No review revisions",noPositiveTags:"All independent tags unknown"
+});
+Object.assign(words.es,{
+  correctReview:"Corregir revisión",reviewHistory:"Historial de revisiones",orthogonalTags:"Etiquetas de revisión independientes",tagsHint:"Las etiquetas no indicadas permanecen desconocidas, no ausentes ni autorizadas. Las observaciones no conceden permisos ni derechos.",cancelReview:"Cancelar corrección",saveCorrection:"Guardar revisión corregida",correctionConfirm:"¿Volver a leer el documento y añadir esta revisión corregida? Se conservan las anteriores y no se concede autorización.",tag_unknown:"Desconocido",tag_present:"Presente (observación del operador)",tag_suspected:"Sospechado",tag_personal_data:"Datos personales",tag_special_category_data:"Datos personales de categoría especial",tag_commercial_confidentiality:"Confidencialidad comercial",tag_technical_confidentiality:"Confidencialidad técnica",tag_credentials:"Credenciales",tag_security:"Seguridad",tag_contractual_restriction:"Restricción contractual",tag_intellectual_property:"Propiedad intelectual",tag_third_party_rights:"Derechos de terceros",tag_lifecycle_issue:"Incidencia del ciclo de vida",tag_quality_issue:"Incidencia de calidad",reviewRevision:"Revisión número",noReviewHistory:"No hay revisiones",noPositiveTags:"Todas las etiquetas independientes son desconocidas"
+});
 const t = key => words[lang][key] || key;
 const msg = value => { $("message").textContent = value; };
 const make = (tag, text, cls) => {const node=document.createElement(tag);node.textContent=text;if(cls)node.className=cls;return node;};
@@ -62,7 +68,7 @@ function showLogin(){
   job=null;operation=null;driveRequested=false;renderJob();
   $("workspace").hidden=true;$("login").hidden=false;$("token").value="";$("term").value="";
   for(const id of ["root","policy-root","compare-root","compare-base","compare-target","metrics","entries","duplicate-results","policy-rules"])$(id).replaceChildren();
-  formatCapabilities=null;renderFormatCapabilities();policyData=null;$("policy-revision").textContent="";$("policy-pattern").value="";clearProposal();clearComparison();clearEvidence();
+  formatCapabilities=null;reviewCapabilities=null;renderFormatCapabilities();policyData=null;$("policy-revision").textContent="";$("policy-pattern").value="";clearProposal();clearComparison();clearEvidence();
   $("coverage").textContent="";$("issues").textContent="";$("path").textContent=".";
   $("duplicate-panel").hidden=true;$("more").hidden=true;msg("");
 }
@@ -85,7 +91,7 @@ async function setup(){
   operation="setup";renderJob();
   try{
     const data=await api("/api/config");
-    formatCapabilities=data.extraction;renderFormatCapabilities();
+    formatCapabilities=data.extraction;reviewCapabilities=data.sensitivity_review;renderFormatCapabilities();
     for(const id of ["root","policy-root","compare-root"]){$(""+id).replaceChildren(...data.roots.map(r=>{const option=make("option",String(r.index+1)+": "+r.name);option.value=r.index;return option;}));}
     const all=make("option",t("allRoots"));all.value="";$("policy-root").prepend(all);$("policy-root").value="";
     await refresh();
@@ -153,7 +159,12 @@ function renderJob(){
   $("permissions-more").disabled=busy||active||!permissionData?.next_after;
   document.querySelectorAll(".extract-action").forEach(button=>{button.disabled=busy||active||!lastReport;});
   $("saved-record").disabled=busy||active||!savedContext;
-  $("review-submit").disabled=busy||active||!savedData?.observation||Boolean(savedData?.review);
+  $("review-submit").disabled=busy||active||!savedData?.observation||(!reviewEditing&&Boolean(savedData?.review));
+  $("review-correct").disabled=busy||active||!savedData?.review;
+  $("review-history").disabled=busy||active||!savedData?.review;
+  $("review-history-more").disabled=busy||active||!reviewHistoryData?.next_after;
+  $("review-label").disabled=busy||active;
+  document.querySelectorAll("#review-tags select").forEach(select=>{select.disabled=busy||active;});
   $("dependencies-direction").disabled=busy||active||!dependencyContext;
   $("dependencies-more").disabled=busy||active||!dependencyData?.next_after;
   $("versions-select").disabled=busy||active||!versionData?.designation_available;
@@ -298,11 +309,43 @@ $("permissions").addEventListener("click",()=>run(()=>inspectPermissions(false))
 $("permissions-more").addEventListener("click",()=>run(()=>inspectPermissions(true)));
 $("permissions-close").addEventListener("click",clearPermissions);
 $("extraction-close").addEventListener("click",clearExtraction);
+function clearReviewHistory(){
+  reviewHistoryData=null;$("review-history-panel").hidden=true;$("review-history-items").replaceChildren();$("review-history-more").hidden=true;
+}
+function resetReviewEditor(review){
+  reviewEditing=false;$("review-label").value=review?.label||"S2";
+  $("review-tags").replaceChildren();
+  for(const code of reviewCapabilities?.tag_codes||[]){
+    const label=document.createElement("label"),title=make("span",t("tag_"+code)),select=document.createElement("select");
+    title.dataset.t="tag_"+code;select.id="review-tag-"+code;select.dataset.code=code;
+    for(const state of ["unknown",...(reviewCapabilities?.tag_states||[])]){
+      const option=make("option",t("tag_"+state));option.value=state;option.dataset.t="tag_"+state;select.append(option);
+    }
+    select.value=review?.tags?.[code]||"unknown";label.append(title,select);$("review-tags").append(label);
+  }
+}
+function tagSummary(review){
+  const tags=Object.entries(review?.tags||{});
+  return tags.length?tags.map(([code,state])=>t("tag_"+code)+": "+t("tag_"+state)).join(" · "):t("noPositiveTags");
+}
 function clearSaved(){
   savedEpoch++;savedContext=null;savedData=null;$("saved-evidence-panel").hidden=true;
   $("saved-name").textContent="";$("saved-status").textContent="";$("saved-observation").hidden=true;
   $("saved-metrics").replaceChildren();$("saved-content-hash").textContent="";$("saved-digest").textContent="";renderFormatDetails("saved-format-details",null);
-  $("saved-review").textContent="";$("review-form").hidden=true;$("review-label").value="S2";
+  $("saved-review").textContent="";$("review-tags-summary").textContent="";$("review-form").hidden=true;
+  $("review-correct").hidden=true;$("review-history").hidden=true;$("review-cancel").hidden=true;
+  reviewEditing=false;$("review-label").value="S2";$("review-tags").replaceChildren();clearReviewHistory();
+}
+function renderReviewHistory(){
+  if(!reviewHistoryData)return;
+  $("review-history-panel").hidden=false;
+  const nodes=reviewHistoryData.items.map(review=>{
+    const node=make("div","","group");
+    node.append(make("strong",t("reviewRevision")+" "+review.review_id+" · "+t("label_"+review.label)),make("p",review.reviewed_at+" · "+tagSummary(review),"sub"));
+    return node;
+  });
+  $("review-history-items").replaceChildren(...(nodes.length?nodes:[make("p",t("noReviewHistory"))]));
+  $("review-history-more").hidden=!reviewHistoryData.next_after;
 }
 function renderSaved(){
   if(!savedContext||!savedData)return;
@@ -318,7 +361,13 @@ function renderSaved(){
   $("saved-digest").textContent=t("evidenceDigest")+": "+savedData.evidence_digest;
   const review=savedData.review;
   $("saved-review").textContent=review?t("label_"+review.label)+" · "+t("reviewedAt")+": "+review.reviewed_at:t("notReviewed");
-  $("review-form").hidden=Boolean(review);
+  $("review-tags-summary").textContent=review?tagSummary(review):"";
+  $("review-form").hidden=Boolean(review)&&!reviewEditing;
+  $("review-correct").hidden=!review||reviewEditing;
+  $("review-history").hidden=!review;
+  $("review-cancel").hidden=!reviewEditing;
+  $("review-submit").textContent=t(reviewEditing?"saveCorrection":"reviewEvidence");
+  renderReviewHistory();renderJob();
 }
 function evidenceParams(ctx){
   return new URLSearchParams({item_id:ctx.item.item_id,scan_id:ctx.snapshot,root:String(ctx.root)});
@@ -333,28 +382,54 @@ async function openSaved(item,snapshot,root){
   await analysis(async()=>{
     const result=await api("/api/evidence?"+evidenceParams(ctx));
     if(stamp!==savedEpoch||root!==Number($("root").value))return;
-    savedContext=ctx;savedData=result;renderSaved();
+    savedContext=ctx;savedData=result;resetReviewEditor(result.review);renderSaved();
   });
 }
 async function recordSaved(){
   if(operation!==null||job?.state==="active"||!savedContext||!window.confirm(t("recordConfirm")))return;
   const ctx=savedContext,stamp=++savedEpoch;
   savedData=null;$("saved-observation").hidden=true;$("saved-status").textContent="";
-  $("saved-metrics").replaceChildren();$("saved-content-hash").textContent="";$("saved-digest").textContent="";$("saved-review").textContent="";
-  clearDependencies();
+  $("saved-metrics").replaceChildren();$("saved-content-hash").textContent="";$("saved-digest").textContent="";$("saved-review").textContent="";$("review-tags-summary").textContent="";
+  renderFormatDetails("saved-format-details",null);resetReviewEditor(null);clearReviewHistory();clearDependencies();
   await analysis(async()=>{
     const result=await api("/api/evidence/record",evidenceBody(ctx));
     if(stamp!==savedEpoch||ctx.root!==Number($("root").value))return;
-    savedData=result;renderSaved();
+    savedData=result;resetReviewEditor(result.review);renderSaved();
   });
 }
 async function reviewSaved(){
-  if(operation!==null||!savedContext||!savedData?.observation||savedData.review||!window.confirm(t("reviewConfirm")))return;
-  const ctx=savedContext,stamp=savedEpoch,body={...evidenceBody(ctx),evidence_digest:savedData.evidence_digest,label:$("review-label").value};
+  if(operation!==null||job?.state==="active"||!savedContext||!savedData?.observation||(!reviewEditing&&savedData.review)||!window.confirm(t(reviewEditing?"correctionConfirm":"reviewConfirm")))return;
+  const ctx=savedContext,stamp=savedEpoch,tags={};
+  for(const select of document.querySelectorAll("#review-tags select")){
+    if(select.value!=="unknown")tags[select.dataset.code]=select.value;
+  }
+  const body={...evidenceBody(ctx),evidence_digest:savedData.evidence_digest,label:$("review-label").value,tags};
+  if(reviewEditing)body.previous_review_id=savedData.review.review_id;
   await analysis(async()=>{
     const result=await api("/api/evidence/review",body);
     if(stamp!==savedEpoch||ctx.root!==Number($("root").value))return;
-    savedData=result;renderSaved();
+    savedData=result;resetReviewEditor(result.review);clearReviewHistory();renderSaved();
+  });
+}
+function editReview(){
+  if(operation!==null||job?.state==="active"||!savedData?.review)return;
+  resetReviewEditor(savedData.review);reviewEditing=true;renderSaved();
+}
+function cancelReview(){
+  if(operation!==null)return;
+  resetReviewEditor(savedData?.review);renderSaved();
+}
+async function loadReviewHistory(next){
+  if(operation!==null||job?.state==="active"||!savedContext||!savedData?.review)return;
+  const ctx=savedContext,stamp=savedEpoch,cursor=next?reviewHistoryData?.next_after:0;
+  if(next&&!cursor)return;
+  const params=evidenceParams(ctx);params.set("evidence_digest",savedData.evidence_digest);
+  params.set("after",String(cursor));params.set("limit","20");
+  clearReviewHistory();
+  await analysis(async()=>{
+    const result=await api("/api/evidence/reviews?"+params);
+    if(stamp!==savedEpoch||ctx.root!==Number($("root").value))return;
+    reviewHistoryData=result;renderReviewHistory();
   });
 }
 function clearDependencies(){
@@ -391,6 +466,10 @@ async function loadDependencies(next){
 $("saved-close").addEventListener("click",clearSaved);
 $("saved-record").addEventListener("click",()=>run(recordSaved));
 $("review-form").addEventListener("submit",event=>{event.preventDefault();run(reviewSaved);});
+$("review-correct").addEventListener("click",editReview);
+$("review-cancel").addEventListener("click",cancelReview);
+$("review-history").addEventListener("click",()=>run(()=>loadReviewHistory(false)));
+$("review-history-more").addEventListener("click",()=>run(()=>loadReviewHistory(true)));
 $("dependencies-close").addEventListener("click",clearDependencies);
 $("dependencies-direction").addEventListener("change",()=>run(()=>loadDependencies(false)));
 $("dependencies-more").addEventListener("click",()=>run(()=>loadDependencies(true)));
