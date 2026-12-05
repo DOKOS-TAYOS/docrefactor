@@ -61,3 +61,7 @@ Keep FR-01–22 and hard privacy/recovery gates unchanged. Future batches should
 | G. Release | Packaging, security/accessibility/license/scale/model-quality and operator acceptance. | Release criteria met and verified on exact artifacts; no 1.0 or production claim earlier. |
 
 The ordering adjustment is to prioritize closing phases 1–3, and to make the optional paid/cloud implementation independent of the model-free planning milestone (while keeping the gateway mandatory before any egress). No existing safety boundary is relaxed. The next development batch should focus on the local foundation/audit gate, not speculative cloud providers or executor implementation.
+
+## Pre-alpha integration boundary
+
+See [PRE_ALPHA_ACCEPTANCE.md](PRE_ALPHA_ACCEPTANCE.md) for the restricted development integration candidate, exact-head gates, explicitly deferred production/feature blockers, and next B milestone. This supplements the review rather than superseding FR-01–22. Priority A implementation has addressed its initial local recovery, modularization, diagnostics, negative browser tests and dependency validation deliverables; integration remains a maintainer decision. Full production security, state activation and retention deletion remain blocked.

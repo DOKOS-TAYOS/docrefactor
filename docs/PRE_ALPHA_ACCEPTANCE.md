@@ -1,0 +1,47 @@
+# Pre-alpha development baseline acceptance
+
+Candidate code: `5241f226a3107a3f090ecfcc1e65fbb2443cd62c`, branch `development/foundation`, PR #1.
+Status: review candidate; not an integration authorization, production acceptance, release, or change to FR-01–22.
+
+## Intended use and non-goals
+
+The baseline is an engineering platform for further development on synthetic fixtures and explicitly prepared trusted static read-only copies. It is not safe for live company stores, hostile content or concurrent filesystems. It is a model-free local audit preview, not a document refactoring product ready to apply changes. See SECURITY.md and ROADMAP_REVIEW.md. No source mutation, external inference, real provider access, active backup restoration, automated retention deletion or corpus export is enabled.
+
+## Development integration gates
+
+| Gate | Evidence / boundary | Disposition |
+|---|---|---|
+| Clean installation and test matrix | Python 3.11/3.12, Linux/Windows; optional local server, Linux PDF and Chromium profiles; no mandatory runtime packages | Require successful exact-head push/PR checks |
+| Inventory integrity | Synthetic manifest and byte verification, checkpoint resume and cancellation, completed-snapshot comparison, 1,000-file/100-change integration | Preview-level evidence; 10k+ and incremental change discovery remain B gates |
+| Authorization and privacy | Explicit read confirmations, operation-specific denials, scoped state, no external inference or write authority, conservative unknown/partial coverage, single-operator loopback | Preview-level only; no effective ACL or hostile-path assurance |
+| Browser/session | Modular UI, same-origin asset allowlist, CSRF, cancellation and scoped cleanup; stale evidence/policy negative scenarios | Require exact-head browser checks; no proactive cross-tab revocation |
+| State and migration | Verified private snapshots, non-activating recovery staging, actual historical v10→v11 rehearsal preserving 17 prior tables | Preview-level evidence; no live activation or secure deletion |
+| Dependencies | Exact pins and isolated dependency closure, notice hashes, installed RECORD digest-bearing file verification, pinned actions, CI-only OSV checks | Require current successful CI; wheel authenticity and full component SBOM remain separate |
+| Documentation | README and security limitations, actual evidence and roadmap, explicit deferrals | Require exact-head review; do not market as production-ready |
+| Integration authority | PR #1 remains open, no protected-branch bypass | Explicit maintainer authorization and final review of exact head are still required |
+
+No automatic phase completion follows from passing CI. Reviewers must check scope, changes, security limitations and test evidence; this is not a comprehensive line-by-line code/security audit. A development merge would consolidate the reviewed code in main, not publish or distribute a release. Do not tag 1.0 or deploy to live data. Subsequent implementation should use focused PRs.
+
+## Deferred capabilities and hard blockers
+
+Deferral means they do not have to be implemented merely to continue development on the restricted preview, not that they are optional for the feature or production acceptance. The original safety requirements stay unchanged.
+
+| Capability/gap | Required before |
+|---|---|
+| Authenticity/provenance of selected wheels/builds, complete OS/native/browser/action SBOM and security/license review | Shipping or distributing trusted deployment artifacts; any claim of supply-chain assurance |
+| Independent policy/revocation anchor and durable recovery switch | Activating any recovered state; must fail closed on missing freshness/authority |
+| Retention authority, legal/operational holds, dependency validation and recovery | Deleting retained state, including evidence/context or backup lifecycle; no secure-erasure claim |
+| Broader populated historical migration and compatibility fixtures | Claiming supported older-schema upgrades beyond validated v10→v11 |
+| Dedicated source selection, scope identity, ACL capability contract, path/alias/SMB and incremental-provider semantics | Claiming complete FR-01–07 acceptance or use on enterprise stores |
+| Format/corpus evaluation, parser isolation, reference and sensitivity coverage | Processing untrusted/live documents or claiming sufficient privacy/reference clearance |
+| Effective enterprise identity/authorization, local model tooling, egress projection/gateway/budget | Enabling relevant model/provider operations, sharing or data export |
+| Immutable plans, independent execution, durable journal and verified recovery | Any source move/rename/modification/archive/delete |
+| Deployment, scale, accessibility, localization and operator acceptance | Production release |
+
+The preview must remain restricted while these gates are deferred. No existing deny rule, confirmation, partial-coverage indicator or no-write boundary is weakened. Neither clean OSV results nor installed RECORD hashes prove absence of vulnerabilities or wheel authenticity.
+
+## Next development milestone
+
+After the maintainer's explicit decision on the reviewed baseline, prioritize B: validated local source selection/configuration, more representative 10,000-file synthetic acceptance, scope and identity/path capability contracts, and a conservative explicit change-set design with full-scan fallback. Do not skip metadata based on directory mtime. Do not mark audit Phase 1 accepted until its exit criteria are actually met. Follow C and D afterward; optional cloud and read-only planning remain independent tracks with the existing hard gates.
+
+If integration approval is not yet provided, retain the review candidate unmerged and keep subsequent development changes narrowly scoped. Avoid repeatedly expanding priority A to implement future-phase features or unbounded production assurance work.
