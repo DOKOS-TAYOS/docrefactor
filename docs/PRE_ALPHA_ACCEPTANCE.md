@@ -45,3 +45,7 @@ The preview must remain restricted while these gates are deferred. No existing d
 After the maintainer's explicit decision on the reviewed baseline, prioritize B: validated local source selection/configuration, more representative 10,000-file synthetic acceptance, scope and identity/path capability contracts, and a conservative explicit change-set design with full-scan fallback. Do not skip metadata based on directory mtime. Do not mark audit Phase 1 accepted until its exit criteria are actually met. Follow C and D afterward; optional cloud and read-only planning remain independent tracks with the existing hard gates.
 
 If integration approval is not yet provided, retain the review candidate unmerged and keep subsequent development changes narrowly scoped. Avoid repeatedly expanding priority A to implement future-phase features or unbounded production assurance work.
+
+## Candidate code CI evidence
+
+Code SHA `5241f226a3107a3f090ecfcc1e65fbb2443cd62c` passed both ten-job workflows: [push 47549980065](https://github.com/DOKOS-TAYOS/docrefactor/actions/runs/47549980065) and [PR 47549984469](https://github.com/DOKOS-TAYOS/docrefactor/actions/runs/47549984469). 165 distinct tests, including six Chromium journeys. No new dependencies or schema changes. Exact-head documentation checks and maintainer review/authorization are still required; no integration decision made on the maintainer's behalf.
