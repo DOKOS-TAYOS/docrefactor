@@ -44,3 +44,4 @@
 - Extract evidence and version UI controllers with independent local state and shared session gate.
 - Add isolated exact installed dependency inventory checks and license/notice/RECORD evidence in CI.
 - Rehearse state migration on verified isolated copies, compare full logical rows, and exercise actual historical v10 fixtures in CI.
+- Add read-only blocked state-retention impact assessments without deletion authority.

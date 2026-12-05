@@ -27,6 +27,7 @@ from .reconcile import compare, history, materialize
 from .organization import current as organization_current, revise as organization_revise, history as organization_history
 from .analytics import ask
 from .recovery import backup, verify, stage, rehearse
+from .retention import preview as retention_preview
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -157,6 +158,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         if command == "ask":
             context_parser.add_argument("question")
             context_parser.add_argument("--scan-id")
+    retention_parser = sub.add_parser("state-retention-preview")
+    retention_parser.add_argument("path", type=Path)
+    retention_parser.add_argument("scan_id")
     for command in ("state-backup", "state-verify", "state-stage", "state-rehearse"):
         recovery_parser = sub.add_parser(command)
         recovery_parser.add_argument("path", type=Path)
@@ -196,6 +200,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             elif args.command == "state-stage":
                 result = stage(config, args.directory, args.destination, args.manifest_sha256,
                                confirmed=args.confirm)
+            elif args.command == "state-retention-preview":
+                result = retention_preview(config, args.scan_id)
             elif args.command == "state-rehearse":
                 result = rehearse(config, args.directory, args.destination, args.manifest_sha256,
                                   confirmed=args.confirm)
