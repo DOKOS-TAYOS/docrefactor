@@ -242,6 +242,6 @@ def load_config(path: Path) -> Config:
 class Capabilities:
     metadata_inventory: bool = True
     content_read: bool = True
-    acl_observation: bool = False
+    acl_observation: bool = True
     cloud_egress: bool = False
     source_write: bool = False

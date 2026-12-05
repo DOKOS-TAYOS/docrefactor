@@ -31,6 +31,7 @@ from .inventory import report, scan
 from .jobs import MAX_BATCH, cancel_job, job_status, list_jobs, start_job, step_job
 from .query import page
 from .policy import approve, describe, preview
+from .permissions import permissions
 from .reconcile import compare, history
 
 COOKIE = "docrefactor_session"
@@ -197,6 +198,15 @@ class PolicyPreviewRequest(BaseModel):
 class PolicyApprovalRequest(PolicyPreviewRequest):
     approval_digest: str = Field(min_length=64, max_length=64)
     confirmed: bool
+
+
+class PermissionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    confirmed: bool
+    root: int = Field(default=0, ge=0)
+    after: str = Field(default="", max_length=2048)
+    limit: int = Field(default=20, ge=1, le=50)
+    scan_id: str | None = Field(default=None, max_length=36)
 
 
 class DuplicateRequest(BaseModel):
@@ -375,6 +385,15 @@ def create_app(config_path: Path, token: str, port: int = 8765) -> ASGIApp:
         sessions.authenticate(request, write=True)
         with analysis():
             return scan(config())
+
+    @app.post("/api/permissions")
+    def inspect_permissions(body: PermissionRequest, request: Request) -> dict[str, object]:
+        sessions.authenticate(request, write=True)
+        with analysis():
+            return permissions(
+                config(), confirm_inspect=body.confirmed, root_index=body.root,
+                after=body.after, limit=body.limit, scan_id=body.scan_id,
+            )
 
     @app.post("/api/duplicates")
     def run_duplicates(body: DuplicateRequest, request: Request) -> dict[str, object]:

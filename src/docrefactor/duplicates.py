@@ -79,7 +79,8 @@ def verified_path(
     db: sqlite3.Connection, scan_id: str, root: Path, source: str, relative: str,
 ) -> Path:
     parts = relative.split("/")
-    if any(not p or p in {".", ".."} or "\\" in p or "\x00" in p for p in parts):
+    if any(not p or p in {".", ".."} or "\\" in p or "\x00" in p
+           or (os.name == "nt" and ":" in p) for p in parts):
         raise AuditError("unsupported_path")
     # Verify every directory against the observed snapshot. No symlink/reparse
     # traversal is permitted. This does not close all concurrent rename races.

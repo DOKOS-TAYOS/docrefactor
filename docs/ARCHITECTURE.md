@@ -62,3 +62,14 @@ Windows revision guards compare explicit birth time across path and handle APIs 
 Schema v4 records append-only managed policy revisions, approved preview digest, actor role, time, source-root binding and prior scope. Config loading combines TOML with managed denials; root order/path changes with managed policy are rejected. Scoped readers hold a SQLite read snapshot through revision checks and all data use; job writers check revision after obtaining the write transaction. Approval recomputes the exact preview within an immediate transaction and refuses active scans. No policy deletion/grant endpoint. The single local operator is not an individually audited enterprise identity. External TOML edits are not live revocation; stop the app for them.
 
 Browser editor shows active denials, scoped preview counts/examples and approval digest before explicit confirmation. Approval clears current rendered inventory, duplicate and comparison results; stale same-page async responses are ignored. Snapshot history comparison is root-scoped and paginated, with no removal/rename inference. Separate browser sessions may have already observed older data; this is not multi-user access revocation.
+
+Permission inspection is a separate, bounded page operation over observed
+paths; no schema migration, source content open, source write or effective
+authorization evaluation. Linux POSIX xattrs are parsed with explicit status
+for absent versus unsupported; Windows uses GetFileSecurityW and SDDL
+conversion (owner/group/DACL only, bounded buffer, no SACL). Metadata identity,
+same-API fingerprints and native descriptors are checked twice around reads.
+Path-based observation requires trusted static copies; ACL changes after the
+observation, share permissions, non-POSIX security mechanisms and effective
+rights are outside this evidence. See https://man7.org/linux/man-pages/man5/acl.5.html
+and https://learn.microsoft.com/en-us/windows/win32/api/securitybaseapi/nf-securitybaseapi-getfilesecurityw.

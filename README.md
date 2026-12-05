@@ -132,3 +132,22 @@ path-based, not native ACLs or an authorization to access the source.
 Managed deny rules can also be explicitly approved via the local authenticated browser editor or API. They are appended to SQLite schema v4 (not to TOML), bound to the exact preview digest, ordered source roots, scan ID, prior scope and local operator approval timestamp. Approval rejects active scans and stale previews. Rules cannot be removed through this interface. A new scan is required. Older cached config objects are rejected by scoped DB operations. Manual TOML edits must be made while the application is stopped; do not delete the workspace DB to change policy. Back up the DB privately. Changing managed source roots is blocked pending a future explicit migration flow.
 
 In the browser, open Operation restrictions, select operation/source/match, enter a pattern, preview impact and approve the displayed digest explicitly. The current view is cleared after approval and requires a fresh scan. The history panel only offers complete scans in the current scope. All paths, rules and results remain local; a previously displayed result cannot be retroactively unseen in another session.
+
+## Native permission observations
+
+```sh
+docrefactor permissions synthetic-demo/docrefactor.toml --confirm-inspect --root 0 --limit 20
+```
+
+This separate read-only audit inspects a page of entries from a finalized
+inventory of the current policy scope, with explicit confirmation and a
+maximum of 50 entries. Use the returned scan_id and next_after for subsequent
+pages. Native security metadata is observed at inspection time, not stored
+as part of the scan. Linux reports UID, GID, mode and available POSIX access
+and directory default ACL xattrs; Windows reports owner/group/DACL SDDL
+through native Win32 APIs. Unsupported, missing, inaccessible and changed
+observations are distinguished; no effective-access, share ACL, SACL, SMB
+server-policy or account/group-membership evaluation. Read-denied entries
+are not inspected. No removal or ACL equivalence claim is made. The API
+POST /api/permissions requires session authentication, CSRF and confirmation.
+Keep these sensitive reports local.
