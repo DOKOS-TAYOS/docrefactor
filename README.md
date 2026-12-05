@@ -205,3 +205,5 @@ dependency rewrite capability is stored. The authenticated API provides
 the same scoped operations. The state database contains sensitive derived
 evidence and must remain private; retention and deletion management are
 not yet implemented.
+
+The browser includes separate Saved evidence and Dependencies actions. Open an existing observation without re-reading the file, explicitly record a new observation, review the exact digest and inspect incoming/outgoing edges. These are historical partial observations, not live access checks; the browser clears them after a rescan, scope/source change or logout. The local operator is the only supported reviewer identity.

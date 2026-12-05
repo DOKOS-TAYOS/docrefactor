@@ -38,3 +38,5 @@ Native permission commit 73f2f799301b2c95dff597c0f254400085836414 passed push 47
 Next priorities: persist revision-bound derived evidence without raw content, add explicit sensitivity review and version families, expand format adapters only with bounded isolation and coverage tests, and address IO-optimized incremental reconciliation. Native effective permission and reference safety gates remain unresolved; no source mutation is allowed.
 
 Previous documentation head 5c49b227336352f5b73bc8381cebc5743cfd156d passed push CI 47512857905. Schema v5 evidence increment adds seven core tests and one API regression. Fresh CI required. Derived results and reviews are stored only after explicit local confirmation; old observations remain private and inaccessible from new scan/scope queries. No live freshness, effective access or dependency absence claim.
+
+Browser saved-evidence and dependency views, explicit recording and exact-digest human review added with expanded Chromium coverage; dependency cursor bounds tightened. Fresh CI required. Old records are retained in the private DB, not exposed to newer scan/scope queries.

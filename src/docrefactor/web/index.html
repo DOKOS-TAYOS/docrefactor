@@ -93,6 +93,41 @@
         <div class="table-wrap"><table><thead><tr><th data-t="line">Line</th><th data-t="status">Status</th><th data-t="targetItem">Target item ID</th></tr></thead>
           <tbody id="extraction-references"></tbody></table></div>
       </section>
+      <section class="panel" id="saved-evidence-panel" hidden>
+        <div class="heading"><h2 data-t="savedEvidenceTitle">Saved document evidence</h2>
+          <button id="saved-close" class="secondary" data-t="closeEvidence">Close</button></div>
+        <p id="saved-name" class="path"></p>
+        <p class="sub" data-t="savedEvidenceHint">Historical observations, not live verification. Recording reads the file again and stores derived evidence locally, not document text.</p>
+        <p id="saved-status" role="status" aria-live="polite"></p>
+        <div class="actions"><button id="saved-record" data-t="recordEvidence">Record new observation</button></div>
+        <div id="saved-observation" hidden>
+          <div class="metrics" id="saved-metrics"></div>
+          <p id="saved-content-hash" class="path"></p>
+          <p id="saved-digest" class="path"></p>
+          <p id="saved-review" role="status"></p>
+          <form id="review-form" class="rule-form" hidden>
+            <label><span data-t="reviewLabel">Human review</span><select id="review-label">
+              <option value="S2" data-t="label_S2">S2 - Indeterminate</option>
+              <option value="S3" data-t="label_S3">S3 - Confidential</option>
+              <option value="S4" data-t="label_S4">S4 - Restricted</option>
+            </select></label>
+            <button id="review-submit" data-t="reviewEvidence">Review exact evidence</button>
+          </form>
+          <p class="sub" data-t="reviewHint">S0/S1 are unavailable with limited coverage. A review is bound to the exact observation and verifies the content again. No egress or removal is authorized.</p>
+        </div>
+      </section>
+      <section class="panel" id="dependencies-panel" hidden>
+        <div class="heading"><h2 data-t="dependenciesTitle">Observed dependencies</h2>
+          <button id="dependencies-close" class="secondary" data-t="closeEvidence">Close</button></div>
+        <p id="dependencies-name" class="path"></p>
+        <p class="sub" data-t="dependenciesHint">Partial historical observations only. An empty result does not prove that dependencies are absent.</p>
+        <label><span data-t="direction">Direction</span>
+          <select id="dependencies-direction"><option value="incoming" data-t="incoming">Incoming</option><option value="outgoing" data-t="outgoing">Outgoing</option></select>
+        </label>
+        <div class="table-wrap"><table><thead><tr><th data-t="sourceItem">Source item ID</th><th data-t="line">Line</th><th data-t="status">Status</th><th data-t="targetItem">Target item ID</th></tr></thead>
+          <tbody id="dependencies-entries"></tbody></table></div>
+        <button id="dependencies-more" class="secondary" data-t="nextEvidencePage" hidden>Next page</button>
+      </section>
       <section class="panel">
         <h2 data-t="historyTitle">Inventory history</h2>
         <p class="sub" data-t="historyHint">Compare completed scans of the same scope. Missing paths do not prove physical deletion.</p>

@@ -52,6 +52,8 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(len(rest["items"]), 1)
         self.assertIsNone(rest["next_after"])
         self.assertFalse(rest["absence_proven"])
+        with self.assertRaisesRegex(AuditError, "invalid_dependency_page"):
+            dependencies(self.cfg, self.target, after=2**64)
         out = dependencies(self.cfg, self.item, direction="outgoing")
         self.assertEqual([x["status"] for x in out["items"]],
                          ["observed_target", "observed_target", "not_observed"])

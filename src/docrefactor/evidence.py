@@ -165,7 +165,8 @@ def dependencies(config: Config, item_id: str, *, root_index: int = 0,
                  scan_id: str | None = None, direction: str = "incoming",
                  after: int = 0, limit: int = 50) -> dict[str, object]:
     source = _identity(config, root_index, item_id)
-    if direction not in {"incoming", "outgoing"} or type(after) is not int or after < 0:
+    if (direction not in {"incoming", "outgoing"} or type(after) is not int
+            or not 0 <= after <= 2**63 - 1):
         raise AuditError("invalid_dependency_page")
     if type(limit) is not int or not 1 <= limit <= MAX_PAGE:
         raise AuditError("invalid_dependency_page")

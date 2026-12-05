@@ -21,3 +21,4 @@
 - Preliminary local UTF-8 text/Markdown extraction, bounded process parser, limited references and heuristic sensitivity signals without content persistence or external access.
 - Bilingual browser native permission inspection and selected text analysis, with evidence cleanup on source/scope/session changes.
 - SQLite v5 derived text evidence, directed/unresolved reference graph, exact-digest S2–S4 review with verified re-read and current-scope queries.
+- Bilingual browser saved evidence, explicit revision-bound review and incoming/outgoing dependency pages with scoped evidence cleanup.
