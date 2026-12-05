@@ -1,0 +1,37 @@
+# Local state recovery and retention contract
+
+Status: partial implementation and design gates, not production recovery acceptance.
+Related: ROADMAP_REVIEW.md priority A; FUTURE_SECURITY_CONTRACTS.md.
+This document covers the private application state, not the future source-file executor's backup and rollback.
+
+## Implemented boundary
+
+- `state-backup` captures the committed SQLite state using SQLite's backup API into a newly created direct workspace child. This includes approved denials, inventories, pending job checkpoints, evidence/reviews, materialized deltas, and organization notes. It does not back up source bytes, native permissions, configuration TOML, or provider history.
+- `state-verify` checks the manifest, exact database hash/size, supported schema, SQLite quick_check/foreign keys and root binding. Hashes are integrity checks, not signatures or proof of policy freshness.
+- `state-stage` copies a verified backup into a separate new directory with explicit manifest digest and confirmation. No replacement of live state, activation, policy downgrade, or source write occurs.
+- Backup generation requires the current schema. Verification/staging supports schema 10 and 11. Make a backup with the previous compatible binary before upgrading. A staged older schema is not automatically migrated. Verification requires a valid current configuration and accessible configured roots.
+- Backups and recovery staging are sensitive local data. POSIX directories use private permissions; Windows inherits ACLs. Use an operator-controlled, non-synchronized local workspace, stop other processes, and never publish the backup. No encryption or independently authenticated manifest is implemented.
+- Maximum database size 512 MiB, cooperative phase deadlines, no overwrite. A failed operation may leave an incomplete directory; it cannot be accepted without a complete valid manifest. Power-loss durability across every filesystem is not established.
+
+## Activation gate (not implemented)
+
+Restoring an old database may silently remove later deny rules, reviews or revocations. A matching root binding and numeric managed revision are insufficient to establish the latest policy or prove its history. Do not copy a staged database over active state.
+
+Before adding activation:
+1. Establish an independently retained policy/revocation anchor with an exact revision-chain digest and authenticated provenance outside the database being restored. If that anchor or the current policy history is unavailable, activation must abstain pending explicit, verified administrative reconstruction of the effective restrictions.
+2. Bind an immutable restore preview to the manifest digest, exact configuration and root identities, effective deny-rule history and current state fingerprint. Recheck under exclusive maintenance access; do not activate against a running application. Preserve or strengthen restrictive rules; no implicit grant.
+3. Rehearse schema migration on a fresh isolated copy, check schema and integrity, compare policies, counts and references, and verify that stale job/checkpoint and evidence state is not accepted as live authority. On failure retain the original state unchanged.
+4. Only then design a recoverable, durable state switch, independent rollback copy and interrupted-switch reconciliation. No overwrite of unknown/intervening state; fail closed. Explicit confirmation of the exact reviewed restore revision and independent recovery tests are required.
+
+## Retention classes
+
+| Class | Current behavior | Future retention controls |
+|---|---|---|
+| Committed diagnostic events | Newest 128 per job, transactionally pruned; no raw paths or errors. | Workspace budget and age/size review; preserve necessary incident evidence. |
+| Inventories and materialized deltas | Historical state retained; bounded delta cache rejects excess. | Explicit preview with reference/policy dependencies and reproducibility needs. |
+| Policies and revocation history | Append-only authority. | Never prune active authority or evidence needed for anti-rollback. |
+| Derived evidence, reviews, version decisions | Retained, even after scope changes. | Purpose-specific expiry and legal/operational holds; retain provenance as required; invalidate dependent decisions. |
+| Organization notes | Corrections/withdrawal retain history. | User-controlled retention with explicit scope and history impact. |
+| Backup and recovery directories | No automated removal. | Separate approved inventory, freshness and recoverability checks; never discard the last usable recovery copy automatically. |
+
+Any future deletion workflow is maintenance of private application state, never authority to delete source documents. It needs a dry-run manifest of exact eligible record IDs, dependency checks and legal holds, explicit approval digest, backup/recovery verification, transactional changes, safe interruption and a postcondition report. Unknown dependencies or authorization block deletion. SQLite row deletion does not guarantee physical erasure from free pages, WAL, snapshots, backups, logs or SSD storage; do not claim secure erasure without a separately verified storage lifecycle. No automatic history deletion beyond the bounded diagnostic window is currently enabled.
