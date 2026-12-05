@@ -75,6 +75,53 @@
         </div>
         <button id="more" class="secondary" data-t="more" hidden>Load more</button>
       </section>
+      <section class="panel">
+        <div class="heading"><h2 data-t="organizationTitle">Organization context</h2>
+          <button id="context-load" class="secondary" data-t="loadContext">Load context</button></div>
+        <p class="sub" data-t="contextHint">Local operator declarations for the selected source. Facts are not independently verified; policy notes never change effective policies.</p>
+        <div id="context-panel" hidden>
+          <p id="context-scope" class="path"></p>
+          <div id="context-entries"></div>
+          <form id="context-form" class="context-form">
+            <label><span data-t="contextKey">Entry key</span><input id="context-key" required maxlength="64" pattern="[a-z][a-z0-9_\-]{0,63}"></label>
+            <label><span data-t="contextCategory">Category</span><select id="context-category">
+              <option value="fact" data-t="context_fact">Declared fact</option>
+              <option value="preference" data-t="context_preference">Preference</option>
+              <option value="policy_note" data-t="context_policy_note">Policy note</option>
+              <option value="hypothesis" data-t="context_hypothesis">Hypothesis</option>
+            </select></label>
+            <label class="context-wide"><span data-t="contextStatement">Statement</span><textarea id="context-statement" rows="3" maxlength="1000" required></textarea></label>
+            <label class="context-wide"><span data-t="contextProvenance">Provenance</span><input id="context-provenance" maxlength="300" required></label>
+            <div class="context-wide actions"><button id="context-save" data-t="saveContext">Record revision</button>
+              <button id="context-reset" type="button" class="secondary" data-t="newContext">New entry</button>
+              <button id="context-withdraw" type="button" class="secondary" data-t="withdrawContext" hidden>Withdraw entry</button></div>
+          </form>
+          <form id="context-history-form" class="rule-form">
+            <label><span data-t="contextKey">Entry key</span><input id="context-history-key" maxlength="64" required></label>
+            <button id="context-history-load" data-t="contextHistory">Revision history</button>
+          </form>
+          <div id="context-history-results"></div>
+          <button id="context-history-more" class="secondary" data-t="more" hidden>Load more</button>
+        </div>
+      </section>
+      <section class="panel">
+        <h2 data-t="askTitle">Model-free query console</h2>
+        <p class="sub" data-t="askHint">Use supported commands: summary, extensions, largest files, search: TERM, context. No model or document content read. Results are historical, scoped metadata, not live access verification.</p>
+        <form id="ask-form" class="rule-form">
+          <label><span data-t="askQuestion">Question</span><input id="ask-question" maxlength="300" required autocomplete="off"></label>
+          <button id="ask-submit" data-t="askSubmit">Ask</button>
+        </form>
+        <div class="actions">
+          <button type="button" class="secondary ask-example" data-query="summary" data-t="askSummary">Summary</button>
+          <button type="button" class="secondary ask-example" data-query="extensions" data-t="askExtensions">Extensions</button>
+          <button type="button" class="secondary ask-example" data-query="largest files" data-t="askLargest">Largest files</button>
+          <button type="button" class="secondary ask-example" data-query="context" data-t="askContext">Context</button>
+        </div>
+        <div id="ask-answer" hidden>
+          <p id="ask-status" role="status"></p><div id="ask-metrics" class="metrics"></div>
+          <div id="ask-results"></div>
+        </div>
+      </section>
       <section class="panel" id="permissions-panel" hidden>
         <div class="heading"><h2 data-t="permissionsTitle">Native permission observations</h2>
           <button id="permissions-close" class="secondary" data-t="closeEvidence">Close</button></div>
