@@ -64,6 +64,22 @@ class ContextRevisionRequest(BaseModel):
     confirmed: bool
 
 
+class ContextReentryPreviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    root: int = Field(default=0, ge=0)
+    key: str = Field(min_length=1, max_length=64)
+    category: str = Field(max_length=20)
+    statement: str = Field(min_length=1, max_length=1000)
+    provenance: str = Field(min_length=1, max_length=300)
+    expected_scope: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class ContextReentryApprovalRequest(ContextReentryPreviewRequest):
+    approval_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    session_binding: str = Field(pattern=r"^[0-9a-f]{64}$")
+    confirmed: bool
+
+
 class TaxonomyPreviewRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     root: int = Field(default=0, ge=0)

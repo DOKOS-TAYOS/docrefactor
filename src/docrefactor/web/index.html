@@ -137,9 +137,17 @@
             <label class="context-wide"><span data-t="contextStatement">Statement</span><textarea id="context-statement" rows="3" maxlength="1000" required></textarea></label>
             <label class="context-wide"><span data-t="contextProvenance">Provenance</span><input id="context-provenance" maxlength="300" required></label>
             <div class="context-wide actions"><button id="context-save" data-t="saveContext">Record revision</button>
+              <button id="context-reentry-preview" type="button" class="secondary" data-t="contextReentryPreview">Preview manual re-entry</button>
               <button id="context-reset" type="button" class="secondary" data-t="newContext">New entry</button>
               <button id="context-withdraw" type="button" class="secondary" data-t="withdrawContext" hidden>Withdraw entry</button></div>
           </form>
+          <p class="sub" data-t="contextReentryHint">After a scope change, enter a declaration manually. No prior-scope content is retrieved. Re-entry requires a new key in this scope and source.</p>
+          <div id="context-reentry-panel" hidden>
+            <h3 data-t="contextReentryTitle">Exact re-entry proposal</h3>
+            <div id="context-reentry-summary" class="group"></div>
+            <p id="context-reentry-digest" class="path"></p>
+            <button id="context-reentry-approve" type="button" data-t="contextReentryApprove">Approve exact re-entry</button>
+          </div>
           <form id="context-history-form" class="rule-form">
             <label><span data-t="contextKey">Entry key</span><input id="context-history-key" maxlength="64" required></label>
             <button id="context-history-load" data-t="contextHistory">Revision history</button>

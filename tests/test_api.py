@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 
 from docrefactor.demo import initialize
+from docrefactor.core import load_config
 
 try:
     from docrefactor.server import create_app
@@ -368,6 +369,82 @@ class ApiTests(unittest.TestCase):
         status, _, raw = self.request("/api/ask", "POST", {"question": "folders"})
         self.assertEqual(status, 200, raw)
         self.assertTrue(json.loads(raw)["items"])
+
+    def test_context_reentry_api_exact_scope_and_session(self) -> None:
+        preview = "/api/context/reentry/preview"
+        approve = "/api/context/reentry/approve"
+        body = {"key": "project", "category": "policy_note", "statement": "Synthetic declaration",
+                "provenance": "Synthetic operator", "expected_scope": "0" * 64}
+        self.assertEqual(self.request(preview, "POST", body)[0], 401)
+        self.login()
+        scope = json.loads(self.request("/api/context")[2])["scope_digest"]
+        body["expected_scope"] = scope
+        self.assertEqual(self.request(preview, "POST", body, csrf=False)[0], 403)
+        self.assertEqual(self.request(preview, "POST", body, origin="http://example.invalid")[0], 403)
+        for change in ({"previous_id": 1}, {"source_scope": scope}, {"root": True},
+                       {"statement": "x" * 1001}, {"expected_scope": "x" * 64}):
+            self.assertEqual(self.request(preview, "POST", {**body, **change})[0], 422)
+        self.assertEqual(self.request(preview, "POST", {**body, "expected_scope": "0" * 64})[0], 409)
+        status, _, raw = self.request(preview, "POST", body)
+        self.assertEqual(status, 200, raw)
+        proposal = json.loads(raw)
+        self.assertFalse(proposal["context_persisted"])
+        self.assertFalse(proposal["prior_scope_read"])
+        self.assertFalse((load_config(self.workspace / "docrefactor.toml").state / "inventory.sqlite3").exists())
+        approval = {**body, "approval_digest": proposal["approval_digest"],
+                    "session_binding": proposal["session_binding"], "confirmed": True}
+        self.assertEqual(self.request(approve, "POST", approval, authenticated=False)[0], 401)
+        self.assertEqual(self.request(approve, "POST", approval, csrf=False)[0], 403)
+        self.assertEqual(self.request(approve, "POST", {**approval, "confirmed": False})[0], 409)
+        self.assertEqual(self.request(approve, "POST", {**approval, "statement": "Changed"})[0], 409)
+        self.assertEqual(self.request(approve, "POST", {**approval, "session_binding": "0" * 64})[0], 409)
+        self.assertEqual(self.request("/api/logout", "POST", {})[0], 200)
+        self.login()
+        status, _, raw = self.request(approve, "POST", approval)
+        self.assertEqual(status, 409)
+        self.assertEqual(json.loads(raw)["error"], "stale_context_reentry_session")
+        self.assertEqual(json.loads(self.request("/api/context")[2])["entries"], [])
+        fresh = json.loads(self.request(preview, "POST", body)[2])
+        self.assertEqual(fresh["approval_digest"], proposal["approval_digest"])
+        approval["session_binding"] = fresh["session_binding"]
+        status, _, raw = self.request(approve, "POST", approval)
+        self.assertEqual(status, 200, raw)
+        entry = json.loads(raw)["entries"][0]
+        self.assertIsNone(entry["previous_id"])
+        self.assertFalse(entry["effective_policy"])
+        self.assertEqual(json.loads(self.request("/api/context")[2])["entries"], [entry])
+        self.assertEqual(self.request(approve, "POST", approval)[0], 409)
+        self.assertEqual(self.request(preview, "POST", body)[0], 409)
+
+    def test_context_reentry_rejects_changed_scope(self) -> None:
+        self.login()
+        scope = json.loads(self.request("/api/context")[2])["scope_digest"]
+        old = {"key": "project", "category": "fact", "statement": "PRIVATE OLD DECLARATION",
+               "provenance": "Synthetic operator", "expected_scope": scope, "confirmed": True}
+        self.assertEqual(self.request("/api/context/revise", "POST", old)[0], 200)
+        body = {"key": "goal", "category": "preference", "statement": "New declaration",
+                "provenance": "Synthetic re-entry", "expected_scope": scope}
+        preview = "/api/context/reentry/preview"
+        approve = "/api/context/reentry/approve"
+        first = json.loads(self.request(preview, "POST", body)[2])
+        approval = {**body, "approval_digest": first["approval_digest"],
+                    "session_binding": first["session_binding"], "confirmed": True}
+        path = self.workspace / "docrefactor.toml"
+        with path.open("a", encoding="utf-8") as stream:
+            stream.write('\n[[deny]]\noperation="read"\nkind="extension"\npattern=".md"\n')
+        status, _, raw = self.request(approve, "POST", approval)
+        self.assertEqual(status, 409)
+        self.assertEqual(json.loads(raw)["error"], "stale_context_scope")
+        result = json.loads(self.request("/api/context")[2])
+        self.assertEqual(result["entries"], [])
+        body["expected_scope"] = result["scope_digest"]
+        self.assertEqual(self.request(approve, "POST", {**approval, **body})[0], 409)
+        fresh = json.loads(self.request(preview, "POST", body)[2])
+        self.assertNotIn("PRIVATE OLD DECLARATION", json.dumps(fresh))
+        self.assertEqual(self.request(approve, "POST", {**body, "confirmed": True,
+                         "approval_digest": fresh["approval_digest"],
+                         "session_binding": fresh["session_binding"]})[0], 200)
+        self.assertEqual(json.loads(self.request("/api/context/history?key=project")[2])["entries"], [])
 
     def test_taxonomy_api_session_and_revision_binding(self) -> None:
         preview = "/api/taxonomy/preview"
