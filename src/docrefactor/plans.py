@@ -6,14 +6,18 @@ recompute the current evidence before exposing any saved paths.
 from __future__ import annotations
 
 import json
+import os
 import re
 import sqlite3
+import stat
+import sys
 from collections import Counter
 from pathlib import PurePosixPath
 
 from . import placement
 from .core import AuditError, Config
-from .duplicates import matches, verified_path
+from .duplicates import fingerprint, matches, verified_path
+from .permissions import matches_entry
 from .query import _validate_relative
 from .inventory import now, source_id
 from .storage import assert_policy_current, database
@@ -295,12 +299,81 @@ def tree(config: Config, revision_digest: str, *, root_index: int = 0,
         return result
 
 
+def _process_access(db: sqlite3.Connection, config: Config, root_index: int,
+                    scan_id: str, source: str, row: sqlite3.Row, destination: str) -> dict:
+    """Observe current Linux process access, never certify move authority."""
+    if (sys.platform != "linux" or os.access not in os.supports_effective_ids
+            or os.access not in os.supports_follow_symlinks):
+        return {"status": "unsupported"}
+    if os.geteuid() == 0:
+        return {"status": "privileged_process"}
+    original = row["relative_path"]
+    parents = (str(PurePosixPath(original).parent), str(PurePosixPath(destination).parent))
+    parent_rows = []
+    for parent in parents:
+        if not placement._visible(config, root_index, parent, "directory", None):
+            return {"status": "restricted"}
+        observed = db.execute(
+            "SELECT * FROM entries WHERE scan_id=? AND source_id=? AND relative_path=?",
+            (scan_id, source, parent),
+        ).fetchone()
+        if observed is None or observed["kind"] != "directory":
+            return {"status": "unavailable_or_changed"}
+        parent_rows.append(observed)
+    root = config.roots[root_index]
+
+    def snapshot():
+        origin = verified_path(db, scan_id, root, source, original, leaf_device=row["device"])
+        target = verified_path(db, scan_id, root, source, destination, leaf_device=row["device"])
+        paths = (origin, origin.parent, target.parent)
+        stats = tuple(path.lstat() for path in paths)
+        if not matches(stats[0], row) or any(
+            not matches_entry(info, observed) for info, observed in zip(stats[1:], parent_rows, strict=True)
+        ):
+            raise AuditError("permission_snapshot_mismatch")
+        try:
+            target.lstat()
+        except FileNotFoundError:
+            pass
+        else:
+            raise AuditError("permission_snapshot_mismatch")
+        # No principal identifiers are returned or persisted.
+        revision = tuple((fingerprint(info), info.st_uid, info.st_gid) for info in stats)
+        principal = (os.geteuid(), os.getegid(), tuple(sorted(os.getgroups())))
+        if principal[0] == 0:
+            raise AuditError("privileged_process")
+        return paths, stats, revision, principal
+
+    def checks(paths):
+        return tuple(os.access(path, mode, effective_ids=True, follow_symlinks=False)
+                     for path, mode in zip(paths, (os.R_OK, os.W_OK | os.X_OK,
+                                                  os.W_OK | os.X_OK), strict=True))
+
+    try:
+        paths, stats, revision, principal = snapshot()
+        first = checks(paths)
+        again, _, middle, middle_principal = snapshot()
+        second = checks(again)
+        _, _, final, final_principal = snapshot()
+        if (first != second or revision != middle or middle != final
+                or principal != middle_principal or middle_principal != final_principal):
+            raise AuditError("permission_revision_changed")
+    except (AuditError, OSError, NotImplementedError):
+        return {"status": "unavailable_or_changed"}
+    # Sticky directories, immutable flags, mount/share semantics, LSMs,
+    # capabilities, identity races and recovery are not settled by access().
+    values = tuple("observed_allowed" if value else "not_confirmed" for value in first)
+    return {"status": "observed", "source_read": values[0],
+            "source_parent_write_search": values[1], "target_parent_write_search": values[2],
+            "sticky_parent_observed": any(info.st_mode & stat.S_ISVTX for info in stats[1:])}
+
+
 def preflight(config: Config, revision_digest: str, *, root_index: int = 0,
               confirmed: bool = False) -> dict:
     """Explicit read-only metadata preflight of selected historical operations.
 
     Check observed ancestors and regular-file revision, and observe destination
-    existence. Never infer effective ACL, dependency absence, or safe writes.
+    existence and limited current Linux process access. Never certify effective move rights, dependency absence, or safe writes.
     """
     if confirmed is not True:
         raise AuditError("explicit_plan_inspection_required")
@@ -355,9 +428,14 @@ def preflight(config: Config, revision_digest: str, *, root_index: int = 0,
                 blockers.append("live_source_unverified")
             if target_state != "not_observed":
                 blockers.append("live_target_unverified")
+            process_access = {"status": "not_evaluated"}
+            if (source_state == "matches_observation" and target_state == "not_observed"
+                    and "explicit_operation_denial" not in blockers):
+                process_access = _process_access(db, config, root_index, scan_id, source, row, destination)
             results.append({"item_id": candidate["item_id"], "source_path": original,
                             "target_path": destination, "source_state": source_state,
-                            "target_state": target_state, "status": "blocked", "blockers": blockers})
+                            "target_state": target_state, "process_access": process_access,
+                            "status": "blocked", "blockers": blockers})
         report = {**_binding(revision), "status": "blocked", "live_metadata_read": attempted,
                   "selected_count": len(results), "actionable_count": 0, "operations": results,
                   "selected_logical_bytes": revision["validation"]["selected_logical_bytes"],

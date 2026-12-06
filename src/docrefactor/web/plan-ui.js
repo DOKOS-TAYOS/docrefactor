@@ -87,12 +87,19 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
     if(inspection){
       out.append(make("p",t("planPreflightCaution"),"sub"));
       const table=document.createElement("table"),head=document.createElement("thead"),header=document.createElement("tr"),body=document.createElement("tbody");
-      for(const key of ["planBefore","planAfter","planSourceCheck","planTargetCheck"]){const th=make("th",t(key));th.scope="col";header.append(th);}
+      for(const key of ["planBefore","planAfter","planSourceCheck","planTargetCheck","planProcessAccess"]){const th=make("th",t(key));th.scope="col";header.append(th);}
       head.append(header);table.append(head,body);
       for(const item of inspection.operations){
         const tr=document.createElement("tr");
         for(const value of [item.source_path,item.target_path,t("plan_check_"+item.source_state),t("plan_check_"+item.target_state)])tr.append(make("td",value,"context-text"));
-        body.append(tr);
+        const access=item.process_access||{status:"not_evaluated"},cell=document.createElement("td");
+        cell.append(make("p",t("plan_access_"+access.status),"context-text"));
+        if(access.status==="observed"){
+          for(const [key,value] of [["planSourceRead",access.source_read],["planSourceParent",access.source_parent_write_search],["planTargetParent",access.target_parent_write_search]])
+            cell.append(make("div",t(key)+": "+t("plan_access_"+value),"context-text"));
+          if(access.sticky_parent_observed)cell.append(make("div",t("planStickyParent"),"context-text"));
+        }
+        tr.append(cell);body.append(tr);
       }
       out.append(table);
     }

@@ -169,19 +169,23 @@ Object.assign(words.en,{
   planTreeOpen:"Compare saved trees",planTreeHint:"Paired historical trees, including unchanged entries and conflicts. The proposed tree is hypothetical.",
   planTreeUp:"Parent / clear search",planTreePrev:"Previous",planTreeNext:"Next",planItems:"entries",planMoved:"Proposed move",planCollision:"Historical collision",
   planInspect:"Inspect live metadata",planInspectConfirm:"Check current file metadata and destination observations for this exact saved draft? No content read or source change.",
-  planPreflightCaution:"Metadata observations only. Rights, dependency coverage, storage and recovery remain unverified. No move is executable.",
+  planPreflightCaution:"Metadata and limited Linux process access observations only. Effective move rights, dependency coverage, storage and recovery remain unverified. No move is executable.",
   planSourceCheck:"Source observation",planTargetCheck:"Destination observation",plan_check_matches_observation:"Matches historical metadata",
   plan_check_revision_changed:"Revision changed",plan_check_unavailable_or_changed:"Unavailable or changed",plan_check_not_observed:"Not observed at exact path",
-  plan_check_occupied:"Occupied",plan_check_unverified:"Unverified"
+  plan_check_occupied:"Occupied",plan_check_unverified:"Unverified",
+  planProcessAccess:"Process access (not move authority)",planSourceRead:"Read source",planSourceParent:"Write/search source directory",planTargetParent:"Write/search target directory",planStickyParent:"Sticky directory: move semantics unresolved",
+  plan_access_observed:"Observed",plan_access_observed_allowed:"Access observed",plan_access_not_confirmed:"Not confirmed",plan_access_unsupported:"Unsupported platform",plan_access_privileged_process:"Privileged process; not evaluated",plan_access_restricted:"Restricted parent",plan_access_unavailable_or_changed:"Unavailable or changed",plan_access_not_evaluated:"Not evaluated"
 });
 Object.assign(words.es,{
   planTreeOpen:"Comparar árboles guardados",planTreeHint:"Árboles históricos sincronizados, incluidos elementos sin cambios y conflictos. El árbol propuesto es hipotético.",
   planTreeUp:"Directorio padre / limpiar búsqueda",planTreePrev:"Anterior",planTreeNext:"Siguiente",planItems:"entradas",planMoved:"Movimiento propuesto",planCollision:"Colisión histórica",
   planInspect:"Inspeccionar metadatos en vivo",planInspectConfirm:"¿Comprobar metadatos actuales y destinos para este borrador exacto? Sin leer contenido ni modificar el origen.",
-  planPreflightCaution:"Solo observaciones de metadatos. Permisos, cobertura de dependencias, almacenamiento y recuperación siguen sin verificarse. Ningún movimiento es ejecutable.",
+  planPreflightCaution:"Solo observaciones de metadatos y acceso limitado del proceso en Linux. Los permisos efectivos de movimiento, dependencias, almacenamiento y recuperación siguen sin verificarse. Ningún movimiento es ejecutable.",
   planSourceCheck:"Observación del origen",planTargetCheck:"Observación del destino",plan_check_matches_observation:"Coincide con los metadatos históricos",
   plan_check_revision_changed:"Revisión modificada",plan_check_unavailable_or_changed:"No disponible o modificado",plan_check_not_observed:"No observado en la ruta exacta",
-  plan_check_occupied:"Ocupado",plan_check_unverified:"Sin verificar"
+  plan_check_occupied:"Ocupado",plan_check_unverified:"Sin verificar",
+  planProcessAccess:"Acceso del proceso (no autoriza mover)",planSourceRead:"Lectura del origen",planSourceParent:"Escritura/búsqueda en directorio de origen",planTargetParent:"Escritura/búsqueda en directorio de destino",planStickyParent:"Directorio sticky: semántica de movimiento sin resolver",
+  plan_access_observed:"Observado",plan_access_observed_allowed:"Acceso observado",plan_access_not_confirmed:"Sin confirmar",plan_access_unsupported:"Plataforma no compatible",plan_access_privileged_process:"Proceso privilegiado; sin evaluar",plan_access_restricted:"Directorio padre restringido",plan_access_unavailable_or_changed:"No disponible o modificado",plan_access_not_evaluated:"Sin evaluar"
 });
 words.en.workspaceSections="Workspace sections";
 words.es.workspaceSections="Secciones del espacio de trabajo";
