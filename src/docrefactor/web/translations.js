@@ -87,6 +87,28 @@ Object.assign(words.es,{
   taxonomy_not_configured:"No hay taxonomía aprobada",taxonomy_current_historical:"Revisión histórica aprobada",taxonomy_stale_scan:"Revisión obsoleta: revisar con el nuevo inventario",taxonomy_withdrawn:"Retirada",
   naming_lowercase_ascii:"Minúsculas ASCII",naming_no_whitespace:"Sin espacios en blanco",naming_no_leading_dot:"Sin punto inicial",naming_underscore_separator:"Separador de guion bajo",naming_hyphen_separator:"Separador de guion"
 });
+Object.assign(words.en,{
+  namingAssessmentTitle:"Approved naming assessment",namingAssessmentLoad:"Assess approved preferences",
+  namingAssessmentHint:"Evaluates the saved revision, not the editor draft. Historical metadata only; no filename suggestions or authorization.",
+  namingFilesAssessed:"Files assessed",namingMatchingAll:"Matching all",namingViolatingAny:"Violating any",
+  namingMatching:"Matching",namingViolating:"Violating",namingAbstained:"Not assessed",
+  naming_reason_not_configured:"No approved taxonomy",naming_reason_withdrawn:"Revision withdrawn",
+  naming_reason_stale_scan:"Stale revision: review against the new inventory",naming_reason_no_naming_patterns:"No approved naming preferences",
+  naming_reason_unsupported_revision_version:"Unsupported revision version",
+  namingCoverage:"Counts may overlap. Omitted entries are not assessed; even complete metadata is not proof of compliance or live access.",
+  namingNoFiles:"No permitted files assessed"
+});
+Object.assign(words.es,{
+  namingAssessmentTitle:"Evaluación de nomenclatura aprobada",namingAssessmentLoad:"Evaluar preferencias aprobadas",
+  namingAssessmentHint:"Evalúa la revisión guardada, no el borrador del editor. Solo metadatos históricos; sin sugerencias de nombres ni autorizaciones.",
+  namingFilesAssessed:"Archivos evaluados",namingMatchingAll:"Cumplen todas",namingViolatingAny:"Incumplen alguna",
+  namingMatching:"Cumplen",namingViolating:"Incumplen",namingAbstained:"Sin evaluación",
+  naming_reason_not_configured:"No hay taxonomía aprobada",naming_reason_withdrawn:"Revisión retirada",
+  naming_reason_stale_scan:"Revisión obsoleta: revisar con el nuevo inventario",naming_reason_no_naming_patterns:"Sin preferencias de nomenclatura aprobadas",
+  naming_reason_unsupported_revision_version:"Versión de revisión no compatible",
+  namingCoverage:"Los recuentos pueden solaparse. Las entradas omitidas no se evalúan; ni siquiera los metadatos completos prueban el cumplimiento o el acceso en vivo.",
+  namingNoFiles:"No se han evaluado archivos permitidos"
+});
 export function translateKey(language, key) {
   return words[language]?.[key] || key;
 }

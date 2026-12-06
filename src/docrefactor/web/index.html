@@ -177,6 +177,19 @@
           <div class="actions"><button id="taxonomy-history-load" type="button" class="secondary" data-t="contextHistory">Revision history</button>
             <button id="taxonomy-history-more" type="button" class="secondary" data-t="more" hidden>Load more</button></div>
           <div id="taxonomy-history"></div>
+          <div class="heading"><h3 data-t="namingAssessmentTitle">Approved naming assessment</h3>
+            <button id="naming-assessment-load" type="button" class="secondary" data-t="namingAssessmentLoad">Assess approved preferences</button></div>
+          <p class="sub" data-t="namingAssessmentHint">Evaluates the saved revision, not the editor draft. Historical metadata only; no filename suggestions or authorization.</p>
+          <div id="naming-assessment" hidden>
+            <p id="naming-assessment-status" role="status"></p>
+            <p id="naming-assessment-binding" class="path"></p>
+            <div id="naming-assessment-metrics" class="metrics"></div>
+            <table id="naming-assessment-table" hidden>
+              <thead><tr><th scope="col" data-t="taxonomyNaming">Naming preferences (not applied)</th><th scope="col" data-t="namingMatching">Matching</th><th scope="col" data-t="namingViolating">Violating</th></tr></thead>
+              <tbody id="naming-assessment-rows"></tbody>
+            </table>
+            <p class="sub" id="naming-assessment-coverage"></p>
+          </div>
         </div>
       </section>
       <section class="panel">
