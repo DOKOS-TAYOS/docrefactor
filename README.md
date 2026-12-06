@@ -8,7 +8,9 @@ C2b adds an internal synthetic-only finite tool loop: two fixed fixture tools, t
 
 The fixed synthetic benchmark compares the direct deterministic baseline with the fixture-only tool loop on the three hand-labeled closed scenarios (not a representative quality corpus). It measures warmed adapter/validation time on prebuilt requests, five alternating-order batches of 300 requests per method; repeats are timing samples, not quality cases. Outcome confusion, exact outcome/reason matches, abstention and authority invariants are reported. No actual model accuracy, human review time or real data measured. Run `python -m docrefactor.local_inference_benchmark`; the normal unit-test matrix emits the report. Exact-head benchmark CI passed.
 
-C2c adds an internal synthetic-only admission/projection prototype: closed fictional identities and revisions, explicit digest confirmation, strict read/AI/effective-access/runtime-trust/rights checks, fail-closed coverage/sensitivity and revalidation of the supplied current fixture before returning a minimal enum-only representation. No actual workspace, model, endpoint, policy grant, persistence or transport. Exact-head CI pending.
+C2c synthetic projection CI passed; no actual workspace inference or authorization is enabled.
+
+D1 starts with operator-supplied extension-to-category taxonomy assessment through CLI. It reuses the latest scoped inventory and read/AI-deny filtering, reports counts/bytes by category and unclassified, and supports exact preview digest confirmation without persisting an approval or conferring placement authority. No content read, model, source write, schema or dependency change. Exact-head CI pending.
 
 ## Quick start
 
@@ -473,3 +475,12 @@ The isolated research-phone profile evaluates phonenumbers 9.0.45 (single exact 
 Run python -m docrefactor.entity_field_benchmark for research-only explicit name/address field recognition against independently annotated fictional fields, narrative misses and technical/project distractors. No general NER, geocoding, identity validation or production adoption.
 
 Current delivery plan: [revision 2.5](docs/DEVELOPMENT_PLAN.md), [C1 checkpoint and deferred acceptance ledger](docs/C1_CHECKPOINT.md), and [initial C2 synthetic local-inference contract](docs/LOCAL_INFERENCE_CONTRACT.md). C1 is complete only for continued restricted-preview engineering. Model-free remains the default; no real inference, model download, endpoint, workspace AI access or source operation is enabled by the synthetic mock contract.
+
+## Explicit taxonomy assessment (D1)
+
+```sh
+docrefactor taxonomy-preview CONFIG --root 0 --rule .txt=records --rule .md=notes
+docrefactor taxonomy-confirm CONFIG --root 0 --rule .txt=records --rule .md=notes --preview-digest DIGEST --confirm
+```
+
+Use the preview digest from the first report. Rules are explicit lowercase ASCII extensions or `none` for extensionless files, mapped to bounded category codes. Maximum 16 unique extension rules; multiple extensions can share a category. Counts and bytes are historical permitted metadata, not content classification. Denied/unknown/limited coverage remains partial; no paths returned and no taxonomy inferred from notes. Confirmation acknowledges this report only: no persistence, scope migration, placement, move, rename or approval for source operations. See [taxonomy contract](docs/TAXONOMY_CONTRACT.md).

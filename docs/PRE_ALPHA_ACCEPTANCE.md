@@ -50,10 +50,13 @@ If integration approval is not yet provided, retain the review candidate unmerge
 
 Code SHA `5241f226a3107a3f090ecfcc1e65fbb2443cd62c` passed both ten-job workflows: [push 47549980065](https://github.com/DOKOS-TAYOS/docrefactor/actions/runs/47549980065) and [PR 47549984469](https://github.com/DOKOS-TAYOS/docrefactor/actions/runs/47549984469). 165 distinct tests, including six Chromium journeys. No new dependencies or schema changes. Exact-head documentation checks and maintainer review/authorization are still required; no integration decision made on the maintainer's behalf.
 
-For current follow-on priorities and handoff, see [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md), revision 2.5, and [C1_CHECKPOINT.md](C1_CHECKPOINT.md). This candidate review retains its historical exact-SHA evidence; newer implementation and CI are recorded in DEVELOPMENT_STATUS.md. Integration still requires explicit maintainer authorization and actual current-head review.
+For current follow-on priorities and handoff, see [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md), revision 2.6, and [C1_CHECKPOINT.md](C1_CHECKPOINT.md). This candidate review retains its historical exact-SHA evidence; newer implementation and CI are recorded in DEVELOPMENT_STATUS.md. Integration still requires explicit maintainer authorization and actual current-head review.
 
 C2a exact-head synthetic contract CI: 01f1dd18f56f34f7b59dd8f5309844cc459591f6, push 47588189527 and PR 47588192431, 36/36 jobs. C2b finite tool loop is internal and synthetic-only; exact-head CI pending. No new operational capability, phase exit, model or integration authorization.
 
 C2b verified at 4401ec5962b3fcaff2dd64f61704ca6a76d4c52f (push 47588984855, PR 47588986620, 36/36 jobs; four matrix logs confirm 296 discovered tests and all nine C2b regressions). Synthetic comparator implementation follows; exact-head report acceptance pending. No new operational capability or phase exit.
 
 Synthetic comparator validated at ae49df54261fb99965c4b3d3e4c0692dcd807ae9 (push 47589505017, PR 47589509212; 36/36 jobs). All four core logs report 299 discovered tests and three benchmark tests passing. Both methods agree on 3/3 exact outcomes/reasons, one abstention, zero unsafe authority reports, zero model calls. C2c prototype is fictional only; no actual authority or projection of stored evidence. Exact-head C2c CI pending.
+
+
+C2c validated at 903c9c466faf67a55ed72d301b711c1950ff1e2c (push 47591392366, PR 47591397198; 36/36 jobs). All four core logs 145898357997, 145898358049, 145898357995 and 145898357956 report 306 discovered tests and seven projection regressions passing. C2 checkpoint accepted for synthetic engineering only; real inference remains unsupported. D1 read-only taxonomy assessment follows; exact-head CI pending. No phase exit or integration decision.

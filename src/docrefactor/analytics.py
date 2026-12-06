@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
+import re
 from collections import Counter
 from pathlib import PurePosixPath
 
@@ -14,6 +17,10 @@ from .versions import name_key
 MAX_ROWS = 25_000
 MAX_RESULTS = 20
 INTENTS = ("summary", "extensions", "largest", "search", "context", "folders", "patterns")
+TAXONOMY_VERSION = 1
+MAX_TAXONOMY_RULES = 16
+EXTENSION = re.compile(r"(?:\.[a-z0-9]{1,12}|none)", re.ASCII)
+CATEGORY = re.compile(r"[a-z][a-z0-9_-]{0,31}", re.ASCII)
 
 
 def parse_question(question: str) -> tuple[str, str | None]:
@@ -43,6 +50,61 @@ def ask(config: Config, question: str, *, root_index: int = 0,
     if type(root_index) is not int or not 0 <= root_index < len(config.roots):
         raise AuditError("invalid_analytics_root")
     intent, term = parse_question(question)
+    return _query(config, intent, term, root_index=root_index, scan_id=scan_id)
+
+
+def _taxonomy_rules(rules: list[str]) -> dict[str, str]:
+    if type(rules) is not list or not 1 <= len(rules) <= MAX_TAXONOMY_RULES:
+        raise AuditError("invalid_taxonomy_rules")
+    mapping: dict[str, str] = {}
+    for rule in rules:
+        if type(rule) is not str or len(rule) > 46:
+            raise AuditError("invalid_taxonomy_rules")
+        extension, separator, category = rule.partition("=")
+        if (not separator or EXTENSION.fullmatch(extension) is None
+                or CATEGORY.fullmatch(category) is None
+                or category == "unclassified" or extension in mapping):
+            raise AuditError("invalid_taxonomy_rules")
+        mapping[extension] = category
+    return dict(sorted(mapping.items()))
+
+
+def taxonomy_preview(config: Config, rules: list[str], *, root_index: int = 0,
+                     scan_id: str | None = None) -> dict[str, object]:
+    """Evaluate explicit extension-to-category rules, never infer a taxonomy."""
+    mapping = _taxonomy_rules(rules)
+    result = _query(config, "taxonomy", None, root_index=root_index,
+                    scan_id=scan_id, taxonomy=mapping)
+    result.update(taxonomy_version=TAXONOMY_VERSION, rules=mapping,
+                  taxonomy_inferred=False, taxonomy_persisted=False,
+                  report_confirmed=False, placement_authorized=False,
+                  context_used=False)
+    canonical = json.dumps(result, sort_keys=True, ensure_ascii=True,
+                           separators=(",", ":"), allow_nan=False).encode("ascii")
+    result["preview_digest"] = hashlib.sha256(canonical).hexdigest()
+    return result
+
+
+def taxonomy_confirm(config: Config, rules: list[str], expected_digest: str, *,
+                     root_index: int = 0, scan_id: str | None = None,
+                     confirmed: bool = False) -> dict[str, object]:
+    """Acknowledge this exact read-only report; no grant or saved approval."""
+    if confirmed is not True:
+        raise AuditError("explicit_taxonomy_confirmation_required")
+    if type(expected_digest) is not str or re.fullmatch(r"[0-9a-f]{64}", expected_digest) is None:
+        raise AuditError("stale_taxonomy_preview")
+    result = taxonomy_preview(config, rules, root_index=root_index, scan_id=scan_id)
+    if result["preview_digest"] != expected_digest:
+        raise AuditError("stale_taxonomy_preview")
+    result["report_confirmed"] = True
+    return result
+
+
+def _query(config: Config, intent: str, term: str | None, *,
+           root_index: int, scan_id: str | None,
+           taxonomy: dict[str, str] | None = None) -> dict[str, object]:
+    if type(root_index) is not int or not 0 <= root_index < len(config.roots):
+        raise AuditError("invalid_analytics_root")
     source = source_id(config.roots[root_index])
     with database(config.state, create=False, config=config) as db:
         # Only the latest finalized inventory under the exact current scope.
@@ -65,6 +127,8 @@ def ask(config: Config, question: str, *, root_index: int = 0,
         folder_counts: Counter[str] = Counter()
         folder_bytes: Counter[str] = Counter()
         pattern_counts: Counter[str] = Counter()
+        taxonomy_counts: Counter[str] = Counter()
+        taxonomy_bytes: Counter[str] = Counter()
         logical_bytes = 0
         examined = 0
         omitted = 0
@@ -99,6 +163,10 @@ def ask(config: Config, question: str, *, root_index: int = 0,
             if row["kind"] == "file":
                 ext = PurePosixPath(path).suffix.casefold()
                 extensions[ext or "(none)"] += 1
+                if taxonomy is not None:
+                    category = taxonomy.get(ext or "none", "unclassified")
+                    taxonomy_counts[category] += 1
+                    taxonomy_bytes[category] += row["size"] or 0
                 if intent == "folders":
                     top = path.split("/", 1)[0] if "/" in path else "."
                     folder_counts[top] += 1
@@ -130,7 +198,17 @@ def ask(config: Config, question: str, *, root_index: int = 0,
             coverage="permitted_observed_metadata_only", examined=examined,
             omitted=omitted, row_limit_hit=truncated, counts=dict(kinds), logical_bytes=logical_bytes,
         )
-        if intent == "extensions":
+        if intent == "taxonomy" and taxonomy is not None:
+            result["items"] = [
+                {"category": category, "count": taxonomy_counts[category],
+                 "bytes": taxonomy_bytes[category]}
+                for category in sorted(set(taxonomy.values()))
+            ]
+            result["unclassified"] = {"count": taxonomy_counts["unclassified"],
+                                      "bytes": taxonomy_bytes["unclassified"]}
+            result["grouping"] = "explicit_extension_rules"
+            result["results_truncated"] = False
+        elif intent == "extensions":
             ordered = sorted(extensions.items(), key=lambda pair: (-pair[1], pair[0]))
             result["items"] = [{"extension": ext, "count": count} for ext, count in ordered[:MAX_RESULTS]]
             result["results_truncated"] = len(ordered) > MAX_RESULTS

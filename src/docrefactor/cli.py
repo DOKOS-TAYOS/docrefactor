@@ -26,7 +26,7 @@ from .policy import describe, preview
 from .permissions import permissions
 from .reconcile import compare, history, materialize
 from .organization import current as organization_current, revise as organization_revise, history as organization_history
-from .analytics import ask
+from .analytics import ask, taxonomy_confirm, taxonomy_preview
 from .recovery import backup, verify, stage, rehearse
 from .retention import preview as retention_preview
 from .sources import preview as source_preview, create as source_create, status as source_status
@@ -220,6 +220,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         if command == "ask":
             context_parser.add_argument("question")
             context_parser.add_argument("--scan-id")
+    for command in ("taxonomy-preview", "taxonomy-confirm"):
+        taxonomy_parser = sub.add_parser(command)
+        taxonomy_parser.add_argument("path", type=Path)
+        taxonomy_parser.add_argument("--root", type=int, default=0)
+        taxonomy_parser.add_argument("--scan-id")
+        taxonomy_parser.add_argument("--rule", action="append", required=True,
+                                     metavar="EXTENSION=CATEGORY")
+        if command == "taxonomy-confirm":
+            taxonomy_parser.add_argument("--preview-digest", required=True)
+            taxonomy_parser.add_argument("--confirm", action="store_true")
     retention_parser = sub.add_parser("state-retention-preview")
     retention_parser.add_argument("path", type=Path)
     retention_parser.add_argument("scan_id")
@@ -310,6 +320,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                                               after=args.after, limit=args.limit)
             elif args.command == "ask":
                 result = ask(config, args.question, root_index=args.root, scan_id=args.scan_id)
+            elif args.command == "taxonomy-preview":
+                result = taxonomy_preview(config, args.rule, root_index=args.root, scan_id=args.scan_id)
+            elif args.command == "taxonomy-confirm":
+                result = taxonomy_confirm(config, args.rule, args.preview_digest,
+                                          root_index=args.root, scan_id=args.scan_id,
+                                          confirmed=args.confirm)
             elif args.command == "scan":
                 result = scan(config)
             elif args.command == "scan-start":
