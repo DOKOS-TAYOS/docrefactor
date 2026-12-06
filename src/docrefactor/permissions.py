@@ -62,12 +62,11 @@ def linux_acl(path: Path, name: str) -> dict[str, object]:
     return {"status": "observed", "entries": parse_linux_acl(raw)}
 
 
-def windows_descriptor(path: Path) -> dict[str, object]:
-    """Get owner, primary group and DACL in SDDL without requesting SACL."""
+def _windows_security_buffer(path: Path):
+    """Bounded owner/group/DACL descriptor, never request SACL."""
     from ctypes import wintypes as w
 
     advapi = ctypes.WinDLL("advapi32", use_last_error=True)
-    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     get = advapi.GetFileSecurityW
     get.argtypes = [w.LPCWSTR, w.DWORD, ctypes.c_void_p, w.DWORD, ctypes.POINTER(w.DWORD)]
     get.restype = w.BOOL
@@ -75,13 +74,6 @@ def windows_descriptor(path: Path) -> dict[str, object]:
     dacl.argtypes = [ctypes.c_void_p, ctypes.POINTER(w.BOOL),
                      ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(w.BOOL)]
     dacl.restype = w.BOOL
-    convert = advapi.ConvertSecurityDescriptorToStringSecurityDescriptorW
-    convert.argtypes = [ctypes.c_void_p, w.DWORD, w.DWORD,
-                        ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(w.DWORD)]
-    convert.restype = w.BOOL
-    free = kernel.LocalFree
-    free.argtypes = [ctypes.c_void_p]
-    free.restype = ctypes.c_void_p
     requested = 0x1 | 0x2 | 0x4
     needed = w.DWORD()
     ctypes.set_last_error(0)
@@ -97,11 +89,33 @@ def windows_descriptor(path: Path) -> dict[str, object]:
     present, defaulted, pointer = w.BOOL(), w.BOOL(), ctypes.c_void_p()
     if not dacl(buffer, ctypes.byref(present), ctypes.byref(pointer), ctypes.byref(defaulted)):
         raise AuditError("invalid_security_descriptor")
-    # SDDL cannot reliably represent all null DACL cases. Abstain rather than
-    # interpreting a missing/NULL DACL as an empty ACL or an access decision.
-    if not present.value or not pointer.value:
+    valid = advapi.IsValidSecurityDescriptor
+    valid.argtypes = [ctypes.c_void_p]
+    valid.restype = w.BOOL
+    if not valid(buffer) or not 0 < needed.value <= len(buffer):
+        raise AuditError("invalid_security_descriptor")
+    state = "absent" if not present.value else "null" if not pointer.value else "present"
+    return buffer, state
+
+
+def windows_descriptor(path: Path) -> dict[str, object]:
+    """Get owner, primary group and DACL in SDDL without requesting SACL."""
+    from ctypes import wintypes as w
+
+    advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    buffer, state = _windows_security_buffer(path)
+    if state != "present":
         return {"status": "partial", "scheme": "windows_dacl",
-                "dacl_state": "null" if present.value else "absent", "sddl": None}
+                "dacl_state": state, "sddl": None}
+    convert = advapi.ConvertSecurityDescriptorToStringSecurityDescriptorW
+    convert.argtypes = [ctypes.c_void_p, w.DWORD, w.DWORD,
+                        ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(w.DWORD)]
+    convert.restype = w.BOOL
+    free = kernel.LocalFree
+    free.argtypes = [ctypes.c_void_p]
+    free.restype = ctypes.c_void_p
+    requested = 0x1 | 0x2 | 0x4
     output, length = ctypes.c_void_p(), w.DWORD()
     if not convert(buffer, 1, requested, ctypes.byref(output), ctypes.byref(length)):
         raise AuditError("security_descriptor_conversion_failed")
@@ -114,6 +128,110 @@ def windows_descriptor(path: Path) -> dict[str, object]:
     finally:
         if output.value:
             free(output)
+
+
+
+def windows_dacl_access(paths: tuple[Path, Path, Path]) -> tuple[dict, tuple]:
+    """Observe six specific DACL decisions for the primary process token.
+
+    No token attachment, elevation, file-content read or write. The returned
+    private comparison material must not leave the preflight call.
+    """
+    from ctypes import wintypes as w
+
+    advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    ptr = ctypes.c_void_p
+    handle_ptr = ctypes.POINTER(w.HANDLE)
+
+    def bind(library, name, args, result=w.BOOL):
+        fn = getattr(library, name)
+        fn.argtypes, fn.restype = args, result
+        return fn
+
+    process = bind(kernel, "GetCurrentProcess", [], w.HANDLE)
+    thread = bind(kernel, "GetCurrentThread", [], w.HANDLE)
+    close = bind(kernel, "CloseHandle", [w.HANDLE])
+    open_thread = bind(advapi, "OpenThreadToken", [w.HANDLE, w.DWORD, w.BOOL, handle_ptr])
+    open_process = bind(advapi, "OpenProcessToken", [w.HANDLE, w.DWORD, handle_ptr])
+    duplicate = bind(advapi, "DuplicateToken", [w.HANDLE, ctypes.c_int, handle_ptr])
+    info = bind(advapi, "GetTokenInformation", [w.HANDLE, ctypes.c_int, ptr,
+                                               w.DWORD, ctypes.POINTER(w.DWORD)])
+
+    class GenericMapping(ctypes.Structure):
+        _fields_ = [(name, w.DWORD) for name in ("read", "write", "execute", "all")]
+
+    access = bind(advapi, "AccessCheck", [ptr, w.HANDLE, w.DWORD, ctypes.POINTER(GenericMapping),
+                                         ptr, ctypes.POINTER(w.DWORD), ctypes.POINTER(w.DWORD),
+                                         ctypes.POINTER(w.BOOL)])
+
+    def require_primary_context():
+        current = w.HANDLE()
+        ctypes.set_last_error(0)
+        if open_thread(thread(), 0x0008, True, ctypes.byref(current)):
+            close(current)
+            raise AuditError("thread_impersonation_unsupported")
+        if ctypes.get_last_error() != 1008:  # ERROR_NO_TOKEN
+            raise AuditError("token_observation_unavailable")
+
+    def statistics(token):
+        # TokenStatistics is a fixed structure containing token/modified LUIDs,
+        # not pointers. Keep the bounded raw result private for equality checks.
+        buffer, size = ctypes.create_string_buffer(256), w.DWORD()
+        if not info(token, 10, buffer, len(buffer), ctypes.byref(size)):
+            raise AuditError("token_observation_unavailable")
+        if not 0 < size.value <= len(buffer):
+            raise AuditError("token_observation_unavailable")
+        return buffer.raw[:size.value]
+
+    def check(descriptor, token, mask):
+        # FILE_GENERIC_READ/WRITE/EXECUTE, FILE_ALL_ACCESS; request specific
+        # rights, not GENERIC_* or MAXIMUM_ALLOWED.
+        mapping = GenericMapping(0x120089, 0x120116, 0x1200A0, 0x1F01FF)
+        privileges = ctypes.create_string_buffer(4096)
+        size, granted, allowed = w.DWORD(len(privileges)), w.DWORD(), w.BOOL()
+        if not access(descriptor, token, mask, ctypes.byref(mapping), privileges,
+                      ctypes.byref(size), ctypes.byref(granted), ctypes.byref(allowed)):
+            raise AuditError("dacl_access_unavailable")
+        if not 4 <= size.value <= len(privileges):
+            raise AuditError("dacl_access_unavailable")
+        # A positive observation cannot depend on an exercised privilege.
+        privilege_count = struct.unpack_from("<I", privileges.raw)[0]
+        return "observed_allowed" if (allowed.value and not privilege_count
+                                     and granted.value & mask == mask) else "not_confirmed"
+
+    primary, copied = w.HANDLE(), w.HANDLE()
+    require_primary_context()
+    if not open_process(process(), 0x0008 | 0x0002, ctypes.byref(primary)):
+        raise AuditError("token_observation_unavailable")
+    try:
+        before = statistics(primary)
+        # SecurityIdentification: sufficient for AccessCheck, not impersonation.
+        if not duplicate(primary, 1, ctypes.byref(copied)):
+            raise AuditError("token_observation_unavailable")
+        if statistics(primary) != before:
+            raise AuditError("permission_revision_changed")
+        descriptors = tuple(_windows_security_buffer(path) for path in paths)
+        if any(state != "present" for _, state in descriptors):
+            raise AuditError("dacl_access_unavailable")
+        leaf, source_parent, target_parent = (buffer for buffer, _ in descriptors)
+        observations = {
+            "status": "observed", "scheme": "windows_dacl",
+            "source_read": check(leaf, copied, 0x0001),
+            "source_delete": check(leaf, copied, 0x10000),
+            "source_parent_delete_child": check(source_parent, copied, 0x0040),
+            "source_parent_traverse": check(source_parent, copied, 0x0020),
+            "target_parent_add_file": check(target_parent, copied, 0x0002),
+            "target_parent_traverse": check(target_parent, copied, 0x0020),
+        }
+        require_primary_context()
+        if statistics(primary) != before:
+            raise AuditError("permission_revision_changed")
+        return observations, (before, *(buffer.raw for buffer, _ in descriptors))
+    finally:
+        if copied:
+            close(copied)
+        close(primary)
 
 
 def native_observation(path: Path, info: os.stat_result) -> dict[str, object]:

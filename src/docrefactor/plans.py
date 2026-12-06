@@ -17,7 +17,7 @@ from pathlib import PurePosixPath
 from . import placement
 from .core import AuditError, Config
 from .duplicates import fingerprint, matches, verified_path
-from .permissions import matches_entry
+from .permissions import matches_entry, windows_dacl_access
 from .query import _validate_relative
 from .inventory import now, source_id
 from .storage import assert_policy_current, database
@@ -301,12 +301,14 @@ def tree(config: Config, revision_digest: str, *, root_index: int = 0,
 
 def _process_access(db: sqlite3.Connection, config: Config, root_index: int,
                     scan_id: str, source: str, row: sqlite3.Row, destination: str) -> dict:
-    """Observe current Linux process access, never certify move authority."""
-    if (sys.platform != "linux" or os.access not in os.supports_effective_ids
-            or os.access not in os.supports_follow_symlinks):
-        return {"status": "unsupported"}
-    if os.geteuid() == 0:
-        return {"status": "privileged_process"}
+    """Observe limited native process access, never certify move authority."""
+    windows = os.name == "nt"
+    if not windows:
+        if (sys.platform != "linux" or os.access not in os.supports_effective_ids
+                or os.access not in os.supports_follow_symlinks):
+            return {"status": "unsupported"}
+        if os.geteuid() == 0:
+            return {"status": "privileged_process"}
     original = row["relative_path"]
     parents = (str(PurePosixPath(original).parent), str(PurePosixPath(destination).parent))
     parent_rows = []
@@ -339,12 +341,14 @@ def _process_access(db: sqlite3.Connection, config: Config, root_index: int,
             raise AuditError("permission_snapshot_mismatch")
         # No principal identifiers are returned or persisted.
         revision = tuple((fingerprint(info), info.st_uid, info.st_gid) for info in stats)
-        principal = (os.geteuid(), os.getegid(), tuple(sorted(os.getgroups())))
-        if principal[0] == 0:
+        principal = None if windows else (os.geteuid(), os.getegid(), tuple(sorted(os.getgroups())))
+        if principal is not None and principal[0] == 0:
             raise AuditError("privileged_process")
         return paths, stats, revision, principal
 
     def checks(paths):
+        if windows:
+            return windows_dacl_access(paths)
         return tuple(os.access(path, mode, effective_ids=True, follow_symlinks=False)
                      for path, mode in zip(paths, (os.R_OK, os.W_OK | os.X_OK,
                                                   os.W_OK | os.X_OK), strict=True))
@@ -360,6 +364,10 @@ def _process_access(db: sqlite3.Connection, config: Config, root_index: int,
             raise AuditError("permission_revision_changed")
     except (AuditError, OSError, NotImplementedError):
         return {"status": "unavailable_or_changed"}
+    if windows:
+        # Descriptor/token observation only. Sharing, integrity labels,
+        # filesystem semantics and actual operation authority are unresolved.
+        return first[0]
     # Sticky directories, immutable flags, mount/share semantics, LSMs,
     # capabilities, identity races and recovery are not settled by access().
     values = tuple("observed_allowed" if value else "not_confirmed" for value in first)
@@ -373,7 +381,7 @@ def preflight(config: Config, revision_digest: str, *, root_index: int = 0,
     """Explicit read-only metadata preflight of selected historical operations.
 
     Check observed ancestors and regular-file revision, and observe destination
-    existence and limited current Linux process access. Never certify effective move rights, dependency absence, or safe writes.
+    existence and limited current native process access. Never certify effective move rights, dependency absence, or safe writes.
     """
     if confirmed is not True:
         raise AuditError("explicit_plan_inspection_required")

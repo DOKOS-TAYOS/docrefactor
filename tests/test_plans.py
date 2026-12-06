@@ -312,6 +312,41 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(report["actionable_count"], 0)
         self.assertEqual(original.read_bytes(), FIXTURE["administration/registro.txt"].encode("utf-8"))
 
+    @unittest.skipUnless(os.name == "nt", "Windows native DACL process-token observation")
+    def test_windows_native_dacl_observation(self) -> None:
+        saved = self.save(self.draft())
+        report = plans.preflight(self.cfg, saved["revision_digest"], confirmed=True)
+        chosen = next(op for op in report["operations"] if op["source_path"] == "administration/registro.txt")
+        access = chosen["process_access"]
+        self.assertEqual(access["status"], "observed", access)
+        self.assertEqual(access["scheme"], "windows_dacl")
+        self.assertEqual(access["source_read"], "observed_allowed")
+        self.assertEqual(access["target_parent_add_file"], "observed_allowed")
+        self.assertEqual(set(access), {"status", "scheme", "source_read", "source_delete",
+                                      "source_parent_delete_child", "source_parent_traverse",
+                                      "target_parent_add_file", "target_parent_traverse"})
+        self.assertFalse(report["effective_rights_verified"])
+        self.assertFalse(report["execution_authorized"])
+        self.assertEqual(report["actionable_count"], 0)
+        root = self.workspace / "copy"
+        self.assertEqual(list((root / "empty").iterdir()), [])
+        for relative, value in FIXTURE.items():
+            self.assertEqual((root / relative).read_bytes(), value.encode("utf-8"))
+
+    @unittest.skipUnless(os.name == "nt", "Windows descriptor revision comparison")
+    def test_windows_changed_descriptor_abstains(self) -> None:
+        saved = self.save(self.draft())
+        observed = {"status": "observed", "scheme": "windows_dacl"}
+        # Every candidate receives two differing private descriptor fingerprints.
+        values = [(observed, (b"first",)), (observed, (b"changed",))] * 4
+        with patch("docrefactor.plans.windows_dacl_access", side_effect=values) as native:
+            report = plans.preflight(self.cfg, saved["revision_digest"], confirmed=True)
+        self.assertEqual(native.call_count, 8)
+        self.assertTrue(all(op["process_access"]["status"] == "unavailable_or_changed"
+                            for op in report["operations"]))
+        self.assertFalse(report["effective_rights_verified"])
+        self.assertNotIn("changed", json.dumps(report).replace("unavailable_or_changed", ""))
+
     def test_process_access_not_attempted_for_unverified_source(self) -> None:
         saved = self.save(self.draft())
         for relative in FIXTURE:
