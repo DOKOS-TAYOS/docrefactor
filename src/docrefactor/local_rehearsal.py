@@ -17,6 +17,8 @@ from typing import Iterator, TextIO
 from . import plans, taxonomy
 from .core import AuditError, is_link, load_config, plain_directory
 from .demo import CONFIG, FIXTURE, initialize
+from .duplicates import fingerprint
+from .permissions import native_observation
 from .inventory import scan
 from .placement import _digest
 
@@ -39,11 +41,12 @@ def preview(workspace: Path) -> dict:
     if ".." in workspace.parts:
         raise AuditError("unsafe_rehearsal_workspace")
     value = {
-        "scenario_version": 1, "workspace": str(workspace.absolute()),
+        "scenario_version": 2, "workspace": str(workspace.absolute()),
         "synthetic_only": True, "source_path": OLD, "target_path": NEW,
         "file_sha256": EXPECTED_SHA,
         "fixture_digest": _digest(FIXTURE),
         "rollback_included": True, "existing_source_accepted": False,
+        "native_security_observation_required": True,
         "source_writes": False, "execution_authorized": False,
         "egress_authorized": False, "model_calls": 0,
     }
@@ -183,7 +186,46 @@ def _tree(root: Path, *, moved: bool = False, both: bool = False) -> dict[str, t
             for path, data in files.items()}
 
 
-def _link(source: Path, destination: Path, identity: tuple) -> None:
+def _security_digest(path: Path) -> str:
+    """Compare native owner/group/ACL observations without storing descriptors."""
+    plain_directory(path.parent)
+    before = path.lstat()
+    if is_link(before) or not before.st_ino or not (
+            stat.S_ISREG(before.st_mode) or stat.S_ISDIR(before.st_mode)):
+        raise AuditError("rehearsal_security_unavailable")
+    first = native_observation(path, before)
+    middle = path.lstat()
+    if fingerprint(before) != fingerprint(middle) or is_link(middle):
+        raise AuditError("rehearsal_security_conflict")
+    second = native_observation(path, middle)
+    after = path.lstat()
+    if first != second or fingerprint(middle) != fingerprint(after) or is_link(after):
+        raise AuditError("rehearsal_security_conflict")
+    if first.get("status") != "observed":
+        raise AuditError("rehearsal_security_unavailable")
+    return _digest(first)
+
+
+def _security_state(original: Path, target: Path) -> dict[str, str]:
+    """Security evidence of the fixed moving file and both parent directories."""
+    old, new = _exists(original), _exists(target)
+    if not (old or new):
+        raise AuditError("rehearsal_security_conflict")
+    digest = _security_digest(original if old else target)
+    if old and new and _security_digest(target) != digest:
+        raise AuditError("rehearsal_security_conflict")
+    return {"file": digest, "source_parent": _security_digest(original.parent),
+            "target_parent": _security_digest(target.parent)}
+
+
+def _require_security(original: Path, target: Path, expected: dict[str, str]) -> None:
+    if _security_state(original, target) != expected:
+        raise AuditError("rehearsal_security_conflict")
+
+
+def _link(source: Path, destination: Path, identity: tuple, *,
+          original: Path, target: Path, security: dict[str, str]) -> None:
+    _require_security(original, target, security)
     _file(source, DATA, identity)
     if _exists(destination):
         raise AuditError("rehearsal_target_exists")
@@ -192,18 +234,23 @@ def _link(source: Path, destination: Path, identity: tuple) -> None:
     os.link(source, destination, follow_symlinks=False)
     _file(source, DATA, identity, links=2)
     _file(destination, DATA, identity, links=2)
+    _require_security(original, target, security)
 
 
-def _remove_alias(removed: Path, retained: Path, identity: tuple) -> None:
+def _remove_alias(removed: Path, retained: Path, identity: tuple, *,
+                  original: Path, target: Path, security: dict[str, str]) -> None:
+    _require_security(original, target, security)
     _file(removed, DATA, identity, links=2)
     _file(retained, DATA, identity, links=2)
     removed.unlink()
     _file(retained, DATA, identity)
     if _exists(removed):
         raise AuditError("rehearsal_name_conflict")
+    _require_security(original, target, security)
 
 
-def _restore(original: Path, target: Path, identity: tuple, journal: TextIO) -> None:
+def _restore(original: Path, target: Path, identity: tuple, journal: TextIO,
+             security: dict[str, str]) -> None:
     # Reconcile the actual pair before retrying. Unknown or changed files
     # are never overwritten, deleted, or replaced from backup.
     old, new = _exists(original), _exists(target)
@@ -214,21 +261,23 @@ def _restore(original: Path, target: Path, identity: tuple, journal: TextIO) -> 
         _file(original, DATA, identity, links=count)
     if new:
         _file(target, DATA, identity, links=count)
+    _require_security(original, target, security)
     _event(journal, "rollback_intent", original_exists=old, target_exists=new)
     _checkpoint("rollback_intent")
     if not old:
-        _link(target, original, identity)
+        _link(target, original, identity, original=original, target=target, security=security)
         _checkpoint("rollback_linked_unrecorded")
         _event(journal, "rollback_linked")
         _checkpoint("rollback_linked")
     if new:
-        _remove_alias(target, original, identity)
+        _remove_alias(target, original, identity, original=original, target=target, security=security)
         _checkpoint("rollback_target_removed_unrecorded")
         _event(journal, "rollback_target_removed")
         _checkpoint("rollback_target_removed")
     _file(original, DATA, identity)
     if _exists(target):
         raise AuditError("rehearsal_recovery_conflict")
+    _require_security(original, target, security)
 
 
 def run(workspace: Path, scenario_digest: str, *, confirmed: bool = False) -> dict:
@@ -270,6 +319,8 @@ def run(workspace: Path, scenario_digest: str, *, confirmed: bool = False) -> di
     identity = baseline[OLD]
     if _exists(target) or identity[:2] == baseline_source[OLD][:2]:
         raise AuditError("rehearsal_copy_not_independent")
+    source_security = _security_state(source / OLD, source / NEW)
+    replica_security = _security_state(original, target)
     backup = workspace / BACKUP
     with backup.open("xb") as stream:
         stream.write(DATA)
@@ -280,7 +331,7 @@ def run(workspace: Path, scenario_digest: str, *, confirmed: bool = False) -> di
     move_verified = False
     journal_path = workspace / JOURNAL
     intent = {
-        "intent_version": 2, "scenario_digest": scenario_digest,
+        "intent_version": 3, "scenario_digest": scenario_digest,
         "plan_revision_digest": saved["revision_digest"], "scope_digest": config.scope_digest,
         "source": OLD, "target": NEW, "sha256": EXPECTED_SHA,
         "original_identity": list(identity), "backup_identity": list(backup_identity),
@@ -289,17 +340,19 @@ def run(workspace: Path, scenario_digest: str, *, confirmed: bool = False) -> di
         "source_baseline": baseline_source, "replica_baseline": baseline,
         "source_directories": _directory_identities(source),
         "replica_directories": _directory_identities(replica),
+        "source_security": source_security, "replica_security": replica_security,
     }
     with _journal(journal_path, create=True) as journal:
         _event(journal, "intent", **intent, intent_digest=_digest(intent))
         try:
             _checkpoint("intent")
             _file(backup, DATA, backup_identity)
-            _link(original, target, identity)
+            _require_security(source / OLD, source / NEW, source_security)
+            _link(original, target, identity, original=original, target=target, security=replica_security)
             _checkpoint("destination_linked_unrecorded")
             _event(journal, "destination_linked")
             _checkpoint("destination_linked")
-            _remove_alias(original, target, identity)
+            _remove_alias(original, target, identity, original=original, target=target, security=replica_security)
             _checkpoint("source_removed_unrecorded")
             _event(journal, "source_removed")
             _checkpoint("source_removed")
@@ -307,16 +360,19 @@ def run(workspace: Path, scenario_digest: str, *, confirmed: bool = False) -> di
             del expected[OLD]
             if _tree(replica, moved=True) != expected or _tree(source) != baseline_source:
                 raise AuditError("rehearsal_postcondition_failed")
+            _require_security(source / OLD, source / NEW, source_security)
+            _require_security(original, target, replica_security)
             move_verified = True
             _event(journal, "move_verified")
             _checkpoint("move_verified")
-            _restore(original, target, identity, journal)
+            _restore(original, target, identity, journal, replica_security)
         except (OSError, AuditError):
             interrupted = True
             _event(journal, "recovery_started")
             try:
                 _file(backup, DATA, backup_identity)
-                _restore(original, target, identity, journal)
+                _require_security(source / OLD, source / NEW, source_security)
+                _restore(original, target, identity, journal, replica_security)
             except (OSError, AuditError) as error:
                 _event(journal, "recovery_conflict")
                 raise AuditError("rehearsal_recovery_conflict") from error
@@ -324,13 +380,16 @@ def run(workspace: Path, scenario_digest: str, *, confirmed: bool = False) -> di
             _event(journal, "recovery_conflict")
             raise AuditError("rehearsal_postcondition_failed")
         _file(backup, DATA, backup_identity)
+        _require_security(source / OLD, source / NEW, source_security)
+        _require_security(original, target, replica_security)
         _event(journal, "restored", interrupted=interrupted, move_verified=move_verified)
     return {
         **scenario, "status": "partial" if interrupted else "completed",
         "plan_revision_digest": saved["revision_digest"], "plan_persisted": True,
         "plan_approved": False, "move_verified": move_verified,
         "rollback_verified": True, "original_tree_unchanged": True,
-        "backup_verified": True, "synthetic_copy_writes": True,
+        "backup_verified": True, "native_security_observations_preserved": True,
+        "native_security_restoration_verified": False, "synthetic_copy_writes": True,
         "interrupted": interrupted, "journal": journal_path.name, "backup": backup.name,
         "restart_recovery_supported": True, "production_executor": False,
     }
@@ -354,7 +413,7 @@ def _read_intent(journal: TextIO, scenario_digest: str) -> tuple[dict, list[str]
         fields = dict(events[0])
         fields.pop("phase")
         intent_digest = fields.pop("intent_digest")
-        if (fields["intent_version"] != 2 or fields["scenario_digest"] != scenario_digest
+        if (fields["intent_version"] != 3 or fields["scenario_digest"] != scenario_digest
                 or fields["source"] != OLD or fields["target"] != NEW
                 or fields["sha256"] != EXPECTED_SHA or _digest(fields) != intent_digest):
             raise ValueError
@@ -362,7 +421,7 @@ def _read_intent(journal: TextIO, scenario_digest: str) -> tuple[dict, list[str]
             "intent_version", "scenario_digest", "plan_revision_digest", "scope_digest",
             "source", "target", "sha256", "original_identity", "backup_identity",
             "workspace_identity", "sandbox_identity", "source_baseline", "replica_baseline",
-            "source_directories", "replica_directories",
+            "source_directories", "replica_directories", "source_security", "replica_security",
         }
         if set(fields) != expected_fields:
             raise ValueError
@@ -378,6 +437,15 @@ def _recorded_map(value: object, paths: set[str], length: int) -> dict[str, tupl
                    for identity in value.values())):
         raise AuditError("invalid_rehearsal_journal")
     return {path: tuple(identity) for path, identity in value.items()}
+
+
+def _recorded_security(value: object) -> dict[str, str]:
+    if (type(value) is not dict or set(value) != {"file", "source_parent", "target_parent"}
+            or any(type(digest) is not str or len(digest) != 64
+                   or any(ch not in "0123456789abcdef" for ch in digest)
+                   for digest in value.values())):
+        raise AuditError("invalid_rehearsal_journal")
+    return value
 
 
 def recover(workspace: Path, scenario_digest: str, *, confirmed: bool = False) -> dict:
@@ -404,6 +472,8 @@ def recover(workspace: Path, scenario_digest: str, *, confirmed: bool = False) -
         baseline = _recorded_map(intent["replica_baseline"], set(FIXTURE), 5)
         source_dirs = _recorded_map(intent["source_directories"], _fixture_directories(), 3)
         replica_dirs = _recorded_map(intent["replica_directories"], _fixture_directories(), 3)
+        source_security = _recorded_security(intent["source_security"])
+        replica_security = _recorded_security(intent["replica_security"])
         identity = baseline[OLD]
         if (list(identity) != intent["original_identity"]
                 or not isinstance(intent["backup_identity"], list)
@@ -446,6 +516,8 @@ def recover(workspace: Path, scenario_digest: str, *, confirmed: bool = False) -
         # touching the pair. Any extra or changed file stops recovery.
         if _tree(replica, moved=not old, both=old and new) != expected:
             raise AuditError("rehearsal_recovery_conflict")
+        _require_security(source / OLD, source / NEW, source_security)
+        _require_security(original, target, replica_security)
         already_restored = phases[-1] == "restored"
         if already_restored and (not old or new):
             raise AuditError("rehearsal_recovery_conflict")
@@ -454,12 +526,14 @@ def recover(workspace: Path, scenario_digest: str, *, confirmed: bool = False) -
                 raise AuditError("rehearsal_journal_limit")
             _event(journal, "restart_recovery_started")
             try:
-                _restore(original, target, identity, journal)
+                _restore(original, target, identity, journal, replica_security)
                 if (_tree(replica) != baseline or _tree(source) != baseline_source
                         or _directory_identities(replica) != replica_dirs
                         or _directory_identities(source) != source_dirs):
                     raise AuditError("rehearsal_postcondition_failed")
                 _file(backup, DATA, backup_identity)
+                _require_security(source / OLD, source / NEW, source_security)
+                _require_security(original, target, replica_security)
                 _event(journal, "restored", interrupted=True, move_verified="move_verified" in phases)
             except (OSError, AuditError) as exc:
                 _event(journal, "recovery_conflict")
@@ -468,6 +542,7 @@ def recover(workspace: Path, scenario_digest: str, *, confirmed: bool = False) -
         **scenario, "status": "completed", "plan_revision_digest": saved["revision_digest"],
         "plan_persisted": True, "plan_approved": False, "move_verified": "move_verified" in phases,
         "rollback_verified": True, "original_tree_unchanged": True, "backup_verified": True,
+        "native_security_observations_preserved": True, "native_security_restoration_verified": False,
         "synthetic_copy_writes": not already_restored and new, "restart_recovered": not already_restored,
         "already_restored": already_restored, "restart_recovery_supported": True,
         "production_executor": False, "journal": JOURNAL, "backup": BACKUP,

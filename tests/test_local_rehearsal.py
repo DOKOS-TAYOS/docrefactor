@@ -3,6 +3,9 @@ from __future__ import annotations
 
 import io
 import json
+import os
+import stat
+import struct
 import subprocess
 import sys
 import tempfile
@@ -49,6 +52,8 @@ class LocalRehearsalTests(unittest.TestCase):
         self.assertEqual(result["status"], "completed")
         self.assertTrue(result["move_verified"])
         self.assertTrue(result["rollback_verified"])
+        self.assertTrue(result["native_security_observations_preserved"])
+        self.assertFalse(result["native_security_restoration_verified"])
         self.assertTrue(result["original_tree_unchanged"])
         self.assertFalse(result["source_writes"])
         self.assertFalse(result["plan_approved"])
@@ -144,6 +149,7 @@ operation(workspace, r.preview(workspace)["scenario_digest"], confirmed=True)
                 self.terminate_at(workspace, boundary)
                 result = self.recover_scenario(workspace)
                 self.assertTrue(result["restart_recovered"])
+                self.assertTrue(result["native_security_observations_preserved"])
                 self.assertTrue(result["rollback_verified"])
                 self.assertFalse(result["execution_authorized"])
                 self.assertIn("restart_recovery_started", self.verify_restored(workspace))
@@ -187,6 +193,66 @@ operation(workspace, r.preview(workspace)["scenario_digest"], confirmed=True)
                 self.assertFalse((replica / rehearsal.OLD).exists())
                 self.assertEqual((replica / rehearsal.NEW).read_bytes(), rehearsal.DATA)
                 self.assertEqual(journal.read_bytes(), before)
+
+    def change_native_acl(self, path):
+        # Only generated fictional files. Add an explicit native ACL entry,
+        # preserving bytes and the mode bits used by the original rehearsal.
+        if sys.platform == "linux":
+            mode = stat.S_IMODE(path.stat().st_mode)
+            uid = 12345 if os.getuid() != 12345 else 12346
+            undefined = 0xFFFFFFFF
+            acl = [(1, (mode >> 6) & 7, undefined), (2, 4, uid),
+                   (4, (mode >> 3) & 7, undefined), (16, (mode >> 3) & 7, undefined),
+                   (32, mode & 7, undefined)]
+            os.setxattr(path, "system.posix_acl_access",
+                        struct.pack("<I", 2) + b"".join(struct.pack("<HHI", *entry) for entry in acl))
+        elif os.name == "nt":
+            subprocess.run(["icacls", str(path), "/grant:r", "*S-1-5-32-546:(R)"],
+                           capture_output=True, timeout=15, check=True)
+        else:
+            self.skipTest("native ACL fixture unsupported")
+
+    def test_native_acl_preserved_across_actual_move_and_inverse(self):
+        initialize = rehearsal.initialize
+
+        def setup(path, **kwargs):
+            result = initialize(path, **kwargs)
+            if path.name == "rehearsal":
+                original = path / "copy" / rehearsal.OLD
+                before = rehearsal._security_digest(original)
+                self.change_native_acl(original)
+                self.assertNotEqual(rehearsal._security_digest(original), before)
+            return result
+
+        with patch("docrefactor.local_rehearsal.initialize", side_effect=setup):
+            result = self.run_scenario()
+        self.assertTrue(result["move_verified"])
+        self.assertTrue(result["native_security_observations_preserved"])
+        self.assertFalse(result["native_security_restoration_verified"])
+        intent = json.loads((self.workspace / rehearsal.JOURNAL).read_text().splitlines()[0])
+        self.assertEqual(intent["intent_version"], 3)
+        replica = self.workspace / "rehearsal" / "copy"
+        self.assertEqual(rehearsal._security_digest(replica / rehearsal.OLD),
+                         intent["replica_security"]["file"])
+        self.verify_restored(self.workspace)
+
+    def test_restart_refuses_changed_native_acl_with_unchanged_bytes(self):
+        self.terminate_at(self.workspace, "source_removed")
+        replica = self.workspace / "rehearsal" / "copy"
+        target = replica / rehearsal.NEW
+        identity = rehearsal._identity(target.stat())
+        before = rehearsal._security_digest(target)
+        self.change_native_acl(target)
+        self.assertEqual(rehearsal._identity(target.stat()), identity)
+        self.assertNotEqual(rehearsal._security_digest(target), before)
+        journal = self.workspace / rehearsal.JOURNAL
+        prior = journal.read_bytes()
+        with self.assertRaisesRegex(AuditError, "rehearsal_security_conflict"):
+            self.recover_scenario(self.workspace)
+        self.assertEqual(journal.read_bytes(), prior)
+        self.assertFalse((replica / rehearsal.OLD).exists())
+        self.assertEqual(target.read_bytes(), rehearsal.DATA)
+        self.assertEqual((self.workspace / rehearsal.BACKUP).read_bytes(), rehearsal.DATA)
 
     def test_running_process_excludes_restart(self):
         def probe(phase):
