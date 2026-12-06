@@ -488,3 +488,14 @@ Use the preview digest from the first report. Rules are explicit lowercase ASCII
 ## Versioned taxonomy state (D2 internal foundation)
 
 D2 introduces SQLite schema v13 and an internal append-only taxonomy revision service with typed naming preferences, exact approval digest, transactional recomputation, scope/source/scan/predecessor binding, withdrawal and bounded history. No CLI/API/browser exposure yet. No source writes, model, egress, access-policy or placement authority. Recovery supports v10–v13, with actual pinned v12 migration rehearsal added and retention dependency counts. Exact-head CI pending. See [taxonomy contract](docs/TAXONOMY_CONTRACT.md) and [state recovery contract](docs/STATE_RECOVERY_AND_RETENTION.md). Before upgrading an existing workspace, create a verified backup with the previous compatible binary. Read-only access requires the current schema; a normal scan upgrades the trusted local state transactionally. No automatic restore activation.
+
+### Taxonomy revisions (CLI)
+
+```sh
+docrefactor taxonomy-revision-preview CONFIG --rule .txt=records --naming no_whitespace
+docrefactor taxonomy-revision-approve CONFIG --rule .txt=records --naming no_whitespace --approval-digest DIGEST --confirm
+docrefactor taxonomy-current CONFIG
+docrefactor taxonomy-history CONFIG
+```
+
+To withdraw a revision, preview with `--withdrawn` and no rules/naming, then repeat with the new approval digest and `--confirm` using the approve command. All reports remain local and historical; a new scan makes the previous approval stale for the current inventory, and a changed scope requires re-entry. No source operation is authorized. Pre-integration review: normalize the configuration parent only after checking original path components (reject links before resolution), then compare canonical state/source paths; add regressions for parent traversal/state overlap and link traversal. The existing checkpoint scanner already budgets unsupported filename encodings before queueing, and now has a native invalid-byte filename regression. No new dependencies or schema changes. Exact-head CI pending.

@@ -1,13 +1,16 @@
 """Durable taxonomy revisions, scope checks, recovery and retention."""
 from __future__ import annotations
 
+import io
+import json
 import sqlite3
 import tempfile
 import unittest
-from contextlib import closing
+from contextlib import closing, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
+from docrefactor.cli import main
 from docrefactor.core import AuditError, load_config
 from docrefactor.demo import CONFIG, FIXTURE, initialize
 from docrefactor.inventory import scan
@@ -149,3 +152,35 @@ class TaxonomyRevisionTests(unittest.TestCase):
         self.assertEqual(result["preserved_table_counts"]["taxonomy_revisions"], 2)
         self.assertFalse(result["activation_allowed"])
         self.assertEqual(history(self.cfg)["revisions"], [approved["revision"], withdrawn["revision"]])
+
+
+    def test_cli_revision_lifecycle(self) -> None:
+        def invoke(command: str, *args: str) -> tuple[int, dict[str, object]]:
+            output, error = io.StringIO(), io.StringIO()
+            with redirect_stdout(output), redirect_stderr(error):
+                status = main([command, str(self.path), *args])
+            return status, json.loads(output.getvalue() or error.getvalue())
+
+        self.assertEqual(invoke("taxonomy-current")[1]["status"], "not_configured")
+        rules = ("--rule", ".txt=records", "--naming", "no_whitespace")
+        code, proposal = invoke("taxonomy-revision-preview", *rules)
+        self.assertEqual(code, 0)
+        digest = proposal["approval_digest"]
+        self.assertEqual(invoke("taxonomy-history")[1]["revisions"], [])
+        code, error = invoke("taxonomy-revision-approve", *rules, "--approval-digest", digest)
+        self.assertEqual(code, 1)
+        self.assertEqual(error["category"], "explicit_taxonomy_revision_confirmation_required")
+        code, approved = invoke("taxonomy-revision-approve", *rules,
+                                "--approval-digest", digest, "--confirm")
+        self.assertEqual(code, 0)
+        self.assertTrue(approved["taxonomy_persisted"])
+        self.assertEqual(invoke("taxonomy-current")[1]["revision"], approved["revision"])
+        self.assertEqual(invoke("taxonomy-history")[1]["revisions"], [approved["revision"]])
+        code, proposal = invoke("taxonomy-revision-preview", "--withdrawn")
+        self.assertEqual(code, 0)
+        code, withdrawal = invoke("taxonomy-revision-approve", "--withdrawn",
+                                  "--approval-digest", proposal["approval_digest"], "--confirm")
+        self.assertEqual(code, 0)
+        self.assertTrue(withdrawal["revision"]["withdrawn"])
+        self.assertEqual(invoke("taxonomy-current")[1]["status"], "withdrawn")
+        self.assertEqual(len(invoke("taxonomy-history")[1]["revisions"]), 2)

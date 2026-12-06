@@ -27,6 +27,7 @@ from .permissions import permissions
 from .reconcile import compare, history, materialize
 from .organization import current as organization_current, revise as organization_revise, history as organization_history
 from .analytics import ask, taxonomy_confirm, taxonomy_preview
+from . import taxonomy
 from .recovery import backup, verify, stage, rehearse
 from .retention import preview as retention_preview
 from .sources import preview as source_preview, create as source_create, status as source_status
@@ -230,6 +231,23 @@ def main(argv: Sequence[str] | None = None) -> int:
         if command == "taxonomy-confirm":
             taxonomy_parser.add_argument("--preview-digest", required=True)
             taxonomy_parser.add_argument("--confirm", action="store_true")
+    for command in ("taxonomy-current", "taxonomy-history",
+                    "taxonomy-revision-preview", "taxonomy-revision-approve"):
+        revision_parser = sub.add_parser(command)
+        revision_parser.add_argument("path", type=Path)
+        revision_parser.add_argument("--root", type=int, default=0)
+        if command in {"taxonomy-revision-preview", "taxonomy-revision-approve"}:
+            revision_parser.add_argument("--rule", action="append", default=[],
+                                         metavar="EXTENSION=CATEGORY")
+            revision_parser.add_argument("--naming", action="append", default=[],
+                                         choices=taxonomy.NAMING_PATTERNS)
+            revision_parser.add_argument("--withdrawn", action="store_true")
+        if command == "taxonomy-revision-approve":
+            revision_parser.add_argument("--approval-digest", required=True)
+            revision_parser.add_argument("--confirm", action="store_true")
+        if command == "taxonomy-history":
+            revision_parser.add_argument("--after", type=int, default=0)
+            revision_parser.add_argument("--limit", type=int, default=taxonomy.MAX_HISTORY)
     retention_parser = sub.add_parser("state-retention-preview")
     retention_parser.add_argument("path", type=Path)
     retention_parser.add_argument("scan_id")
@@ -326,6 +344,17 @@ def main(argv: Sequence[str] | None = None) -> int:
                 result = taxonomy_confirm(config, args.rule, args.preview_digest,
                                           root_index=args.root, scan_id=args.scan_id,
                                           confirmed=args.confirm)
+            elif args.command == "taxonomy-current":
+                result = taxonomy.current_revision(config, root_index=args.root)
+            elif args.command == "taxonomy-history":
+                result = taxonomy.history(config, root_index=args.root, after=args.after, limit=args.limit)
+            elif args.command == "taxonomy-revision-preview":
+                result = taxonomy.preview_revision(config, args.rule, args.naming,
+                                                   root_index=args.root, withdrawn=args.withdrawn)
+            elif args.command == "taxonomy-revision-approve":
+                result = taxonomy.approve_revision(config, args.rule, args.naming, args.approval_digest,
+                                                   root_index=args.root, withdrawn=args.withdrawn,
+                                                   confirmed=args.confirm)
             elif args.command == "scan":
                 result = scan(config)
             elif args.command == "scan-start":

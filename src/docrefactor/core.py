@@ -244,7 +244,10 @@ def plain_directory(path: Path) -> None:
 
 def load_config(path: Path) -> Config:
     path = path.absolute()
+    # Inspect the original components before resolving parent traversal.
+    # Otherwise a lexical '..' could hide source/state overlap or a link.
     plain_directory(path.parent)
+    path = path.parent.resolve(strict=True) / path.name
     info = path.lstat()
     if is_link(info) or not stat.S_ISREG(info.st_mode):
         raise AuditError("unsafe_config")

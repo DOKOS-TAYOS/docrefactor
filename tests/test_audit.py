@@ -80,6 +80,50 @@ class AuditTests(unittest.TestCase):
         with self.assertRaisesRegex(AuditError, "state_or_config_inside_source"):
             load_config(self.config)
 
+    def test_config_parent_traversal_cannot_hide_state_overlap(self) -> None:
+        other = self.workspace / "other"
+        other.mkdir()
+        alias = other / ".." / self.config.name
+        canonical = load_config(self.config)
+        self.assertEqual(load_config(alias), canonical)
+        state = self.workspace / ".docrefactor"
+        state.mkdir()
+        self.config.write_text(CONFIG.replace('roots = ["./copy"]', 'roots = ["./.docrefactor"]'))
+        with self.assertRaisesRegex(AuditError, "state_or_config_inside_source"):
+            load_config(alias)
+        self.assertEqual(list(state.iterdir()), [])
+
+    def test_config_parent_traversal_does_not_hide_link(self) -> None:
+        other = self.workspace / "other"
+        other.mkdir()
+        link = self.workspace / "alias"
+        try:
+            link.symlink_to(other, target_is_directory=True)
+        except OSError:
+            self.skipTest("directory symlink unavailable")
+        with self.assertRaisesRegex(AuditError, "unsafe_directory"):
+            load_config(link / ".." / self.config.name)
+
+    @unittest.skipUnless(os.name == "posix", "native byte filenames")
+    def test_unsupported_filename_encoding_consumes_entry_budget(self) -> None:
+        from docrefactor.jobs import job_status
+
+        root = self.workspace / "invalid-names"
+        root.mkdir()
+        for index in range(5):
+            name = os.fsencode(root) + b"/fictional-" + str(index).encode() + b"\xff"
+            with open(name, "xb") as stream:
+                stream.write(b"synthetic")
+        self.config.write_text(CONFIG.replace('roots = ["./copy"]', 'roots = ["./invalid-names"]')
+                               .replace("max_entries = 100000", "max_entries = 2"))
+        cfg = load_config(self.config)
+        result = scan(cfg)
+        self.assertEqual(result["status"], "partial")
+        self.assertEqual(result["counts"], {"directory": 1})
+        self.assertEqual(result["issues"]["unsupported_filename_encoding"], 1)
+        self.assertEqual(result["issues"]["entry_limit"], 1)
+        self.assertEqual(job_status(cfg, result["scan_id"])["attempted"], 2)
+
     def test_entry_limit_is_partial(self) -> None:
         self.config.write_text(CONFIG.replace("max_entries = 100000", "max_entries = 2"))
         result = scan(load_config(self.config))
