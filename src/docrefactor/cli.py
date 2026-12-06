@@ -231,6 +231,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         if command == "taxonomy-confirm":
             taxonomy_parser.add_argument("--preview-digest", required=True)
             taxonomy_parser.add_argument("--confirm", action="store_true")
+    naming_parser = sub.add_parser("naming-assess")
+    naming_parser.add_argument("path", type=Path)
+    naming_parser.add_argument("--root", type=int, default=0)
+    naming_parser.add_argument("--scan-id")
+    naming_parser.add_argument("--revision-id", type=int)
     for command in ("taxonomy-current", "taxonomy-history",
                     "taxonomy-revision-preview", "taxonomy-revision-approve"):
         revision_parser = sub.add_parser(command)
@@ -344,6 +349,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 result = taxonomy_confirm(config, args.rule, args.preview_digest,
                                           root_index=args.root, scan_id=args.scan_id,
                                           confirmed=args.confirm)
+            elif args.command == "naming-assess":
+                result = taxonomy.assess_naming(config, root_index=args.root,
+                                                scan_id=args.scan_id, revision_id=args.revision_id)
             elif args.command == "taxonomy-current":
                 result = taxonomy.current_revision(config, root_index=args.root)
             elif args.command == "taxonomy-history":

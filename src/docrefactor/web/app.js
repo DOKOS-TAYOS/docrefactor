@@ -163,7 +163,7 @@ async function refreshJobs(){
 async function driveScan(create){
   if(operation!==null)return;
   const epoch=sessionEpoch;
-  diagnosticsUI.clear();batchUI.clear();operation="scan";driveRequested=true;renderJob();
+  diagnosticsUI.clear();batchUI.clear();taxonomyUI.clear();operation="scan";driveRequested=true;renderJob();
   try{
     if(create){
       job=await api("/api/jobs/start",{});

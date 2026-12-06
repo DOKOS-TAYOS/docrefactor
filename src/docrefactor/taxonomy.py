@@ -10,7 +10,7 @@ import json
 import re
 import sqlite3
 
-from .analytics import _taxonomy_preview, _taxonomy_rules
+from .analytics import _query, _taxonomy_preview, _taxonomy_rules
 from .core import AuditError, Config
 from .inventory import now, select_scan, source_id
 from .storage import assert_policy_current, database
@@ -140,25 +140,66 @@ def approve_revision(config: Config, rules: list[str], naming: list[str],
         return {**proposal, "taxonomy_persisted": True, "revision": _record(saved)}
 
 
+def _revision_status(row: sqlite3.Row | None, scan_id: str) -> str:
+    if row is None:
+        return "not_configured"
+    if row["withdrawn"]:
+        return "withdrawn"
+    if row["scan_id"] != scan_id:
+        return "stale_scan"
+    return "current_historical"
+
+
 def current_revision(config: Config, *, root_index: int = 0) -> dict[str, object]:
     source = _source(config, root_index)
     with database(config.state, create=False, config=config) as db:
         row = _latest(db, config, source)
         snapshot = select_scan(db, config)
-        if row is None:
-            status = "not_configured"
-        elif row["withdrawn"]:
-            status = "withdrawn"
-        elif row["scan_id"] != snapshot["id"]:
-            status = "stale_scan"
-        else:
-            status = "current_historical"
+        status = _revision_status(row, snapshot["id"])
         return {
             "status": status, "root_index": root_index, "scope_digest": config.scope_digest,
             "scan_id": snapshot["id"], "revision": _record(row) if row is not None else None,
             "effective_policy": False, "placement_authorized": False,
             "source_writes": False, "egress_authorized": False, "model_calls": 0,
         }
+
+
+def assess_naming(config: Config, *, root_index: int = 0,
+                  scan_id: str | None = None,
+                  revision_id: int | None = None) -> dict[str, object]:
+    """Assess only the current approved historical revision in one read snapshot."""
+    source = _source(config, root_index)
+    if revision_id is not None and (type(revision_id) is not int or not 1 <= revision_id <= 2**63 - 1):
+        raise AuditError("invalid_naming_revision")
+    with database(config.state, create=False, config=config) as db:
+        snapshot = select_scan(db, config)
+        if scan_id is not None and scan_id != snapshot["id"]:
+            raise AuditError("stale_analytics_scan")
+        row = _latest(db, config, source)
+        if revision_id is not None and (row is None or row["id"] != revision_id):
+            raise AuditError("stale_naming_revision")
+        revision_status = _revision_status(row, snapshot["id"])
+        result = {
+            "intent": "naming_assessment", "assessment_version": 1,
+            "root_index": root_index, "scope_digest": config.scope_digest,
+            "scan_id": snapshot["id"], "inventory_status": snapshot["status"],
+            "revision_id": row["id"] if row is not None else None,
+            "revision_status": revision_status, "freshness": "historical_inventory",
+            "model_calls": 0, "source_content_read": False, "source_writes": False,
+            "egress_authorized": False, "effective_acl_evaluated": False,
+            "placement_authorized": False, "effective_policy": False,
+            "naming_assessed": False, "rename_authorized": False,
+        }
+        if revision_status != "current_historical":
+            return {**result, "status": "abstained", "reason": revision_status}
+        if row["contract_version"] != VERSION:
+            return {**result, "status": "abstained", "reason": "unsupported_revision_version"}
+        patterns = _naming(json.loads(row["naming_json"]))
+        if not patterns:
+            return {**result, "status": "abstained", "reason": "no_naming_patterns"}
+        report = _query(config, "naming_assessment", None, root_index=root_index,
+                        scan_id=snapshot["id"], naming=patterns, connection=db)
+        return {**report, **result, "naming_assessed": True, "naming_patterns": patterns}
 
 
 def history(config: Config, *, root_index: int = 0, after: int = 0,

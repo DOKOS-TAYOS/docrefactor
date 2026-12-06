@@ -1,6 +1,7 @@
 // Explicit local taxonomy revision preview, approval and scoped history.
 export function createTaxonomyUI({$, t, make, metric, api, analysis, run, renderJob, getOperation, getJob, getScanId, getLanguage}) {
   let current=null, proposal=null, acceptedBody=null, pageData=null, epoch=0, previewEpoch=0;
+  let assessment=null, assessmentEpoch=0;
   const root=()=>Number($("root").value);
   const naming=()=>Array.from($("taxonomy-naming").querySelectorAll("input:checked"),item=>item.value);
   const rules=()=>$("taxonomy-rules").value.split("\n").map(line=>line.trim()).filter(Boolean);
@@ -8,7 +9,18 @@ export function createTaxonomyUI({$, t, make, metric, api, analysis, run, render
     $("taxonomy-rules").value=Object.entries(revision?.rules||{}).map(([ext,category])=>ext+"="+category).join("\n");
     for(const input of $("taxonomy-naming").querySelectorAll("input"))input.checked=(revision?.naming_patterns||[]).includes(input.value);
   }
+  function clearAssessment(){
+    assessmentEpoch++;assessment=null;
+    $("naming-assessment").hidden=true;
+    $("naming-assessment-status").textContent="";
+    $("naming-assessment-binding").textContent="";
+    $("naming-assessment-metrics").replaceChildren();
+    $("naming-assessment-rows").replaceChildren();
+    $("naming-assessment-table").hidden=true;
+    $("naming-assessment-coverage").textContent="";
+  }
   function invalidate(){
+    clearAssessment();
     previewEpoch++;proposal=null;acceptedBody=null;
     $("taxonomy-proposal").hidden=true;$("taxonomy-summary").textContent="";
     $("taxonomy-counts").replaceChildren();$("taxonomy-groups").replaceChildren();$("taxonomy-digest").textContent="";
@@ -28,6 +40,30 @@ export function createTaxonomyUI({$, t, make, metric, api, analysis, run, render
       make("p",revision.scan_id,"path"));
     return node;
   }
+  function renderAssessment(){
+    if(!assessment)return;
+    const data=assessment, fmt=value=>value.toLocaleString(getLanguage());
+    $("naming-assessment").hidden=false;
+    $("naming-assessment-binding").textContent=t("contextScope")+": "+data.scope_digest+" · "+data.scan_id+
+      (data.revision_id===null?"":" · #"+data.revision_id);
+    $("naming-assessment-status").textContent=data.naming_assessed?t(data.status):
+      t("namingAbstained")+": "+t("naming_reason_"+data.reason);
+    if(!data.naming_assessed)return;
+    $("naming-assessment-metrics").replaceChildren(
+      metric("namingFilesAssessed",fmt(data.files_assessed)),
+      metric("namingMatchingAll",fmt(data.matching_all)),
+      metric("namingViolatingAny",fmt(data.violating_any)),
+      metric("askExamined",fmt(data.examined)),metric("askOmitted",fmt(data.omitted)));
+    $("naming-assessment-table").hidden=false;
+    $("naming-assessment-rows").replaceChildren(...data.items.map(item=>{
+      const row=document.createElement("tr");
+      row.append(make("td",t("naming_"+item.pattern)),make("td",fmt(item.matching)),make("td",fmt(item.violating)));
+      return row;
+    }));
+    $("naming-assessment-coverage").textContent=t("namingCoverage")+
+      (data.row_limit_hit?" · "+t("askTruncated"):"")+
+      (data.files_assessed===0?" · "+t("namingNoFiles"):"");
+  }
   function render(){
     if(!current)return;
     $("taxonomy-panel").hidden=false;
@@ -35,6 +71,7 @@ export function createTaxonomyUI({$, t, make, metric, api, analysis, run, render
     $("taxonomy-scope").textContent=t("contextScope")+": "+current.scope_digest+" · "+current.scan_id;
     $("taxonomy-history").replaceChildren(...(pageData?.revisions||[]).map(card));
     $("taxonomy-history-more").hidden=!pageData?.next_after;
+    renderAssessment();
     if(!proposal)return;
     $("taxonomy-proposal").hidden=false;
     $("taxonomy-summary").textContent=proposal.withdrawn?t("taxonomyWithdrawal"):t("askHistorical")+" · "+t(proposal.report.status);
@@ -92,6 +129,28 @@ export function createTaxonomyUI({$, t, make, metric, api, analysis, run, render
       }catch(error){if(valid(stamp,selected,scan))clear();throw error;}
     });
   }
+  async function assess(){
+    if(!current||getOperation()!==null||getJob()?.state==="active")return;
+    clearAssessment();
+    const stamp=epoch, resultStamp=assessmentEpoch, selected=root(), scan=getScanId();
+    const scope=current.scope_digest, revision=current.revision?.id??null, status=current.status;
+    const query=new URLSearchParams({root:selected,scan_id:scan});
+    if(revision!==null)query.set("revision_id",String(revision));
+    await analysis(async()=>{
+      try{
+        const result=await api("/api/taxonomy/naming-assessment?"+query);
+        if(!valid(stamp,selected,scan)||resultStamp!==assessmentEpoch)return;
+        requireCurrent(result,selected,scan);
+        if(result.scope_digest!==scope||result.revision_id!==revision||result.revision_status!==status){
+          clear();throw new Error("stale_naming_revision");
+        }
+        assessment=result;renderAssessment();
+      }catch(error){
+        if(valid(stamp,selected,scan)&&resultStamp===assessmentEpoch)clear();
+        throw error;
+      }
+    });
+  }
   async function history(next=false){
     if(!current||getOperation()!==null||getJob()?.state==="active")return;
     const stamp=epoch,selected=root(),scan=getScanId(),cursor=next?pageData?.next_after:0;
@@ -111,6 +170,7 @@ export function createTaxonomyUI({$, t, make, metric, api, analysis, run, render
     $("taxonomy-withdraw").disabled=locked||!current?.revision||current.revision.withdrawn;
     $("taxonomy-approve").disabled=locked||!proposal;
     $("taxonomy-history-load").disabled=locked;$("taxonomy-history-more").disabled=locked;
+    $("naming-assessment-load").disabled=locked;
   }
   $("taxonomy-load").addEventListener("click",()=>run(load));
   $("taxonomy-form").addEventListener("input",()=>{invalidate();renderJob();});
@@ -119,5 +179,6 @@ export function createTaxonomyUI({$, t, make, metric, api, analysis, run, render
   $("taxonomy-approve").addEventListener("click",()=>run(approve));
   $("taxonomy-history-load").addEventListener("click",()=>run(()=>history(false)));
   $("taxonomy-history-more").addEventListener("click",()=>run(()=>history(true)));
+  $("naming-assessment-load").addEventListener("click",()=>run(assess));
   return {clear,render,updateControls};
 }
