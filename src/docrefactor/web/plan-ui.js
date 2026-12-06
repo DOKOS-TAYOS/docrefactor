@@ -95,7 +95,10 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
         const access=item.process_access||{status:"not_evaluated"},cell=document.createElement("td");
         cell.append(make("p",t("plan_access_"+access.status),"context-text"));
         if(access.status==="observed"){
-          for(const [key,value] of [["planSourceRead",access.source_read],["planSourceParent",access.source_parent_write_search],["planTargetParent",access.target_parent_write_search]])
+          const fields=access.scheme==="windows_dacl"?
+            [["planSourceRead",access.source_read],["planSourceDelete",access.source_delete],["planSourceDeleteChild",access.source_parent_delete_child],["planSourceTraverse",access.source_parent_traverse],["planTargetAddFile",access.target_parent_add_file],["planTargetTraverse",access.target_parent_traverse]]:
+            [["planSourceRead",access.source_read],["planSourceParent",access.source_parent_write_search],["planTargetParent",access.target_parent_write_search]];
+          for(const [key,value] of fields)
             cell.append(make("div",t(key)+": "+t("plan_access_"+value),"context-text"));
           if(access.sticky_parent_observed)cell.append(make("div",t("planStickyParent"),"context-text"));
         }
