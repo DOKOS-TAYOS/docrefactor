@@ -1,0 +1,75 @@
+name: Distribution and scale
+on:
+  push:
+    paths:
+      - '.github/workflows/distribution.yml'
+      - 'pyproject.toml'
+      - 'src/docrefactor/scale_benchmark.py'
+  pull_request:
+    paths:
+      - '.github/workflows/distribution.yml'
+      - 'pyproject.toml'
+      - 'src/docrefactor/scale_benchmark.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  installed-preview:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - name: Build preview wheel and acquire pinned server wheel closure
+        run: python -m pip wheel --only-binary=:all: --wheel-dir wheelhouse ".[server]"
+      - name: Offline install and CLI smoke from wheel
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m venv .distribution-venv
+          if [ "$RUNNER_OS" = Windows ]; then
+            PY="$PWD/.distribution-venv/Scripts/python.exe"
+            CLI="$PWD/.distribution-venv/Scripts/docrefactor.exe"
+          else
+            PY="$PWD/.distribution-venv/bin/python"
+            CLI="$PWD/.distribution-venv/bin/docrefactor"
+          fi
+          WHEELHOUSE="$PWD/wheelhouse"
+          wheels=("$WHEELHOUSE"/docrefactor-*.whl)
+          test "${#wheels[@]}" -eq 1
+          WHEEL="${wheels[0]}"
+          test -f "$WHEEL"
+          python -c "import hashlib, pathlib, sys; p=pathlib.Path(sys.argv[1]); print('preview_wheel_sha256', hashlib.sha256(p.read_bytes()).hexdigest())" "$WHEEL"
+          "$PY" -m pip install --no-index --no-deps "$WHEEL"
+          "$PY" -m pip check
+          mkdir distribution-smoke
+          cd distribution-smoke
+          "$PY" -I -c "import importlib.metadata as m; assert not m.requires('docrefactor') or all('extra ==' in r for r in m.requires('docrefactor')); print('installed_preview_version', m.version('docrefactor'))"
+          "$CLI" --version
+          "$CLI" demo synthetic-demo
+          "$CLI" check synthetic-demo/docrefactor.toml
+          "$CLI" scan synthetic-demo/docrefactor.toml
+          "$CLI" report synthetic-demo/docrefactor.toml
+          "$PY" -m pip install --no-index --only-binary=:all: --find-links "$WHEELHOUSE" "$WHEEL[server]"
+          "$PY" -m pip check
+          "$PY" -I -c "from importlib.resources import files; import docrefactor.server, docrefactor.setup_server; w=files('docrefactor').joinpath('web'); names=('index.html','setup.html','app.js','translations.js','organization-ui.js','evidence-ui.js','versions-ui.js','diagnostics-ui.js','batch-ui.js','taxonomy-ui.js','plan-ui.js','setup.js','style.css'); assert all(w.joinpath(n).read_bytes() for n in names); print('installed_web_assets',len(names))"
+      - name: Measure 100k synthetic scale with installed wheel
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$RUNNER_OS" = Windows ]; then
+            PY="$PWD/.distribution-venv/Scripts/python.exe"
+          else
+            PY="$PWD/.distribution-venv/bin/python"
+          fi
+          cd distribution-smoke
+          "$PY" -I -m docrefactor.scale_benchmark synthetic-100k --files 100000 --modify-every 100
+          "$PY" -I -c "import json,pathlib; r=json.loads(pathlib.Path('synthetic-100k/scale-result.json').read_text(encoding='utf-8')); assert r['status']=='completed' and r['files']==100000 and r['modified_files']==1000 and r['manifest_verified'] and r['source_bytes_verified_after_analysis']; assert r['peak_memory_measured'] and r['process_peak_resident_bytes']>0 and r['phases']['initial_scan']['io_counter_delta']; print('scale_acceptance_verified',r['files'])"

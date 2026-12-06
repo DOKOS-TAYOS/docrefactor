@@ -605,3 +605,17 @@ docrefactor collection-preview WORKSPACE/docrefactor.toml SCAN_ID --scope-digest
 ```
 
 The result contains exclusion counts and a nonauthorizing assessment digest, not a document collection or export. Repeat the same selection with `--expected-preview DIGEST` to check the current historical evidence frontier; changes to scope, scan, evidence or review invalidate it. Other purposes are `external_retrieval` and `model_training`. All items remain excluded until positive rights, purpose authorization and live evidence gates exist. No source bytes are read, no retrieval, training or export occurs. See [collection contract](docs/COLLECTION_CONTRACT.md).
+
+### Install from a development wheel
+
+Build a local wheel from the reviewed checkout (build dependencies must already be available or be acquired from the configured package source):
+
+```sh
+python -m pip wheel --no-deps --wheel-dir wheelhouse .
+python -m venv preview-env
+# Activate preview-env for your shell, then substitute the actual wheel filename.
+python -m pip install --no-index --no-deps wheelhouse/docrefactor-0.1.0a1-py3-none-any.whl
+docrefactor --version
+```
+
+For the optional server profile, build/acquire the wheel closure with `python -m pip wheel --only-binary=:all: --wheel-dir wheelhouse ".[server]"` and install the local DocRefactor wheel with `[server]` appended to its path, using `--no-index --find-links wheelhouse`. The focused Distribution and scale CI workflow verifies fresh wheel installation, CLI, packaged browser assets and the 100k synthetic scale profile on Windows/Linux. Initial CI evidence pending. No trusted deployment artifact or release is published. Offline installation does not establish wheel authenticity.
