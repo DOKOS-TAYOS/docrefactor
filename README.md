@@ -543,3 +543,13 @@ docrefactor placement-preview CONFIG --expected-scope DIGEST --scan-id SCAN --re
 ```
 
 Only approved extension categories and existing portable relative directories are supported. Filenames are preserved. Every proposed move is **blocked**, not an executable plan: effective rights, complete dependencies, live freshness and recovery are unverified, and move is unsupported. Partial/denied evidence, unavailable targets, ambiguous paths and limits abstain without candidate payload. A preview digest is historical evidence, not an approval. Nothing is written to the source or persisted as a plan. See [placement contract](docs/PLACEMENT_CONTRACT.md).
+
+## Immutable blocked plan drafts (E1b1)
+
+```text
+docrefactor plan-preview CONFIG --expected-scope DIGEST --target records=empty
+docrefactor plan-save CONFIG --expected-scope DIGEST --target records=empty --revision-digest DIGEST --confirm
+docrefactor plan-current CONFIG
+```
+
+Saving records an immutable blocked draft, not a plan approval. Subsequent revisions require `--previous-id` matching the current draft. All candidate operations remain blocked, including unknown storage, dependencies, rights and recovery. Current stale drafts suppress historical candidate paths. Schema v14 adds local private state; back up using the previous compatible binary before upgrading through a normal scan. No source writes. Full dry-run validation and editor remain subsequent increments.

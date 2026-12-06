@@ -58,3 +58,11 @@ D2 introduces SQLite schema v13 and an internal append-only taxonomy revision se
 
 
 D2 validated at a49b1af4cecf2d4a50c582a62e204e78ace09c0b (push 47592931745, PR 47592935445; 36/36 jobs). The four core logs 145903237974, 145903237834, 145903237964, 145903237769 report 319 discovered tests and six durable taxonomy regressions passing. Historical migration jobs 145903237809 (Linux) and 145903237825 (Windows) each successfully rehearse actual v10/v11/v12 databases to v13; all prior table rows are preserved, including one extraction batch/item in v12, and active databases remain unchanged. CLI exposure does not alter recovery activation or retention permissions.
+
+## Schema v14 blocked plan revisions
+
+E1a validated at 0f7c717816e5fcaa16f29771a4344ed4ef2b298e (push 47649438631, PR 47649443810; 36/36 jobs). All four matrix logs 146081871408, 146081871411, 146081871429 and 146081871445 report 356 discovered tests and eight placement regressions passing. PR #7 merged at 2ea94c7aec6ed6d0dd27de278f6680cce007908d with exact verified head and no unresolved reviews. Main CI 47649822702 queued at E1b start.
+
+E1b1 adds schema v14 append-only blocked plan drafts. Exact preview/save binds current scope/source, scan, approved taxonomy, historical candidate digest, managed policy, context revision frontier (no note content copied) and predecessor. Transactional recomputation, explicit draft-save confirmation, bounded revisions and no replay. Current view re-derives placement and suppresses paths when scope/evidence/context/revision is stale. No approval or execution capability; full dry run remains incomplete and all rights/dependencies/storage/recovery/live-identity gates remain blocked. CLI preview/save/current, retention relationship count, v10–v14 recovery preservation, actual pinned v13 migration rehearsal with populated taxonomy, and four new synthetic regression methods. Exact-head acceptance pending.
+
+New table starts empty on migration; actual v13 fixture includes a populated approved taxonomy and extraction batch. Backup verification/staging/rehearsal supports v10–v14. Rehearsal includes all plan rows and rejects invented plan revisions. Retention counts scan-linked plans and adds dependency blockers. Stored candidate paths are private historical metadata, not approved export or execution. No deletion, live activation or source restore.
