@@ -503,3 +503,11 @@ To withdraw a revision, preview with `--withdrawn` and no rules/naming, then rep
 ### Taxonomy revisions (local web interface)
 
 D3 introduces the local authenticated taxonomy API and bilingual browser panel for current revision, exact preview/approval, withdrawal and paginated history. POSTs require the existing CSRF/origin guard and a session-specific server HMAC binding the service digest; the service recomputes under its write transaction. Browser previews are invalidated on editor changes, root change, scan refresh, scope change and logout; stale responses are discarded. No schema, dependency, access policy, model or source operation changes. Exact-head CI pending. Open the Taxonomy revisions panel after a scan, load the selected root, enter one extension=category rule per line and optional naming preferences, preview and explicitly approve the displayed digest. Withdrawal has a separate preview. History is local and scoped; changing root or signing out clears the panel. A new scan requires a new preview. Preferences do not rename or classify document contents.
+
+## Naming preference assessment (D4)
+
+```sh
+docrefactor naming-assess synthetic-demo/docrefactor.toml --root 0
+```
+
+After an explicit taxonomy revision approval, assess its finite naming preferences against permitted historical regular-file metadata. Optionally pin the scan and revision with `--scan-id` and `--revision-id`. Absent, withdrawn, stale, unsupported or pattern-free revisions abstain without counts; partial reports exit 3, successful abstention exits 0. No filename is returned, suggested or changed. The assessment uses existing read/AI-deny filtering and row limits and does not establish live ACLs or compliance. The authenticated GET /api/taxonomy/naming-assessment endpoint accepts root, scan_id and revision_id. Browser presentation is not implemented yet. See [the taxonomy contract](docs/TAXONOMY_CONTRACT.md) for precise rule semantics. Exact-head D4 CI pending.

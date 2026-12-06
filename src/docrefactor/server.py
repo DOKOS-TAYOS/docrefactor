@@ -192,6 +192,15 @@ def create_app(config_path: Path, token: str, port: int = 8765) -> ASGIApp:
         sessions.authenticate(request)
         return taxonomy.current_revision(config(), root_index=root)
 
+    @app.get("/api/taxonomy/naming-assessment")
+    def taxonomy_naming_assessment(request: Request, root: int = 0,
+                                   scan_id: str | None = None,
+                                   revision_id: int | None = None) -> dict[str, object]:
+        sessions.authenticate(request)
+        with analysis():
+            return taxonomy.assess_naming(config(), root_index=root, scan_id=scan_id,
+                                          revision_id=revision_id)
+
     @app.get("/api/taxonomy/history")
     def taxonomy_history(request: Request, root: int = 0, after: int = 0,
                          limit: int = taxonomy.MAX_HISTORY) -> dict[str, object]:

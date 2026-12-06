@@ -427,6 +427,41 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(json.loads(self.request(current)[2])["status"], "withdrawn")
         self.assertEqual(self.request(history + "?limit=0")[0], 409)
 
+    def test_naming_assessment_requires_session_and_current_revision(self) -> None:
+        route = "/api/taxonomy/naming-assessment"
+        self.assertEqual(self.request(route)[0], 401)
+        self.login()
+        scan_id = json.loads(self.request("/api/scan", "POST", {})[2])["scan_id"]
+        self.assertEqual(json.loads(self.request(route)[2])["reason"], "not_configured")
+        body = {"rules": [".txt=records"], "naming": ["underscore_separator"]}
+        proposal = json.loads(self.request("/api/taxonomy/preview", "POST", body)[2])
+        status, _, raw = self.request("/api/taxonomy/approve", "POST", {
+            **body, "approval_digest": proposal["approval_digest"],
+            "session_binding": proposal["session_binding"], "confirmed": True,
+        })
+        self.assertEqual(status, 200, raw)
+        revision = json.loads(raw)["revision"]
+        pinned = route + "?scan_id=" + scan_id + "&revision_id=" + str(revision["id"])
+        status, headers, raw = self.request(pinned)
+        self.assertEqual(status, 200, raw)
+        self.assertEqual(headers["cache-control"], "no-store")
+        result = json.loads(raw)
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["files_assessed"], 5)
+        self.assertEqual(result["items"], [{"pattern": "underscore_separator",
+                                            "matching": 4, "violating": 1}])
+        self.assertFalse(result["rename_authorized"])
+        self.assertFalse(result["placement_authorized"])
+        self.assertNotIn("report-copy.txt", raw.decode())
+        self.assertEqual(self.request(route + "?revision_id=0")[0], 409)
+        self.assertEqual(self.request(route + "?revision_id=999999")[0], 409)
+        self.assertEqual(self.request(route + "?root=999")[0], 409)
+        self.assertEqual(self.request("/api/scan", "POST", {})[0], 200)
+        self.assertEqual(self.request(pinned)[0], 409)
+        self.assertEqual(json.loads(self.request(route)[2])["reason"], "stale_scan")
+        self.assertEqual(self.request("/api/logout", "POST", {})[0], 200)
+        self.assertEqual(self.request(route)[0], 401)
+
     def test_materialize_delta_requires_authentication_and_confirmation(self) -> None:
         self.login()
         base = json.loads(self.request("/api/scan", "POST", {})[2])["scan_id"]

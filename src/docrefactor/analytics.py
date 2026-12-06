@@ -108,9 +108,24 @@ def taxonomy_confirm(config: Config, rules: list[str], expected_digest: str, *,
     return result
 
 
+def _naming_violations(path: str, patterns: list[str]) -> list[str]:
+    """Evaluate literal filename features, never construct a replacement."""
+    name = PurePosixPath(path)
+    filename = name.name
+    violations = {
+        "lowercase_ascii": not filename.isascii() or filename != filename.lower(),
+        "no_whitespace": any(character.isspace() for character in filename),
+        "no_leading_dot": filename.startswith("."),
+        "underscore_separator": "-" in name.stem,
+        "hyphen_separator": "_" in name.stem,
+    }
+    return [pattern for pattern in patterns if violations[pattern]]
+
+
 def _query(config: Config, intent: str, term: str | None, *,
            root_index: int, scan_id: str | None,
            taxonomy: dict[str, str] | None = None,
+           naming: list[str] | None = None,
            connection: sqlite3.Connection | None = None) -> dict[str, object]:
     if type(root_index) is not int or not 0 <= root_index < len(config.roots):
         raise AuditError("invalid_analytics_root")
@@ -141,6 +156,8 @@ def _query(config: Config, intent: str, term: str | None, *,
         pattern_counts: Counter[str] = Counter()
         taxonomy_counts: Counter[str] = Counter()
         taxonomy_bytes: Counter[str] = Counter()
+        naming_violations: Counter[str] = Counter()
+        violating_files = 0
         logical_bytes = 0
         examined = 0
         omitted = 0
@@ -179,6 +196,10 @@ def _query(config: Config, intent: str, term: str | None, *,
                     category = taxonomy.get(ext or "none", "unclassified")
                     taxonomy_counts[category] += 1
                     taxonomy_bytes[category] += row["size"] or 0
+                if naming is not None:
+                    violations = _naming_violations(path, naming)
+                    naming_violations.update(violations)
+                    violating_files += bool(violations)
                 if intent == "folders":
                     top = path.split("/", 1)[0] if "/" in path else "."
                     folder_counts[top] += 1
@@ -220,6 +241,19 @@ def _query(config: Config, intent: str, term: str | None, *,
                                       "bytes": taxonomy_bytes["unclassified"]}
             result["grouping"] = "explicit_extension_rules"
             result["results_truncated"] = False
+        elif intent == "naming_assessment" and naming is not None:
+            files_observed = kinds["file"]
+            result.update(
+                files_assessed=files_observed,
+                matching_all=files_observed - violating_files,
+                violating_any=violating_files,
+                items=[
+                    {"pattern": pattern, "matching": files_observed - naming_violations[pattern],
+                     "violating": naming_violations[pattern]}
+                    for pattern in naming
+                ],
+                patterns_overlap=True, results_truncated=False,
+            )
         elif intent == "extensions":
             ordered = sorted(extensions.items(), key=lambda pair: (-pair[1], pair[0]))
             result["items"] = [{"extension": ext, "count": count} for ext, count in ordered[:MAX_RESULTS]]
