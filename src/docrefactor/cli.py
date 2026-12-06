@@ -29,7 +29,7 @@ from .organization import current as organization_current, revise as organizatio
 from .organization import preview_reentry, approve_reentry
 from .analytics import ask, taxonomy_confirm, taxonomy_preview
 from .structured_results import FORMATS, ask_structured
-from . import taxonomy, placement, plans, local_rehearsal, hybrid_gateway, enterprise
+from . import taxonomy, placement, plans, local_rehearsal, hybrid_gateway, enterprise, collections
 from .recovery import backup, verify, stage, rehearse
 from .retention import preview as retention_preview
 from .sources import preview as source_preview, create as source_create, status as source_status
@@ -146,6 +146,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     graph_parser.add_argument("--root", type=int, default=0)
     graph_parser.add_argument("--scan-id")
     graph_parser.add_argument("--limit", type=int, default=10000)
+    collection_parser = sub.add_parser("collection-preview", help="blocked historical AI-collection assessment")
+    collection_parser.add_argument("path", type=Path)
+    collection_parser.add_argument("scan_id")
+    collection_parser.add_argument("--scope-digest", required=True)
+    collection_parser.add_argument("--purpose", required=True, choices=sorted(collections.PURPOSES))
+    collection_parser.add_argument("--root", type=int, default=0)
+    collection_parser.add_argument("--item", action="append", required=True)
+    collection_parser.add_argument("--expected-preview")
     for command in ("extraction-batch-preview", "extraction-batch-start"):
         batch_parser = sub.add_parser(command)
         batch_parser.add_argument("path", type=Path)
@@ -377,7 +385,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "change_sources": change_capabilities(),
                     "hybrid": hybrid_gateway.capabilities(),
                     "enterprise": enterprise.capabilities(),
+                    "ai_collections": collections.capabilities(),
+                    "scope_digest": config.scope_digest,
                 }
+            elif args.command == "collection-preview":
+                result = collections.preview(config, args.item, purpose=args.purpose,
+                                             expected_scope=args.scope_digest, scan_id=args.scan_id,
+                                             root_index=args.root, expected_preview=args.expected_preview)
             elif args.command == "scoped-report":
                 result = scoped_report(config, args.root, scan_id=args.scan_id, parent=args.parent)
             elif args.command == "issues":

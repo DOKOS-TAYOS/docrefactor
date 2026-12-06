@@ -595,3 +595,13 @@ The first command previews exact fictional consent; the second runs one fixed mo
 ### Enterprise metadata protocol adapters
 
 The internal Microsoft Graph and Google Drive v3 read-first adapters share bounded traversal and metadata normalization, including pagination, native IDs/revisions, incomplete coverage and conservative alias handling. They do not authenticate or connect to live tenants, publish an inventory, download content or perform provider writes. The existing diagnostic capability report exposes these limitations. See [enterprise connector contract](docs/ENTERPRISE_CONNECTOR_CONTRACT.md).
+
+### AI-collection readiness assessment
+
+Assess up to 128 explicitly selected historical file IDs for a specific purpose. Obtain the scope digest from `docrefactor check` and the scan/item IDs from the existing inventory commands.
+
+```text
+docrefactor collection-preview WORKSPACE/docrefactor.toml SCAN_ID --scope-digest SCOPE_DIGEST --purpose local_retrieval --item ITEM_ID
+```
+
+The result contains exclusion counts and a nonauthorizing assessment digest, not a document collection or export. Repeat the same selection with `--expected-preview DIGEST` to check the current historical evidence frontier; changes to scope, scan, evidence or review invalidate it. Other purposes are `external_retrieval` and `model_training`. All items remain excluded until positive rights, purpose authorization and live evidence gates exist. No source bytes are read, no retrieval, training or export occurs. See [collection contract](docs/COLLECTION_CONTRACT.md).
