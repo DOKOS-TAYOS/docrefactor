@@ -15,6 +15,7 @@ from docrefactor import plans
 from docrefactor.cli import main
 from docrefactor.core import AuditError, load_config
 from docrefactor.demo import CONFIG, FIXTURE, initialize
+from docrefactor.evidence import record
 from docrefactor.inventory import scan
 from docrefactor.organization import revise
 from docrefactor.recovery import backup, rehearse
@@ -357,6 +358,68 @@ class PlanTests(unittest.TestCase):
         self.assertTrue(all(op["process_access"]["status"] == "not_evaluated" for op in report["operations"]))
         self.assertFalse(report["effective_rights_verified"])
 
+    def test_historical_dependency_impact_uses_latest_edges_and_exact_draft(self) -> None:
+        root = self.workspace / "copy"
+        notes = root / "engineering/project-a/notes.md"
+        text = "[a](report.txt)\n[b](report-copy.txt)\n[c](missing.txt)\n"
+        notes.write_text(text, encoding="utf-8")
+        scan(self.cfg)
+        rules = [".txt=records", ".md=records"]
+        taxonomy = preview_revision(self.cfg, rules, [])
+        approve_revision(self.cfg, rules, [], taxonomy["approval_digest"], confirmed=True)
+        proposal = self.draft()
+        candidates = {c["source_path"]: c["item_id"] for c in proposal["placement"]["candidates"]}
+        note_id = candidates["engineering/project-a/notes.md"]
+        report_id = candidates["engineering/project-a/report.txt"]
+        first = record(self.cfg, note_id, confirmed=True)
+        second = record(self.cfg, note_id, confirmed=True)
+        self.assertNotEqual(first["evidence_id"], second["evidence_id"])
+        saved = self.save(proposal)
+
+        def inspect(revision):
+            result = plans.preflight(self.cfg, revision["revision_digest"], confirmed=True)
+            self.assertFalse(result["complete_dependencies_verified"])
+            self.assertFalse(result["source_content_read"])
+            self.assertFalse(result["execution_authorized"])
+            self.assertEqual(result["actionable_count"], 0)
+            return {op["item_id"]: op for op in result["operations"]}
+
+        operations = inspect(saved)
+        outgoing = operations[note_id]["dependency_impact"]
+        self.assertEqual(outgoing["outgoing_resolved_edges"], 2)
+        self.assertEqual(outgoing["outgoing_relation_changes"], 0)
+        self.assertEqual(outgoing["outgoing_unresolved_edges"], 1)
+        self.assertTrue(outgoing["outgoing_observed"])
+        self.assertEqual(operations[report_id]["dependency_impact"]["incoming_edges"], 1)
+        self.assertEqual(operations[report_id]["dependency_impact"]["incoming_relation_changes"], 0)
+        self.assertFalse(operations[report_id]["dependency_impact"]["outgoing_observed"])
+        self.assertIn("historical_outgoing_reference_unresolved", operations[note_id]["blockers"])
+        self.assertNotIn("missing.txt", json.dumps(operations))
+
+        renamed = [report_id + "=renamed-report.txt"]
+        next_saved = self.save(self.draft(previous_id=saved["id"], renames=renamed),
+                               previous_id=saved["id"], renames=renamed)
+        operations = inspect(next_saved)
+        self.assertEqual(operations[note_id]["dependency_impact"]["outgoing_relation_changes"], 1)
+        self.assertEqual(operations[report_id]["dependency_impact"]["incoming_relation_changes"], 1)
+        self.assertIn("historical_reference_relation_changed", operations[report_id]["blockers"])
+
+        exclusions = [note_id]
+        last = self.save(self.draft(previous_id=next_saved["id"], excluded_item_ids=exclusions),
+                         previous_id=next_saved["id"], excluded_item_ids=exclusions)
+        operations = inspect(last)
+        self.assertNotIn(note_id, operations)
+        self.assertEqual(operations[report_id]["dependency_impact"]["incoming_relation_changes"], 1)
+        self.assertEqual(notes.read_text(encoding="utf-8"), text)
+        self.assertEqual(list((root / "empty").iterdir()), [])
+
+        with patch("docrefactor.plans.DEPENDENCY_SECONDS", 0):
+            limited = inspect(last)
+        self.assertTrue(all(op["dependency_impact"] == {"status": "limit"} for op in limited.values()))
+        with patch("docrefactor.plans.MAX_DEPENDENCY_EDGES", 0):
+            limited = inspect(last)
+        self.assertEqual(limited[report_id]["dependency_impact"], {"status": "limit"})
+
     def test_preflight_denial_never_probes_paths(self) -> None:
         self.path.write_text(CONFIG + '\n[[deny]]\noperation="move"\nkind="subtree"\npattern="empty"\n',
                              encoding="utf-8")
@@ -368,6 +431,7 @@ class PlanTests(unittest.TestCase):
             result = plans.preflight(self.cfg, saved["revision_digest"], confirmed=True)
         self.assertTrue(all(item["source_state"] == "unverified" for item in result["operations"]))
         self.assertTrue(all(item["process_access"]["status"] == "not_evaluated" for item in result["operations"]))
+        self.assertTrue(all(item["dependency_impact"]["status"] == "not_evaluated" for item in result["operations"]))
         self.assertEqual(result["actionable_count"], 0)
 
     def test_bounds_and_retention_and_backup(self) -> None:
