@@ -30,7 +30,8 @@ const {clearVersions,renderVersions,openVersions} = versionsUI;
 function clearEvidence(){clearPermissions();clearExtraction();clearSaved();clearDependencies();clearVersions();clearOrganization();batchUI.clear();taxonomyUI.clear();planUI.clear();}
 const msg = value => { $("message").textContent = value; };
 const make = (tag, text, cls) => {const node=document.createElement(tag);node.textContent=text;if(cls)node.className=cls;return node;};
-function translate(){document.documentElement.lang=lang;document.querySelectorAll("[data-t]").forEach(node=>{node.textContent=t(node.dataset.t);});$("term").placeholder=t("search");$("term").setAttribute("aria-label",t("search"));if(lastReport)renderReport(lastReport);renderJob();renderPolicies();renderProposal();renderComparisonSummary();renderPermissions();renderExtraction();renderSaved();renderDependencies();renderVersions();renderFormatCapabilities();renderOrganization();renderAnswer();diagnosticsUI.render();batchUI.render();taxonomyUI.render();planUI.render();const all=$("policy-root").querySelector("option[value=\"\"]");if(all)all.textContent=t("allRoots");}
+function translated(tag,key){const node=make(tag,t(key));node.dataset.t=key;return node;}
+function translate(){document.documentElement.lang=lang;document.querySelectorAll("[data-t]").forEach(node=>{node.textContent=t(node.dataset.t);});$("term").placeholder=t("search");$("term").setAttribute("aria-label",t("search"));$("path").textContent=term?t("search")+": "+term:parent;for(const cell of $("entries").querySelectorAll("[data-size]"))cell.textContent=Number(cell.dataset.size).toLocaleString(lang);if(lastReport)renderReport(lastReport);renderJob();renderPolicies();renderProposal();renderComparisonSummary();renderPermissions();renderExtraction();renderSaved();renderDependencies();renderVersions();renderFormatCapabilities();renderOrganization();renderAnswer();diagnosticsUI.render();batchUI.render();taxonomyUI.render();planUI.render();const all=$("policy-root").querySelector("option[value=\"\"]");if(all)all.textContent=t("allRoots");}
 async function api(path, body) {
   const epoch=sessionEpoch, scope=scopeEpoch;
   const options = {credentials:"same-origin",cache:"no-store"};
@@ -102,30 +103,31 @@ async function loadPage(reset){
     else name.textContent=item.relative_path;
     const action=document.createElement("td");
     if(item.kind==="file"&&supportedExtension(item.relative_path)){
-      const button=make("button",t(/\.(txt|md|markdown)$/i.test(item.relative_path)?"analyzeText":"analyzeDocument"));button.type="button";button.className="extract-action";
+      const button=translated("button",/\.(txt|md|markdown)$/i.test(item.relative_path)?"analyzeText":"analyzeDocument");button.type="button";button.className="extract-action";
       button.disabled=operation!==null||job?.state==="active";
       button.addEventListener("click",()=>run(()=>extractItem(item,data.scan_id,Number(data.root_index))));
       action.append(button);
-      const saved=make("button",t("savedEvidence"));saved.type="button";saved.className="extract-action secondary";
+      const saved=translated("button","savedEvidence");saved.type="button";saved.className="extract-action secondary";
       saved.disabled=operation!==null||job?.state==="active";
       saved.addEventListener("click",()=>run(()=>openSaved(item,data.scan_id,Number(data.root_index))));
       action.append(saved,batchUI.selectionButton(item,data.scan_id,Number(data.root_index)));
     }
     if(item.kind==="file"||item.kind==="directory"){
-      const deps=make("button",t("dependenciesAction"));deps.type="button";deps.className="extract-action secondary";
+      const deps=translated("button","dependenciesAction");deps.type="button";deps.className="extract-action secondary";
       deps.disabled=operation!==null||job?.state==="active";
       deps.addEventListener("click",()=>run(()=>openDependencies(item,data.scan_id,Number(data.root_index))));
       action.append(deps);
     }
     if(item.kind==="file"){
-      const versions=make("button",t("versionsAction"));versions.type="button";versions.className="extract-action secondary";
+      const versions=translated("button","versionsAction");versions.type="button";versions.className="extract-action secondary";
       versions.disabled=operation!==null||job?.state==="active";
       versions.addEventListener("click",()=>run(()=>openVersions(item,data.scan_id,Number(data.root_index))));
       action.append(versions);
     }
-    tr.append(name,make("td",t(item.kind)),make("td",item.size===null?"—":item.size.toLocaleString(lang)),action);$("entries").append(tr);
+    const size=make("td",item.size===null?"—":item.size.toLocaleString(lang));if(item.size!==null)size.dataset.size=String(item.size);
+    tr.append(name,translated("td",item.kind),size,action);$("entries").append(tr);
   }
-  if(reset&&!data.items.length){const tr=document.createElement("tr"),td=make("td",t("empty"));td.colSpan=4;tr.append(td);$("entries").append(tr);}
+  if(reset&&!data.items.length){const tr=document.createElement("tr"),td=translated("td","empty");td.colSpan=4;tr.append(td);$("entries").append(tr);}
 }
 function renderDuplicates(data){$("duplicate-panel").hidden=false;const output=$("duplicate-results");output.replaceChildren();if(data.status==="partial")output.append(make("p",t("duplicatePartial")+": "+Object.entries(data.issues).map(([k,v])=>k+": "+v).join(" · ")));if(!data.groups.length)output.append(make("p",t("noGroups")));for(const group of data.groups){const box=make("div","","group");box.append(make("strong",group.parent+" · "+group.size+" "+t("size")));for(const item of group.items)box.append(make("p",item.path));output.append(box);}}
 async function run(task){
@@ -317,7 +319,7 @@ $("policy-approve").addEventListener("click",()=>run(approvePolicy));
 $("compare-form").addEventListener("submit",event=>{event.preventDefault();run(()=>loadComparison(true));});
 $("compare-form").addEventListener("change",clearComparison);
 $("compare-more").addEventListener("click",()=>run(()=>loadComparison(false)));
-$("lang").addEventListener("change",()=>{lang=$("lang").value;translate();if(scanId&&!$("workspace").hidden)run(()=>loadPage(true));});
+$("lang").addEventListener("change",()=>{lang=$("lang").value;translate();});
 $("login-form").addEventListener("submit",event=>{
   event.preventDefault();
   if(!loginReady||loginBusy)return;
