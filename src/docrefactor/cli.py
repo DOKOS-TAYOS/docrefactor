@@ -256,6 +256,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             plan_parser.add_argument("--scan-id")
             plan_parser.add_argument("--revision-id", type=int)
             plan_parser.add_argument("--previous-id", type=int)
+            plan_parser.add_argument("--exclude", action="append", default=[], metavar="ITEM_ID")
             plan_parser.add_argument("--target", action="append", required=True,
                                      metavar="CATEGORY=EXISTING_DIRECTORY")
         if command == "plan-save":
@@ -401,12 +402,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             elif args.command == "plan-preview":
                 result = plans.preview(config, args.target, expected_scope=args.expected_scope,
                                        root_index=args.root, scan_id=args.scan_id,
-                                       revision_id=args.revision_id, previous_id=args.previous_id)
+                                       revision_id=args.revision_id, previous_id=args.previous_id,
+                                       excluded_item_ids=args.exclude)
             elif args.command == "plan-save":
                 result = plans.save(config, args.target, args.revision_digest, expected_scope=args.expected_scope,
                                     root_index=args.root, scan_id=args.scan_id,
                                     revision_id=args.revision_id, previous_id=args.previous_id,
-                                    confirmed=args.confirm)
+                                    confirmed=args.confirm, excluded_item_ids=args.exclude)
             elif args.command == "plan-current":
                 result = plans.current(config, root_index=args.root)
             elif args.command == "placement-preview":

@@ -52,8 +52,11 @@ def _json(value: object) -> str:
 
 def _proposal(db: sqlite3.Connection, config: Config, targets: list[str], *,
               root_index: int, expected_scope: str, scan_id: str | None,
-              revision_id: int | None, previous_id: int | None) -> dict:
+              revision_id: int | None, previous_id: int | None,
+              excluded_item_ids: list[str] | None = None) -> dict:
     source = _source(config, root_index)
+    if expected_scope != config.scope_digest:
+        raise AuditError("stale_placement_scope")
     if previous_id is not None and (type(previous_id) is not int or not 1 <= previous_id <= 2**63 - 1):
         raise AuditError("invalid_plan_predecessor")
     latest = _latest(db, config, source)
@@ -64,14 +67,38 @@ def _proposal(db: sqlite3.Connection, config: Config, targets: list[str], *,
                                           revision_id=revision_id, connection=db)
     if placement_result["status"] != "completed":
         raise AuditError("placement_preview_abstained")
-    context = _context_digest(db, config, source)
+    return _assemble(config, source, root_index, previous_id, placement_result,
+                     _context_digest(db, config, source), excluded_item_ids)
+
+
+def _assemble(config: Config, source: str, root_index: int, previous_id: int | None,
+              placement_result: dict, context: str, excluded_item_ids: list[str] | None) -> dict:
+    excluded = [] if excluded_item_ids is None else excluded_item_ids
+    candidates = placement_result["candidates"]
+    ids = {candidate["item_id"] for candidate in candidates}
+    if (type(excluded) is not list or len(excluded) > placement.MAX_CANDIDATES
+            or any(type(item) is not str or item not in ids for item in excluded)
+            or len(set(excluded)) != len(excluded)):
+        raise AuditError("invalid_plan_exclusions")
+    excluded = sorted(excluded)
+    chosen = [candidate for candidate in candidates if candidate["item_id"] not in excluded]
+    counts: dict[str, int] = {}
+    for candidate in chosen:
+        for blocker in candidate["blockers"]:
+            counts[blocker] = counts.get(blocker, 0) + 1
+    # Keep conservative original collision blockers, even after an exclusion.
+    known_sizes = all(candidate["size_bytes"] is not None for candidate in chosen)
     proposal = {
         "contract_version": VERSION, "scope_digest": config.scope_digest,
         "root_index": root_index, "scan_id": placement_result["scan_id"],
         "taxonomy_revision_id": placement_result["revision_id"],
         "managed_revision": config.managed_revision, "context_digest": context,
         "previous_id": previous_id, "placement": placement_result,
+        "excluded_item_ids": excluded,
         "validation": {"status": "blocked", "actionable_count": 0,
+                       "selected_count": len(chosen), "excluded_count": len(excluded),
+                       "blocked_count": len(chosen), "blocker_counts": counts,
+                       "selected_logical_bytes": str(sum(int(candidate["size_bytes"]) for candidate in chosen)) if known_sizes else None,
                        "historical_collisions_checked": True, "effective_rights_verified": False,
                        "complete_dependencies_verified": False, "storage_verified": False,
                        "recovery_verified": False, "live_identity_verified": False,
@@ -88,17 +115,19 @@ def _proposal(db: sqlite3.Connection, config: Config, targets: list[str], *,
 
 def preview(config: Config, targets: list[str], *, expected_scope: str,
             root_index: int = 0, scan_id: str | None = None,
-            revision_id: int | None = None, previous_id: int | None = None) -> dict:
+            revision_id: int | None = None, previous_id: int | None = None,
+            excluded_item_ids: list[str] | None = None) -> dict:
     with database(config.state, create=False, config=config) as db:
         return {**_proposal(db, config, targets, root_index=root_index, expected_scope=expected_scope,
-                            scan_id=scan_id, revision_id=revision_id, previous_id=previous_id),
+                            scan_id=scan_id, revision_id=revision_id, previous_id=previous_id,
+                            excluded_item_ids=excluded_item_ids),
                 "plan_persisted": False}
 
 
 def save(config: Config, targets: list[str], expected_digest: str, *, expected_scope: str,
          root_index: int = 0, scan_id: str | None = None,
          revision_id: int | None = None, previous_id: int | None = None,
-         confirmed: bool = False) -> dict:
+         confirmed: bool = False, excluded_item_ids: list[str] | None = None) -> dict:
     if confirmed is not True:
         raise AuditError("explicit_plan_draft_confirmation_required")
     if type(expected_digest) is not str or DIGEST.fullmatch(expected_digest) is None:
@@ -112,7 +141,8 @@ def save(config: Config, targets: list[str], expected_digest: str, *, expected_s
         db.execute("BEGIN IMMEDIATE")
         assert_policy_current(db, config)
         proposal = _proposal(db, config, targets, root_index=root_index, expected_scope=expected_scope,
-                             scan_id=scan_id, revision_id=revision_id, previous_id=previous_id)
+                             scan_id=scan_id, revision_id=revision_id, previous_id=previous_id,
+                             excluded_item_ids=excluded_item_ids)
         if proposal["revision_digest"] != expected_digest:
             raise AuditError("stale_plan_revision_preview")
         count = db.execute("SELECT COUNT(*) FROM plan_revisions WHERE scope_digest=? AND source_id=?",
@@ -162,23 +192,15 @@ def current(config: Config, *, root_index: int = 0) -> dict:
                                         revision_id=latest["taxonomy_revision_id"], connection=db)
             if fresh["status"] != "completed" or fresh["preview_digest"] != latest["preview_digest"]:
                 return {**envelope, "status": "stale"}
-            expected = {key: value for key, value in stored.items() if key != "revision_digest"}
-            expected["placement"] = fresh
-            digest = placement._digest({"purpose": "blocked_plan_draft_v1", "source_id": source, "proposal": expected})
-            if (digest != latest["revision_digest"] or stored.get("revision_digest") != digest
-                    or stored.get("previous_id") != latest["previous_id"]
-                    or stored.get("context_digest") != latest["context_digest"]
-                    or stored.get("scope_digest") != config.scope_digest
-                    or stored.get("root_index") != root_index
-                    or stored.get("managed_revision") != config.managed_revision
-                    or stored.get("scan_id") != latest["scan_id"]
-                    or stored.get("taxonomy_revision_id") != latest["taxonomy_revision_id"]
-                    or stored.get("plan_approved") is not False or stored.get("execution_authorized") is not False
-                    or stored.get("source_writes") is not False):
+            expected = _assemble(config, source, root_index, latest["previous_id"], fresh,
+                                 latest["context_digest"], stored["excluded_item_ids"])
+            # Compare the entire saved envelope, including placement and flags.
+            if (expected["revision_digest"] != latest["revision_digest"]
+                    or _json(expected) != _json(stored)):
                 raise ValueError
         except AuditError:
             return {**envelope, "status": "stale"}
         except (ValueError, KeyError, TypeError, AttributeError) as exc:
             raise AuditError("invalid_plan_state") from exc
-        return {**envelope, "status": "current_blocked", "revision": {**stored, "id": latest["id"],
+        return {**envelope, "status": "current_blocked", "revision": {**expected, "id": latest["id"],
                                                                         "plan_persisted": True}}

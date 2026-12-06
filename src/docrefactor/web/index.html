@@ -201,6 +201,23 @@
         </div>
       </section>
       <section class="panel">
+        <div class="heading"><h2 data-t="planTitle">Reorganization draft</h2>
+          <button type="button" class="secondary" id="plan-load" data-t="planLoad">Load plan</button></div>
+        <p class="sub" data-t="planHint">Historical candidates only. Compare affected files, keep files in place, and save an immutable blocked draft. No operation is approved or executable.</p>
+        <div id="plan-panel" hidden>
+          <p id="plan-status" role="status"></p><p id="plan-binding" class="path"></p>
+          <p id="plan-categories" class="sub"></p>
+          <form id="plan-form" class="context-form">
+            <label class="context-wide"><span data-t="planTargets">Category=existing directory (one per line)</span>
+              <textarea id="plan-targets" rows="4" maxlength="3000" required autocomplete="off"></textarea></label>
+            <div class="context-wide actions"><button id="plan-preview" data-t="planPreview">Preview draft</button>
+              <button type="button" id="plan-save" disabled data-t="planSave">Save exact blocked draft</button></div>
+          </form>
+          <p id="plan-digest" class="path"></p><div id="plan-summary" class="metrics"></div>
+          <div class="table-wrap" id="plan-comparison"></div>
+        </div>
+      </section>
+      <section class="panel">
         <h2 data-t="askTitle">Model-free query console</h2>
         <p class="sub" data-t="askHint">Use supported commands: summary, extensions, largest files, folders, naming patterns, search: TERM, context. No model or document content read. Results are historical, scoped metadata, not live access verification.</p>
         <form id="ask-form" class="rule-form">

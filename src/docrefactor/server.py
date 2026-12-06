@@ -26,7 +26,7 @@ from starlette.types import ASGIApp
 from .core import AuditError, Config, load_config
 from .duplicates import duplicates
 from .extraction import extract, extraction_capabilities
-from . import extraction_batch, taxonomy
+from . import extraction_batch, taxonomy, plans
 from .evidence import dependencies, get_evidence, record, review, review_history, review_capabilities, graph_coverage
 from .versions import candidates, compare_content, designate
 from .inventory import report, scan
@@ -53,7 +53,7 @@ from .api_models import (
     MaterializeDeltaRequest,
     ContextRevisionRequest, ContextReentryPreviewRequest, ContextReentryApprovalRequest,
     AskRequest,
-    TaxonomyPreviewRequest, TaxonomyApprovalRequest,
+    TaxonomyPreviewRequest, TaxonomyApprovalRequest, PlanPreviewRequest, PlanSaveRequest,
     EvidenceRequest,
     SensitivityReviewRequest,
     VersionComparisonRequest,
@@ -72,6 +72,7 @@ def create_app(config_path: Path, token: str, port: int = 8765) -> ASGIApp:
     sessions = Sessions(token)
     taxonomy_key = secrets.token_bytes(32)
     context_reentry_key = secrets.token_bytes(32)
+    plan_key = secrets.token_bytes(32)
     analysis_lock = threading.Lock()
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -111,7 +112,7 @@ def create_app(config_path: Path, token: str, port: int = 8765) -> ASGIApp:
         allowed = {"app.js": "text/javascript", "translations.js": "text/javascript",
                    "organization-ui.js": "text/javascript", "evidence-ui.js": "text/javascript",
                    "versions-ui.js": "text/javascript", "diagnostics-ui.js": "text/javascript",
-                   "batch-ui.js": "text/javascript", "taxonomy-ui.js": "text/javascript",
+                   "batch-ui.js": "text/javascript", "taxonomy-ui.js": "text/javascript", "plan-ui.js": "text/javascript",
                    "style.css": "text/css"}
         if name not in allowed:
             raise HTTPException(404)
@@ -250,6 +251,37 @@ def create_app(config_path: Path, token: str, port: int = 8765) -> ASGIApp:
                 config(), body.rules, body.naming, body.approval_digest,
                 root_index=body.root, withdrawn=body.withdrawn, confirmed=body.confirmed,
             )
+
+    def plan_binding(csrf: str, digest: str) -> str:
+        message = b"blocked-plan-v1:" + csrf.encode("ascii") + b":" + digest.encode("ascii")
+        return hmac.digest(plan_key, message, "sha256").hex()
+
+    @app.get("/api/plans/current")
+    def plan_current(request: Request, root: int = 0) -> dict[str, object]:
+        sessions.authenticate(request)
+        with analysis():
+            return plans.current(config(), root_index=root)
+
+    @app.post("/api/plans/preview")
+    def plan_preview(body: PlanPreviewRequest, request: Request) -> dict[str, object]:
+        csrf = sessions.authenticate(request, write=True)
+        with analysis():
+            proposal = plans.preview(config(), body.targets, expected_scope=body.expected_scope,
+                                     root_index=body.root, scan_id=body.scan_id,
+                                     revision_id=body.revision_id, previous_id=body.previous_id,
+                                     excluded_item_ids=body.excluded_item_ids)
+            return {**proposal, "session_binding": plan_binding(csrf, proposal["revision_digest"])}
+
+    @app.post("/api/plans/save")
+    def plan_save(body: PlanSaveRequest, request: Request) -> dict[str, object]:
+        csrf = sessions.authenticate(request, write=True)
+        with analysis():
+            if not hmac.compare_digest(body.session_binding, plan_binding(csrf, body.revision_digest)):
+                raise AuditError("stale_plan_session")
+            return plans.save(config(), body.targets, body.revision_digest, expected_scope=body.expected_scope,
+                              root_index=body.root, scan_id=body.scan_id, revision_id=body.revision_id,
+                              previous_id=body.previous_id, confirmed=body.confirmed,
+                              excluded_item_ids=body.excluded_item_ids)
 
     @app.post("/api/ask")
     def ask_inventory(body: AskRequest, request: Request) -> dict[str, object]:

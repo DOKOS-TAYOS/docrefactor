@@ -5,6 +5,7 @@ import {createVersionsUI} from "./versions-ui.js";
 import {createDiagnosticsUI} from "./diagnostics-ui.js";
 import {createBatchUI} from "./batch-ui.js";
 import {createTaxonomyUI} from "./taxonomy-ui.js";
+import {createPlanUI} from "./plan-ui.js";
 const $ = id => document.getElementById(id);
 let lang = "en", csrf = "", parent = ".", term = "", after = null, scanId = null, lastReport = null;
 let sessionEpoch = 0, viewEpoch = 0, scopeEpoch = 0;
@@ -21,14 +22,15 @@ const versionsUI = createVersionsUI(controllerServices);
 const diagnosticsUI = createDiagnosticsUI({...controllerServices,getParent:()=>parent,getTerm:()=>term});
 const batchUI = createBatchUI(controllerServices);
 const taxonomyUI = createTaxonomyUI(controllerServices);
+const planUI = createPlanUI(controllerServices);
 const {clearOrganization, renderOrganization, renderAnswer} = organizationUI;
 const {supportedExtension,renderFormatCapabilities,clearPermissions,clearExtraction,clearSaved,clearDependencies,
   renderPermissions,renderExtraction,renderSaved,renderDependencies,extractItem,openSaved,openDependencies} = evidenceUI;
 const {clearVersions,renderVersions,openVersions} = versionsUI;
-function clearEvidence(){clearPermissions();clearExtraction();clearSaved();clearDependencies();clearVersions();clearOrganization();batchUI.clear();taxonomyUI.clear();}
+function clearEvidence(){clearPermissions();clearExtraction();clearSaved();clearDependencies();clearVersions();clearOrganization();batchUI.clear();taxonomyUI.clear();planUI.clear();}
 const msg = value => { $("message").textContent = value; };
 const make = (tag, text, cls) => {const node=document.createElement(tag);node.textContent=text;if(cls)node.className=cls;return node;};
-function translate(){document.documentElement.lang=lang;document.querySelectorAll("[data-t]").forEach(node=>{node.textContent=t(node.dataset.t);});$("term").placeholder=t("search");$("term").setAttribute("aria-label",t("search"));if(lastReport)renderReport(lastReport);renderJob();renderPolicies();renderProposal();renderComparisonSummary();renderPermissions();renderExtraction();renderSaved();renderDependencies();renderVersions();renderFormatCapabilities();renderOrganization();renderAnswer();diagnosticsUI.render();batchUI.render();taxonomyUI.render();const all=$("policy-root").querySelector("option[value=\"\"]");if(all)all.textContent=t("allRoots");}
+function translate(){document.documentElement.lang=lang;document.querySelectorAll("[data-t]").forEach(node=>{node.textContent=t(node.dataset.t);});$("term").placeholder=t("search");$("term").setAttribute("aria-label",t("search"));if(lastReport)renderReport(lastReport);renderJob();renderPolicies();renderProposal();renderComparisonSummary();renderPermissions();renderExtraction();renderSaved();renderDependencies();renderVersions();renderFormatCapabilities();renderOrganization();renderAnswer();diagnosticsUI.render();batchUI.render();taxonomyUI.render();planUI.render();const all=$("policy-root").querySelector("option[value=\"\"]");if(all)all.textContent=t("allRoots");}
 async function api(path, body) {
   const epoch=sessionEpoch, scope=scopeEpoch;
   const options = {credentials:"same-origin",cache:"no-store"};
@@ -38,6 +40,7 @@ async function api(path, body) {
   if(epoch!==sessionEpoch)throw new Error("session_changed");
   if(scope!==scopeEpoch)throw new Error("scope_changed");
   if(!response.ok){if(response.status===401 && path!=="/api/session"){showLogin();}throw new Error(data.error||data.detail||"request_failed");}
+  if(body!==undefined&&["/api/taxonomy/approve","/api/context/revise","/api/context/reentry/approve"].includes(path))planUI.clear();
   return data;
 }
 function showLogin(){
@@ -55,7 +58,7 @@ function renderEfficiency(data){const node=$("metadata-efficiency");node.hidden=
 function renderReport(data){renderEfficiency(data);lastReport=data;$("metrics").replaceChildren(metric("files",data.counts.file||0),metric("folders",data.counts.directory||0),metric("bytes",data.logical_file_bytes.toLocaleString(lang)),metric("status",t(data.status)));$("coverage").textContent="ACL: "+t("unknown")+" · "+t("unknown")+" (content)";$("issues").textContent=t("issues")+": "+(Object.entries(data.issues).map(([k,v])=>k+": "+v).join(" · ")||"0");}
 async function refresh(){
   const epoch=sessionEpoch, scope=scopeEpoch;
-  diagnosticsUI.clear();batchUI.clear();taxonomyUI.clear();
+  diagnosticsUI.clear();batchUI.clear();taxonomyUI.clear();planUI.clear();
   try{
     const data=await api("/api/report");renderReport(data);scanId=data.scan_id;await loadPage(true);
   }catch(error){
@@ -136,6 +139,7 @@ function renderJob(){
   diagnosticsUI.updateControls(busy);
   batchUI.updateControls(busy,active);
   taxonomyUI.updateControls(busy,active,Boolean(lastReport));
+  planUI.updateControls(busy,active,Boolean(lastReport));
   organizationUI.updateControls(busy,active,lastReport);
   evidenceUI.updateControls(busy,active,lastReport);
   versionsUI.updateControls(busy,active);
@@ -163,7 +167,7 @@ async function refreshJobs(){
 async function driveScan(create){
   if(operation!==null)return;
   const epoch=sessionEpoch;
-  diagnosticsUI.clear();batchUI.clear();taxonomyUI.clear();clearOrganization();operation="scan";driveRequested=true;renderJob();
+  diagnosticsUI.clear();batchUI.clear();taxonomyUI.clear();planUI.clear();clearOrganization();operation="scan";driveRequested=true;renderJob();
   try{
     if(create){
       job=await api("/api/jobs/start",{});

@@ -1,6 +1,7 @@
 """Immutable blocked draft revisions and current-evidence revalidation."""
 from __future__ import annotations
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -101,6 +102,32 @@ class PlanTests(unittest.TestCase):
         scan(self.cfg)
         self.assertEqual(plans.current(self.cfg)["status"], "not_configured")
         self.assertIsNone(plans.current(self.cfg)["id"])
+
+    def test_exclusions_bind_exact_revision_and_validation(self) -> None:
+        initial = self.draft()
+        item = initial["placement"]["candidates"][0]["item_id"]
+        excluded = self.draft(excluded_item_ids=[item])
+        self.assertNotEqual(initial["revision_digest"], excluded["revision_digest"])
+        self.assertEqual(excluded["validation"]["selected_count"], 3)
+        self.assertEqual(excluded["validation"]["excluded_count"], 1)
+        self.assertEqual(excluded["validation"]["blocker_counts"]["effective_rights_unknown"], 3)
+        with self.assertRaisesRegex(AuditError, "stale_plan_revision_preview"):
+            self.save(excluded)
+        saved = self.save(excluded, excluded_item_ids=[item])
+        self.assertEqual(plans.current(self.cfg)["revision"], saved)
+        for invalid in ([item, item], ["unknown"]):
+            with self.assertRaisesRegex(AuditError, "invalid_plan_exclusions"):
+                self.draft(previous_id=saved["id"], excluded_item_ids=invalid)
+
+    def test_corrupted_saved_placement_never_returned(self) -> None:
+        saved = self.save(self.draft())
+        with database(self.cfg.state, create=True) as db, db:
+            row = db.execute("SELECT payload_json FROM plan_revisions WHERE id=?", (saved["id"],)).fetchone()
+            payload = json.loads(row["payload_json"])
+            payload["placement"]["candidates"][0]["target_path"] = "invented/private.txt"
+            db.execute("UPDATE plan_revisions SET payload_json=? WHERE id=?", (json.dumps(payload), saved["id"]))
+        with self.assertRaisesRegex(AuditError, "invalid_plan_state"):
+            plans.current(self.cfg)
 
     def test_bounds_and_retention_and_backup(self) -> None:
         first = self.save(self.draft())

@@ -94,6 +94,23 @@ class TaxonomyApprovalRequest(TaxonomyPreviewRequest):
     confirmed: bool
 
 
+class PlanPreviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    root: int = Field(default=0, ge=0)
+    expected_scope: str = Field(pattern=r"^[0-9a-f]{64}$")
+    scan_id: str = Field(min_length=36, max_length=36)
+    revision_id: int = Field(ge=1, le=2**53 - 1)
+    previous_id: int | None = Field(default=None, ge=1, le=2**53 - 1)
+    targets: list[Annotated[str, Field(min_length=3, max_length=545)]] = Field(min_length=1, max_length=16)
+    excluded_item_ids: list[Annotated[str, Field(min_length=36, max_length=36)]] = Field(default_factory=list, max_length=128)
+
+
+class PlanSaveRequest(PlanPreviewRequest):
+    revision_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    session_binding: str = Field(pattern=r"^[0-9a-f]{64}$")
+    confirmed: bool
+
+
 class AskRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     root: int = Field(default=0, ge=0)
