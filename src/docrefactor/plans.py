@@ -8,9 +8,13 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+from collections import Counter
+from pathlib import PurePosixPath
 
 from . import placement
 from .core import AuditError, Config
+from .duplicates import matches, verified_path
+from .query import _validate_relative
 from .inventory import now, source_id
 from .storage import assert_policy_current, database
 
@@ -165,42 +169,198 @@ def save(config: Config, targets: list[str], expected_digest: str, *, expected_s
 def current(config: Config, *, root_index: int = 0) -> dict:
     source = _source(config, root_index)
     with database(config.state, create=False, config=config) as db:
-        latest = _latest(db, config, source)
-        envelope = {"scope_digest": config.scope_digest, "root_index": root_index,
-                    "id": latest["id"] if latest is not None else None,
-                    "plan_approved": False, "execution_authorized": False,
-                    "source_writes": False, "revision": None}
-        if latest is None:
-            return {**envelope, "status": "not_configured"}
-        # Never disclose stale historical candidate paths, including after a
-        # new context declaration or inventory. Re-derive using the stored
-        # target mapping only; no external proposal is accepted.
-        if (latest["contract_version"] != VERSION or latest["managed_revision"] != config.managed_revision
-                or latest["context_digest"] != _context_digest(db, config, source)):
+        return _current(db, config, source, root_index)
+
+
+def _current(db: sqlite3.Connection, config: Config, source: str, root_index: int) -> dict:
+    latest = _latest(db, config, source)
+    envelope = {"scope_digest": config.scope_digest, "root_index": root_index,
+                "id": latest["id"] if latest is not None else None,
+                "plan_approved": False, "execution_authorized": False,
+                "source_writes": False, "revision": None}
+    if latest is None:
+        return {**envelope, "status": "not_configured"}
+    # Never disclose stale historical candidate paths, including after a
+    # new context declaration or inventory. Re-derive using the stored
+    # target mapping only; no external proposal is accepted.
+    if (latest["contract_version"] != VERSION or latest["managed_revision"] != config.managed_revision
+            or latest["context_digest"] != _context_digest(db, config, source)):
+        return {**envelope, "status": "stale"}
+    try:
+        stored = json.loads(latest["payload_json"])
+        if type(stored) is not dict or len(latest["payload_json"]) > MAX_PAYLOAD_BYTES + 128:
+            raise ValueError
+        targets = [f"{key}={value}" for key, value in stored["placement"]["targets"].items()]
+        # Recompute the placement against the same snapshot. The current
+        # revision is now itself the predecessor, so reconstruct the
+        # historical binding from the trusted row rather than calling
+        # the save proposal with its old predecessor.
+        fresh = placement._preview(config, targets, expected_scope=config.scope_digest,
+                                    root_index=root_index, scan_id=latest["scan_id"],
+                                    revision_id=latest["taxonomy_revision_id"], connection=db)
+        if fresh["status"] != "completed" or fresh["preview_digest"] != latest["preview_digest"]:
             return {**envelope, "status": "stale"}
-        try:
-            stored = json.loads(latest["payload_json"])
-            if type(stored) is not dict or len(latest["payload_json"]) > MAX_PAYLOAD_BYTES + 128:
-                raise ValueError
-            targets = [f"{key}={value}" for key, value in stored["placement"]["targets"].items()]
-            # Recompute the placement against the same snapshot. The current
-            # revision is now itself the predecessor, so reconstruct the
-            # historical binding from the trusted row rather than calling
-            # the save proposal with its old predecessor.
-            fresh = placement._preview(config, targets, expected_scope=config.scope_digest,
-                                        root_index=root_index, scan_id=latest["scan_id"],
-                                        revision_id=latest["taxonomy_revision_id"], connection=db)
-            if fresh["status"] != "completed" or fresh["preview_digest"] != latest["preview_digest"]:
-                return {**envelope, "status": "stale"}
-            expected = _assemble(config, source, root_index, latest["previous_id"], fresh,
-                                 latest["context_digest"], stored["excluded_item_ids"])
-            # Compare the entire saved envelope, including placement and flags.
-            if (expected["revision_digest"] != latest["revision_digest"]
-                    or _json(expected) != _json(stored)):
-                raise ValueError
-        except AuditError:
-            return {**envelope, "status": "stale"}
-        except (ValueError, KeyError, TypeError, AttributeError) as exc:
-            raise AuditError("invalid_plan_state") from exc
-        return {**envelope, "status": "current_blocked", "revision": {**expected, "id": latest["id"],
-                                                                        "plan_persisted": True}}
+        expected = _assemble(config, source, root_index, latest["previous_id"], fresh,
+                             latest["context_digest"], stored["excluded_item_ids"])
+        # Compare the entire saved envelope, including placement and flags.
+        if (expected["revision_digest"] != latest["revision_digest"]
+                or _json(expected) != _json(stored)):
+            raise ValueError
+    except AuditError:
+        return {**envelope, "status": "stale"}
+    except (ValueError, KeyError, TypeError, AttributeError) as exc:
+        raise AuditError("invalid_plan_state") from exc
+    return {**envelope, "status": "current_blocked", "revision": {**expected, "id": latest["id"],
+                                                                    "plan_persisted": True}}
+
+def _require_current(db: sqlite3.Connection, config: Config, source: str,
+                     root_index: int, revision_digest: str) -> dict:
+    if type(revision_digest) is not str or DIGEST.fullmatch(revision_digest) is None:
+        raise AuditError("invalid_plan_revision_digest")
+    current = _current(db, config, source, root_index)
+    revision = current["revision"]
+    if current["status"] != "current_blocked" or revision["revision_digest"] != revision_digest:
+        raise AuditError("stale_plan_revision")
+    return revision
+
+
+def _selected(revision: dict) -> list[dict]:
+    excluded = set(revision["excluded_item_ids"])
+    return [candidate for candidate in revision["placement"]["candidates"]
+            if candidate["item_id"] not in excluded]
+
+
+def _binding(revision: dict) -> dict:
+    return {"scope_digest": revision["scope_digest"], "root_index": revision["root_index"],
+            "scan_id": revision["scan_id"], "revision_digest": revision["revision_digest"],
+            "plan_approved": False, "execution_authorized": False, "source_writes": False,
+            "source_content_read": False, "egress_authorized": False, "model_calls": 0}
+
+
+def tree(config: Config, revision_digest: str, *, root_index: int = 0,
+         parent: str = ".", offset: int = 0, limit: int = 50,
+         term: str | None = None) -> dict:
+    """Paged paired historical inventory, preserving colliding candidates by ID."""
+    if (type(parent) is not str or not parent or type(offset) is not int
+            or not 0 <= offset <= placement.MAX_ROWS or type(limit) is not int or not 1 <= limit <= 100
+            or (term is not None and (type(term) is not str or not 1 <= len(term) <= 256))):
+        raise AuditError("invalid_plan_tree_page")
+    _validate_relative(parent)
+    source = _source(config, root_index)
+    with database(config.state, create=False, config=config) as db:
+        revision = _require_current(db, config, source, root_index, revision_digest)
+        rows = db.execute(
+            "SELECT item_id,relative_path,parent_path,kind,size FROM entries "
+            "WHERE scan_id=? AND source_id=? ORDER BY relative_path LIMIT ?",
+            (revision["scan_id"], source, placement.MAX_ROWS + 1),
+        ).fetchall()
+        if len(rows) > placement.MAX_ROWS:
+            raise AuditError("plan_tree_limit")
+        # _require_current has already rechecked the entire current scoped
+        # inventory's read/AI policy in this same database snapshot.
+        if not any(row["relative_path"] == parent and row["kind"] == "directory" for row in rows):
+            raise AuditError("plan_directory_unavailable")
+        mapping = {candidate["item_id"]: candidate["target_path"] for candidate in _selected(revision)}
+        projected = [mapping.get(row["item_id"], row["relative_path"]) for row in rows]
+        collisions = Counter(placement._key(path) for path in projected)
+        before, after = [], []
+        for row, proposed in zip(rows, projected):
+            original = row["relative_path"]
+            if original == ".":
+                continue
+            item = {"item_id": row["item_id"], "kind": row["kind"],
+                    "size_bytes": None if row["size"] is None else str(row["size"]),
+                    "moved": original != proposed,
+                    "collision": collisions[placement._key(proposed)] > 1}
+            for path, directory, out in ((original, row["parent_path"], before),
+                                         (proposed, PurePosixPath(proposed).parent.as_posix(), after)):
+                if ((term is None and directory == parent)
+                        or (term is not None and term.casefold() in path.casefold())):
+                    out.append({**item, "relative_path": path})
+        for items in (before, after):
+            items.sort(key=lambda item: (item["relative_path"], item["item_id"]))
+        result = {**_binding(revision), "status": "historical_projection",
+                  "parent": parent, "term": term, "offset": offset, "limit": limit,
+                  "before": before[offset:offset + limit], "after": after[offset:offset + limit],
+                  "before_count": len(before), "after_count": len(after),
+                  "next_offset": offset + limit if offset + limit < max(len(before), len(after)) else None,
+                  "collision_groups": sum(count > 1 for count in collisions.values()),
+                  "live_metadata_read": False}
+        if len(_json(result).encode("ascii")) > MAX_PAYLOAD_BYTES:
+            raise AuditError("plan_tree_payload_limit")
+        return result
+
+
+def preflight(config: Config, revision_digest: str, *, root_index: int = 0,
+              confirmed: bool = False) -> dict:
+    """Explicit read-only metadata preflight of selected historical operations.
+
+    Check observed ancestors and regular-file revision, and observe destination
+    existence. Never infer effective ACL, dependency absence, or safe writes.
+    """
+    if confirmed is not True:
+        raise AuditError("explicit_plan_inspection_required")
+    source = _source(config, root_index)
+    root = config.roots[root_index]
+    with database(config.state, create=False, config=config) as db:
+        revision = _require_current(db, config, source, root_index, revision_digest)
+        if db.execute("SELECT 1 FROM scans WHERE scope_digest=? AND status='running' LIMIT 1",
+                      (config.scope_digest,)).fetchone():
+            raise AuditError("plan_scan_active")
+        scan_id = revision["scan_id"]
+        results = []
+        attempted = False
+        for candidate in _selected(revision):
+            original, destination = candidate["source_path"], candidate["target_path"]
+            row = db.execute(
+                "SELECT * FROM entries WHERE scan_id=? AND source_id=? AND item_id=?",
+                (scan_id, source, candidate["item_id"]),
+            ).fetchone()
+            if row is None:
+                raise AuditError("invalid_plan_state")
+            source_state, target_state = "unverified", "unverified"
+            blockers = list(candidate["blockers"])
+            # Do not probe a denied operation or expose new restricted paths.
+            if "explicit_operation_denial" not in blockers:
+                # Unknown current sizes must not bypass a metadata predicate.
+                # Abstain before probing when visibility cannot be established.
+                if placement._visible(config, root_index, original, "file", None):
+                    attempted = True
+                    try:
+                        path = verified_path(db, scan_id, root, source, original, leaf_device=row["device"])
+                        if matches(path.lstat(), row):
+                            source_state = "matches_observation"
+                        else:
+                            source_state = "revision_changed"
+                    except (AuditError, OSError):
+                        source_state = "unavailable_or_changed"
+                if (placement._visible(config, root_index, destination, "file", None)
+                        and placement._visible(config, root_index, destination, "directory", None)):
+                    attempted = True
+                    try:
+                        target = verified_path(db, scan_id, root, source, destination, leaf_device=row["device"])
+                        try:
+                            target.lstat()
+                        except FileNotFoundError:
+                            target_state = "not_observed"
+                        else:
+                            target_state = "occupied"
+                    except (AuditError, OSError):
+                        target_state = "unavailable_or_changed"
+            if source_state != "matches_observation":
+                blockers.append("live_source_unverified")
+            if target_state != "not_observed":
+                blockers.append("live_target_unverified")
+            results.append({"item_id": candidate["item_id"], "source_path": original,
+                            "target_path": destination, "source_state": source_state,
+                            "target_state": target_state, "status": "blocked", "blockers": blockers})
+        report = {**_binding(revision), "status": "blocked", "live_metadata_read": attempted,
+                  "selected_count": len(results), "actionable_count": 0, "operations": results,
+                  "selected_logical_bytes": revision["validation"]["selected_logical_bytes"],
+                  "effective_rights_verified": False, "complete_dependencies_verified": False,
+                  "storage_verified": False, "recovery_verified": False,
+                  "live_identity_verified": False, "dry_run_complete": False}
+        report["inspection_digest"] = placement._digest(report)
+        if len(_json(report).encode("ascii")) > MAX_PAYLOAD_BYTES:
+            raise AuditError("plan_inspection_limit")
+        return report

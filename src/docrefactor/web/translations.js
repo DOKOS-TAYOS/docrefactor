@@ -165,6 +165,24 @@ Object.assign(words.es,{
   plan_ambiguous_source_spelling:"Nombre de origen ambiguo",plan_observed_target_collision:"Colisión de destino observada",
   plan_candidate_target_collision:"Destino en conflicto"
 });
+Object.assign(words.en,{
+  planTreeOpen:"Compare saved trees",planTreeHint:"Paired historical trees, including unchanged entries and conflicts. The proposed tree is hypothetical.",
+  planTreeUp:"Parent / clear search",planTreePrev:"Previous",planTreeNext:"Next",planItems:"entries",planMoved:"Proposed move",planCollision:"Historical collision",
+  planInspect:"Inspect live metadata",planInspectConfirm:"Check current file metadata and destination observations for this exact saved draft? No content read or source change.",
+  planPreflightCaution:"Metadata observations only. Rights, dependency coverage, storage and recovery remain unverified. No move is executable.",
+  planSourceCheck:"Source observation",planTargetCheck:"Destination observation",plan_check_matches_observation:"Matches historical metadata",
+  plan_check_revision_changed:"Revision changed",plan_check_unavailable_or_changed:"Unavailable or changed",plan_check_not_observed:"Not observed at exact path",
+  plan_check_occupied:"Occupied",plan_check_unverified:"Unverified"
+});
+Object.assign(words.es,{
+  planTreeOpen:"Comparar árboles guardados",planTreeHint:"Árboles históricos sincronizados, incluidos elementos sin cambios y conflictos. El árbol propuesto es hipotético.",
+  planTreeUp:"Directorio padre / limpiar búsqueda",planTreePrev:"Anterior",planTreeNext:"Siguiente",planItems:"entradas",planMoved:"Movimiento propuesto",planCollision:"Colisión histórica",
+  planInspect:"Inspeccionar metadatos en vivo",planInspectConfirm:"¿Comprobar metadatos actuales y destinos para este borrador exacto? Sin leer contenido ni modificar el origen.",
+  planPreflightCaution:"Solo observaciones de metadatos. Permisos, cobertura de dependencias, almacenamiento y recuperación siguen sin verificarse. Ningún movimiento es ejecutable.",
+  planSourceCheck:"Observación del origen",planTargetCheck:"Observación del destino",plan_check_matches_observation:"Coincide con los metadatos históricos",
+  plan_check_revision_changed:"Revisión modificada",plan_check_unavailable_or_changed:"No disponible o modificado",plan_check_not_observed:"No observado en la ruta exacta",
+  plan_check_occupied:"Ocupado",plan_check_unverified:"Sin verificar"
+});
 export function translateKey(language, key) {
   return words[language]?.[key] || key;
 }

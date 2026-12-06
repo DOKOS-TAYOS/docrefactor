@@ -564,3 +564,13 @@ docrefactor local-rehearsal NEW_WORKSPACE --scenario-digest DIGEST --confirm
 ```
 
 The first command returns a fixed fictional scenario and does not create files. The second requires a fresh workspace and exact digest, creates its own synthetic audit and execution trees, saves the blocked historical plan, moves one fictional file without overwrite in the independently generated replica, and verifies rollback. A verified backup and fsynced journal remain. Existing directories are rejected; there is no real source/config input. This demonstrates the local workflow, not authorization or production safety. See the [placement contract](docs/PLACEMENT_CONTRACT.md).
+
+### Compare a saved plan and inspect live metadata
+
+```text
+docrefactor plan-tree CONFIG --revision-digest DIGEST --parent .
+docrefactor plan-tree CONFIG --revision-digest DIGEST --term notes.md
+docrefactor plan-preflight CONFIG --revision-digest DIGEST --confirm-inspect
+```
+
+The saved-draft panel offers synchronized paginated historical trees (including unchanged entries, exclusions and collisions) and an explicitly confirmed metadata inspection. An exact current revision is required. The inspection checks historical identity and exact destination observations, not current content or native effective rights. All operations remain blocked. Neither the projection nor inspection approves moves or verifies complete dependencies, storage or recovery.

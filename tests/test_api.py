@@ -412,11 +412,27 @@ class ApiTests(unittest.TestCase):
         self.assertFalse(saved["execution_authorized"])
         self.assertEqual(saved["validation"]["selected_count"], 3)
         self.assertEqual(json.loads(self.request("/api/plans/current")[2])["revision"], saved)
+        digest = saved["revision_digest"]
+        tree = "/api/plans/tree?parent=empty&revision_digest=" + digest
+        self.assertEqual(self.request(tree, authenticated=False)[0], 401)
+        projected = json.loads(self.request(tree)[2])
+        self.assertEqual(projected["before_count"], 0)
+        self.assertEqual(projected["after_count"], 3)
+        inspect = {"revision_digest": digest, "confirmed": True}
+        self.assertEqual(self.request("/api/plans/preflight", "POST", inspect, csrf=False)[0], 403)
+        self.assertEqual(self.request("/api/plans/preflight", "POST", {**inspect, "confirmed": False})[0], 409)
+        status, _, body = self.request("/api/plans/preflight", "POST", inspect)
+        self.assertEqual(status, 200, body)
+        result = json.loads(body)
+        self.assertEqual(result["selected_count"], 3)
+        self.assertFalse(result["execution_authorized"])
         self.assertEqual(self.request(save, "POST", approval)[0], 409)
         self.assertEqual(self.request("/api/scan", "POST", {})[0], 200)
         stale = json.loads(self.request("/api/plans/current")[2])
         self.assertEqual(stale["status"], "stale")
         self.assertIsNone(stale["revision"])
+        self.assertEqual(self.request(tree)[0], 409)
+        self.assertEqual(self.request("/api/plans/preflight", "POST", inspect)[0], 409)
 
     def test_structured_query_api_and_scope_binding(self) -> None:
         route = "/api/ask"
