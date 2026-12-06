@@ -59,7 +59,8 @@ jobs:
           "$CLI" check synthetic-demo/docrefactor.toml
           "$CLI" scan synthetic-demo/docrefactor.toml
           "$CLI" report synthetic-demo/docrefactor.toml
-          "$PY" -m pip install --no-index --only-binary=:all: --find-links "$WHEELHOUSE" "$WHEEL[server]"
+          VERSION=$("$PY" -I -c "from importlib.metadata import version; print(version('docrefactor'))")
+          "$PY" -m pip install --no-index --only-binary=:all: --find-links ../wheelhouse "docrefactor[server]==$VERSION"
           "$PY" -m pip check
           "$PY" -I -c "from importlib.resources import files; import docrefactor.server, docrefactor.setup_server; w=files('docrefactor').joinpath('web'); names=('index.html','setup.html','app.js','translations.js','organization-ui.js','evidence-ui.js','versions-ui.js','diagnostics-ui.js','batch-ui.js','taxonomy-ui.js','plan-ui.js','setup.js','style.css'); assert all(w.joinpath(n).read_bytes() for n in names); print('installed_web_assets',len(names))"
       - name: Measure 100k synthetic scale with installed wheel
