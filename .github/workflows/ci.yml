@@ -25,6 +25,7 @@ jobs:
       - run: python -m docrefactor.detector_comparison
       - run: python -m docrefactor.family_benchmark
       - run: python -m docrefactor.pii_benchmark
+      - run: python -m docrefactor.entity_field_benchmark
       - run: docrefactor demo synthetic-demo
       - run: docrefactor check synthetic-demo/docrefactor.toml
       - run: docrefactor scan synthetic-demo/docrefactor.toml
