@@ -1,8 +1,10 @@
 // Simple affected-path comparison over the existing immutable draft service.
 export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOperation,getJob,getScanId,getScopeDigest}){
-  let loaded=null,taxonomy=null,display=null,proposal=null,accepted=null,excluded=new Set(),epoch=0,dirty=false;
+  let loaded=null,taxonomy=null,display=null,proposal=null,accepted=null,excluded=new Set(),renames=new Map(),epoch=0,dirty=false;
   let treeData=null,inspection=null;
   const root=()=>Number($("root").value);
+  const renameValues=()=>[...renames].map(([id,name])=>id+"="+name).sort();
+  const storedRenames=placement=>new Map(Object.entries(placement.renames||{}));
   const canRun=()=>getOperation()===null&&getJob()?.state!=="active"&&!!getScanId();
   function valid(stamp,selected,scan,scope){return stamp===epoch&&selected===root()&&scan===getScanId()&&scope===getScopeDigest();}
   const saved=()=>!dirty&&!proposal&&display?.plan_persisted===true&&loaded?.status==="current_blocked";
@@ -13,7 +15,7 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
     $("plan-digest").textContent="";$("plan-save").disabled=true;
   }
   function clear(){
-    invalidate(true);loaded=null;taxonomy=null;excluded=new Set();dirty=false;
+    invalidate(true);loaded=null;taxonomy=null;excluded=new Set();renames=new Map();dirty=false;
     $("plan-targets").value="";render();
   }
   function render(){
@@ -28,7 +30,7 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
     const selected=candidates.filter(item=>!excluded.has(item.item_id));
     $("plan-summary").append(metric("planSelected",selected.length),metric("planExcluded",candidates.length-selected.length),metric("planActionable",0));
     const table=document.createElement("table"),head=document.createElement("thead"),header=document.createElement("tr"),body=document.createElement("tbody");
-    for(const key of ["planKeep","planBefore","planAfter","planBlockers"]){const th=make("th",t(key));th.scope="col";header.append(th);}
+    for(const key of ["planKeep","planBefore","planAfter","planRename","planBlockers"]){const th=make("th",t(key));th.scope="col";header.append(th);}
     head.append(header);table.append(head,body);
     for(const candidate of candidates){
       const tr=document.createElement("tr"),keep=document.createElement("input"),cell=document.createElement("td");
@@ -40,9 +42,21 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
         invalidate();render();renderJob();
       });
       cell.append(keep);
+      const edit=document.createElement("input"),editCell=document.createElement("td");
+      const originalName=candidate.source_path.split("/").at(-1);
+      edit.type="text";edit.maxLength=120;edit.autocomplete="off";
+      edit.value=renames.get(candidate.item_id)||"";edit.placeholder=originalName;
+      edit.setAttribute("aria-label",t("planRename")+" "+candidate.source_path);
+      edit.disabled=getOperation()!==null||getJob()?.state==="active";
+      edit.addEventListener("input",()=>{
+        if(edit.value&&edit.value!==originalName)renames.set(candidate.item_id,edit.value);
+        else renames.delete(candidate.item_id);
+        invalidate();$("plan-status").textContent=t("plan_edited");renderJob();
+      });
+      editCell.append(edit);
       tr.append(cell,make("td",candidate.source_path,"context-text"),
         make("td",keep.checked?candidate.source_path:candidate.target_path,"context-text"),
-        make("td",keep.checked?t("planKept"):candidate.blockers.map(code=>t("plan_"+code)).join(" · "),"context-text"));
+        editCell,make("td",keep.checked?t("planKept"):candidate.blockers.map(code=>t("plan_"+code)).join(" · "),"context-text"));
       body.append(tr);
     }
     $("plan-comparison").append(table);
@@ -144,7 +158,7 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
       loaded=current;taxonomy=tax;
       if(current.revision){
         requireBinding(current.revision,selected,scan,scope);
-        display=current.revision;excluded=new Set(display.excluded_item_ids);
+        display=current.revision;excluded=new Set(display.excluded_item_ids);renames=storedRenames(display.placement);
         $("plan-targets").value=Object.entries(display.placement.targets).map(([key,value])=>key+"="+value).join("\n");
       }
       render();
@@ -156,7 +170,7 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
     const targets=$("plan-targets").value.split("\n").map(line=>line.trim()).filter(Boolean);
     invalidate();const stamp=epoch,selected=root(),scan=getScanId(),scope=getScopeDigest();
     const body={root:selected,expected_scope:scope,scan_id:scan,revision_id:taxonomy.revision.id,
-      previous_id:loaded.id,targets,excluded_item_ids:[...excluded].sort()};
+      previous_id:loaded.id,targets,excluded_item_ids:[...excluded].sort(),renames:renameValues()};
     if(new TextEncoder().encode(JSON.stringify(body)).length>3800)throw new Error("plan_request_limit");
     await analysis(async()=>{
       try{
@@ -166,11 +180,12 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
         if(result.taxonomy_revision_id!==body.revision_id||result.previous_id!==body.previous_id||
            result.plan_persisted!==false||!/^[0-9a-f]{64}$/.test(result.revision_digest)||
            !/^[0-9a-f]{64}$/.test(result.session_binding)||
-           JSON.stringify(result.excluded_item_ids)!==JSON.stringify(body.excluded_item_ids)){
+           JSON.stringify(result.excluded_item_ids)!==JSON.stringify(body.excluded_item_ids)||
+           JSON.stringify([...storedRenames(result.placement)].map(([id,name])=>id+"="+name).sort())!==JSON.stringify(body.renames)){
           clear();throw new Error("invalid_plan_result");
         }
-        proposal=result;display=result;accepted=body;dirty=false;render();
-      }catch(error){if(valid(stamp,selected,scan,scope)){invalidate(true);excluded=new Set();render();}throw error;}
+        proposal=result;display=result;accepted=body;renames=storedRenames(result.placement);dirty=false;render();
+      }catch(error){if(valid(stamp,selected,scan,scope)){invalidate(true);excluded=new Set();renames=new Map();render();}throw error;}
     });
   }
   async function save(){
@@ -185,7 +200,7 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
         requireBinding(result,selected,scan,scope);
         if(result.plan_persisted!==true||result.revision_digest!==body.revision_digest||
            !Number.isSafeInteger(result.id)||result.id<1)throw new Error("invalid_plan_result");
-        loaded={...loaded,id:result.id,status:"current_blocked"};display=result;excluded=new Set(result.excluded_item_ids);dirty=false;render();
+        loaded={...loaded,id:result.id,status:"current_blocked"};display=result;excluded=new Set(result.excluded_item_ids);renames=storedRenames(result.placement);dirty=false;render();
       }catch(error){if(valid(stamp,selected,scan,scope))clear();throw error;}
     });
   }
@@ -202,7 +217,7 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
     for(const side of ["before","after"])$("plan-tree-"+side).querySelectorAll("button").forEach(button=>{button.disabled=busy||active||!saved();});
   }
   $("plan-load").addEventListener("click",()=>run(load));
-  $("plan-targets").addEventListener("input",()=>{excluded=new Set();invalidate(true);render();renderJob();});
+  $("plan-targets").addEventListener("input",()=>{excluded=new Set();renames=new Map();invalidate(true);render();renderJob();});
   $("plan-form").addEventListener("submit",event=>{event.preventDefault();run(preview);});
   $("plan-save").addEventListener("click",()=>run(save));
   $("plan-tree-open").addEventListener("click",()=>run(()=>loadTree()));

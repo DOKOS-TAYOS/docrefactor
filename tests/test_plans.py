@@ -1,13 +1,16 @@
 """Immutable blocked draft revisions and current-evidence revalidation."""
 from __future__ import annotations
 
+import io
 import json
 import tempfile
 import unittest
 from pathlib import Path
+from contextlib import redirect_stdout, redirect_stderr
 from unittest.mock import patch
 
 from docrefactor import plans
+from docrefactor.cli import main
 from docrefactor.core import AuditError, load_config
 from docrefactor.demo import CONFIG, FIXTURE, initialize
 from docrefactor.inventory import scan
@@ -118,6 +121,95 @@ class PlanTests(unittest.TestCase):
         for invalid in ([item, item], ["unknown"]):
             with self.assertRaisesRegex(AuditError, "invalid_plan_exclusions"):
                 self.draft(previous_id=saved["id"], excluded_item_ids=invalid)
+
+    def test_candidate_rename_roundtrip_and_collision_recomputation(self) -> None:
+        original = self.draft()
+        self.assertEqual(self.draft(renames=[]), original)
+        self.assertNotIn("renames", original["placement"])
+        # A previously saved ordinary v1 draft must still reconstruct exactly.
+        old = self.save(original)
+        self.assertEqual(plans.current(self.cfg)["revision"], old)
+        candidates = {c["source_path"]: c for c in original["placement"]["candidates"]}
+        a = candidates["engineering/project-a/report.txt"]
+        b = candidates["engineering/project-b/report.txt"]
+        self.assertIn("candidate_target_collision", a["blockers"])
+        edits = [b["item_id"] + "=project-b-report.txt"]
+        renamed = self.draft(previous_id=old["id"], renames=edits)
+        by_id = {c["item_id"]: c for c in renamed["placement"]["candidates"]}
+        self.assertEqual(by_id[b["item_id"]]["target_path"], "empty/project-b-report.txt")
+        self.assertNotIn("candidate_target_collision", by_id[a["item_id"]]["blockers"])
+        self.assertNotIn("candidate_target_collision", by_id[b["item_id"]]["blockers"])
+        self.assertEqual(renamed["validation"]["actionable_count"], 0)
+        self.assertFalse(renamed["execution_authorized"])
+        with self.assertRaisesRegex(AuditError, "stale_plan_revision_preview"):
+            self.save(renamed, previous_id=old["id"])
+        collision = self.draft(previous_id=old["id"], renames=[b["item_id"]+"=report-copy.txt"])
+        self.assertIn("candidate_target_collision", next(c for c in collision["placement"]["candidates"]
+                      if c["item_id"] == b["item_id"])["blockers"])
+        saved = self.save(renamed, previous_id=old["id"], renames=edits)
+        self.assertEqual(plans.current(self.cfg)["revision"], saved)
+        projection = plans.tree(self.cfg, saved["revision_digest"], parent="empty")
+        self.assertIn("empty/project-b-report.txt", [item["relative_path"] for item in projection["after"]])
+        check = plans.preflight(self.cfg, saved["revision_digest"], confirmed=True)
+        self.assertIn("empty/project-b-report.txt", [item["target_path"] for item in check["operations"]])
+        self.assertEqual(check["actionable_count"], 0)
+        self.assertEqual(list((self.workspace / "copy/empty").iterdir()), [])
+        for path, value in FIXTURE.items():
+            self.assertEqual((self.workspace / "copy" / path).read_bytes(), value.encode("utf-8"))
+
+    def test_candidate_rename_validation_and_policy(self) -> None:
+        candidate = self.draft()["placement"]["candidates"][0]
+        item = candidate["item_id"]
+        for invalid in (
+            [item+"=../escape.txt"], [item+"=nested/name.txt"], [item+"=CON.txt"],
+            [item+"=other.md"], [item+"=other.txt", item+"=new.txt"],
+            [item+"="+candidate["source_path"].split("/")[-1]],
+            ["00000000-0000-0000-0000-000000000000=other.txt"],
+        ):
+            with self.subTest(invalid=invalid):
+                with self.assertRaisesRegex(AuditError, "invalid_plan_renames"):
+                    self.draft(renames=invalid)
+        # A selected destination must obey the same historical visibility and
+        # operation denials as a default placement. Never probe actual files.
+        self.path.write_text(CONFIG + '\n[[deny]]\noperation="read"\nkind="exact"\n'
+                             'pattern="empty/forbidden.txt"\n', encoding="utf-8")
+        self.cfg = load_config(self.path)
+        scan(self.cfg)
+        self.approve()
+        with self.assertRaisesRegex(AuditError, "placement_preview_abstained"):
+            self.draft(renames=[item+"=forbidden.txt"])
+        self.path.write_text(CONFIG + '\n[[deny]]\noperation="rename"\nkind="exact"\n'
+                             'pattern="empty/forbidden.txt"\n', encoding="utf-8")
+        self.cfg = load_config(self.path)
+        scan(self.cfg)
+        self.approve()
+        proposal = self.draft(renames=[item+"=forbidden.txt"])
+        chosen = next(c for c in proposal["placement"]["candidates"] if c["item_id"] == item)
+        self.assertIn("explicit_operation_denial", chosen["blockers"])
+        saved = self.save(proposal, renames=[item+"=forbidden.txt"])
+        inspection = plans.preflight(self.cfg, saved["revision_digest"], confirmed=True)
+        chosen = next(c for c in inspection["operations"] if c["item_id"] == item)
+        self.assertEqual(chosen["source_state"], "unverified")
+        self.assertEqual(chosen["target_state"], "unverified")
+
+    def test_candidate_rename_cli_exact_binding(self) -> None:
+        item = self.draft()["placement"]["candidates"][0]["item_id"]
+        rename = item + "=fictional-renamed.txt"
+
+        def invoke(command, *extra):
+            out, err = io.StringIO(), io.StringIO()
+            with redirect_stdout(out), redirect_stderr(err):
+                code = main([command, str(self.path), "--expected-scope", self.cfg.scope_digest,
+                             "--target", "records=empty", "--rename", rename, *extra])
+            return code, json.loads(out.getvalue() or err.getvalue())
+
+        code, proposal = invoke("plan-preview")
+        self.assertEqual(code, 0)
+        self.assertEqual(proposal, self.draft(renames=[rename]))
+        code, saved = invoke("plan-save", "--revision-digest", proposal["revision_digest"], "--confirm")
+        self.assertEqual(code, 0)
+        self.assertEqual(plans.current(self.cfg)["revision"], saved)
+        self.assertFalse(saved["execution_authorized"])
 
     def test_corrupted_saved_placement_never_returned(self) -> None:
         saved = self.save(self.draft())

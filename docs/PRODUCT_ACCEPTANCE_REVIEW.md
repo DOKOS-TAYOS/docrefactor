@@ -19,7 +19,7 @@ This is a requirements/evidence review of the current README, plan, acceptance a
 | FR-11 | Offline fictional gateway, consent, budget reservations/settlement, cache, revocation tests | Trusted workspace projection, actor/provider grants, real dispatch and actual billing acceptance; default zero |
 | FR-12 | Versioned guided declarations, categories/provenance, explicit re-entry | Real conversational onboarding and independent user acceptance |
 | FR-13 | Finite bilingual scoped query grammar, validated table/chart/graph/Markdown, no arbitrary execution | Actual natural language/model orchestration, secure retrieval and operator acceptance |
-| FR-14 | Approved extension taxonomy, naming assessment, deterministic candidate placement | Rich naming/placement rules, calibrated local model suggestions and meaningful minimal-move optimization |
+| FR-14 | Approved extension taxonomy, naming assessment, deterministic candidate placement; explicit per-candidate filename edits in current increment (CI pending) | Rich naming/placement rules, calibrated local model suggestions and meaningful minimal-move optimization |
 | FR-15 | Immutable blocked drafts, exclusions, paired paginated historical tree/search | General editing and executable operation status tied to immutable plan and approvals |
 | FR-16 | Historical digest-bound draft and explicit live metadata inspection | Complete live dry-run of permissions, dependencies, storage, collisions, recovery and independent execution approval |
 | FR-17 | Fixed fictional move/rollback with actual process interruption and restart tests | General independent narrow executor, rights, metadata preservation, durable directory operations, verified backup and rollback on authorized copy; no permanent deletion |
