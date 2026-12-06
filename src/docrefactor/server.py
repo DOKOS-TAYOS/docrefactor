@@ -39,6 +39,7 @@ from .reconcile import compare, history, materialize
 from .sources import status as source_status
 from .change_source import refresh_status, capabilities as change_capabilities
 from .organization import current as organization_current, revise as organization_revise, history as organization_history
+from .organization import preview_reentry, approve_reentry
 from .analytics import ask
 
 from .http_security import COOKIE, MAX_BODY, SESSION_SECONDS, SECURITY_HEADERS, LocalGuard, Sessions
@@ -49,7 +50,7 @@ from .api_models import (
     PolicyApprovalRequest,
     ExtractionRequest,
     MaterializeDeltaRequest,
-    ContextRevisionRequest,
+    ContextRevisionRequest, ContextReentryPreviewRequest, ContextReentryApprovalRequest,
     AskRequest,
     TaxonomyPreviewRequest, TaxonomyApprovalRequest,
     EvidenceRequest,
@@ -69,6 +70,7 @@ def create_app(config_path: Path, token: str, port: int = 8765) -> ASGIApp:
     load_config(config_path)
     sessions = Sessions(token)
     taxonomy_key = secrets.token_bytes(32)
+    context_reentry_key = secrets.token_bytes(32)
     analysis_lock = threading.Lock()
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -175,6 +177,28 @@ def create_app(config_path: Path, token: str, port: int = 8765) -> ASGIApp:
                 root_index=body.root, expected_scope=body.expected_scope,
                 previous_id=body.previous_id, withdrawn=body.withdrawn, confirmed=body.confirmed,
             )
+
+    def context_reentry_binding(csrf: str, digest: str) -> str:
+        message = b"context-reentry-v1:" + csrf.encode("ascii") + b":" + digest.encode("ascii")
+        return hmac.digest(context_reentry_key, message, "sha256").hex()
+
+    @app.post("/api/context/reentry/preview")
+    def context_reentry_preview(body: ContextReentryPreviewRequest, request: Request) -> dict[str, object]:
+        csrf = sessions.authenticate(request, write=True)
+        with analysis():
+            proposal = preview_reentry(config(), body.key, body.category, body.statement, body.provenance,
+                                       root_index=body.root, expected_scope=body.expected_scope)
+            return {**proposal, "session_binding": context_reentry_binding(csrf, str(proposal["approval_digest"]))}
+
+    @app.post("/api/context/reentry/approve")
+    def context_reentry_approval(body: ContextReentryApprovalRequest, request: Request) -> dict[str, object]:
+        csrf = sessions.authenticate(request, write=True)
+        with analysis():
+            if not hmac.compare_digest(body.session_binding, context_reentry_binding(csrf, body.approval_digest)):
+                raise AuditError("stale_context_reentry_session")
+            return approve_reentry(config(), body.key, body.category, body.statement, body.provenance,
+                                   body.approval_digest, root_index=body.root,
+                                   expected_scope=body.expected_scope, confirmed=body.confirmed)
 
     @app.get("/api/context/history")
     def context_history(request: Request, key: str, root: int = 0,

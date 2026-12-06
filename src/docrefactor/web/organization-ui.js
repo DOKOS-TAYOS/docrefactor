@@ -1,7 +1,27 @@
 // Scoped organization and query controller; shared session/operation gate is injected.
 export function createOrganizationUI({$, t, make, metric, api, analysis, run, renderJob, getOperation, getJob, getScanId, getLanguage}) {
   let organizationData=null,organizationEdit=null,organizationHistory=null,organizationEpoch=0,answerData=null;
+  let reentry=null,reentryBody=null,reentryEpoch=0;
+  function clearReentry(){
+    reentryEpoch++;reentry=null;reentryBody=null;
+    $("context-reentry-panel").hidden=true;
+    $("context-reentry-summary").replaceChildren();
+    $("context-reentry-digest").textContent="";
+    $("context-reentry-approve").disabled=true;
+  }
+  function renderReentry(){
+    if(!reentry)return;
+    const data=reentry;
+    $("context-reentry-panel").hidden=false;
+    $("context-reentry-summary").replaceChildren(
+      make("p",t("contextScope")+": "+data.scope_digest+" · "+t("source")+" #"+(data.root_index+1),"path"),
+      make("strong",data.entry_key+" · "+t("context_"+data.category)),
+      make("p",data.statement,"context-text"),
+      make("p",t("contextProvenance")+": "+data.provenance,"context-text"));
+    $("context-reentry-digest").textContent=data.approval_digest;
+  }
   function resetOrganizationEditor(){
+    clearReentry();
     organizationEdit=null;$("context-key").value="";$("context-key").readOnly=false;
     $("context-category").value="fact";$("context-category").disabled=false;
     $("context-statement").value="";$("context-provenance").value="";$("context-withdraw").hidden=true;
@@ -26,7 +46,7 @@ export function createOrganizationUI({$, t, make, metric, api, analysis, run, re
   }
   function editOrganization(entry){
     if(getOperation()!==null||getJob()?.state==="active")return;
-    organizationEdit=entry;$("context-key").value=entry.entry_key;$("context-key").readOnly=true;
+    clearReentry();organizationEdit=entry;$("context-key").value=entry.entry_key;$("context-key").readOnly=true;
     $("context-category").value=entry.category;$("context-category").disabled=true;
     $("context-statement").value=entry.statement;$("context-provenance").value=entry.provenance;
     $("context-withdraw").hidden=entry.withdrawn;renderJob();
@@ -38,6 +58,7 @@ export function createOrganizationUI({$, t, make, metric, api, analysis, run, re
     $("context-entries").replaceChildren(...(organizationData.entries.length?organizationData.entries.map(e=>contextCard(e,true)):[make("p",t("contextEmpty"))]));
     $("context-history-results").replaceChildren(...(organizationHistory?.entries||[]).map(e=>contextCard(e,true)));
     $("context-history-more").hidden=!organizationHistory?.next_after;
+    renderReentry();
   }
   function renderInterview(){
     const select=$("interview-topic"),previous=select.value,placeholder=make("option",t("interviewChoose"));placeholder.value="";
@@ -65,7 +86,66 @@ export function createOrganizationUI({$, t, make, metric, api, analysis, run, re
     await analysis(async()=>{
       const result=await api("/api/context?root="+root);
       if(stamp!==organizationEpoch||root!==Number($("root").value))return;
+      if(result.root_index!==root){clearOrganization();throw new Error("scope_changed");}
       organizationData=result;renderOrganization();
+    });
+  }
+  function reentryFields(){
+    return {root:Number($("root").value),key:$("context-key").value,category:$("context-category").value,
+      statement:$("context-statement").value,provenance:$("context-provenance").value,
+      expected_scope:organizationData.scope_digest};
+  }
+  function sameReentry(body){
+    if(!organizationData||organizationEdit)return false;
+    const current=reentryFields();
+    return Object.keys(body).every(key=>body[key]===current[key]);
+  }
+  async function previewReentry(){
+    if(getOperation()!==null||getJob()?.state==="active"||!organizationData||organizationEdit)return;
+    if(!$("context-form").reportValidity())return;
+    clearReentry();
+    const stamp=organizationEpoch,draftStamp=reentryEpoch,body=reentryFields();
+    await analysis(async()=>{
+      try{
+        const data=await api("/api/context/reentry/preview",body);
+        if(stamp!==organizationEpoch||draftStamp!==reentryEpoch||!sameReentry(body))return;
+        if(data.root_index!==body.root||data.scope_digest!==body.expected_scope||data.entry_key!==body.key||
+          data.category!==body.category||data.statement!==body.statement||data.provenance!==body.provenance||
+          data.previous_id!==null||data.context_persisted!==false||data.prior_scope_read!==false||
+          !/^[0-9a-f]{64}$/.test(data.approval_digest)||!/^[0-9a-f]{64}$/.test(data.session_binding)){
+          clearOrganization();throw new Error("stale_context_reentry_preview");
+        }
+        reentry=data;reentryBody=body;renderReentry();
+      }catch(error){
+        if(stamp===organizationEpoch&&draftStamp===reentryEpoch){
+          if(["stale_context_scope","stale_policy_revision"].includes(error.message))clearOrganization();
+          else clearReentry();
+        }
+        throw error;
+      }
+    });
+  }
+  async function approveReentry(){
+    if(getOperation()!==null||getJob()?.state==="active"||!reentry||!reentryBody)return;
+    if(!sameReentry(reentryBody)){clearReentry();renderJob();return;}
+    if(!window.confirm(t("contextReentryConfirm")))return;
+    const stamp=organizationEpoch,body={...reentryBody,approval_digest:reentry.approval_digest,
+      session_binding:reentry.session_binding,confirmed:true};
+    clearReentry();
+    await analysis(async()=>{
+      try{
+        await api("/api/context/reentry/approve",body);
+        const result=await api("/api/context?root="+body.root);
+        if(stamp!==organizationEpoch||body.root!==Number($("root").value))return;
+        if(result.root_index!==body.root||result.scope_digest!==body.expected_scope){
+          clearOrganization();throw new Error("scope_changed");
+        }
+        organizationData=result;organizationHistory=null;answerData=null;
+        renderAnswer();resetOrganizationEditor();renderOrganization();
+      }catch(error){
+        if(stamp===organizationEpoch)clearOrganization();
+        throw error;
+      }
     });
   }
   async function saveOrganization(withdrawn=false){
@@ -73,6 +153,7 @@ export function createOrganizationUI({$, t, make, metric, api, analysis, run, re
     if(withdrawn&&!organizationEdit)return;
     if(!$("context-provenance").value.trim()||(!withdrawn&&!$("context-statement").value.trim()))return;
     if(!window.confirm(t(withdrawn?"contextWithdrawConfirm":"contextConfirm")))return;
+    clearReentry();
     const root=Number($("root").value),stamp=organizationEpoch;
     const data={root,key:$("context-key").value,category:$("context-category").value,statement:withdrawn?"":$("context-statement").value,
       provenance:$("context-provenance").value,expected_scope:organizationData.scope_digest,previous_id:organizationEdit?.id||null,withdrawn,confirmed:true};
@@ -92,6 +173,9 @@ export function createOrganizationUI({$, t, make, metric, api, analysis, run, re
     await analysis(async()=>{
       const result=await api("/api/context/history?"+params);
       if(stamp!==organizationEpoch||root!==Number($("root").value)||key!==$("context-history-key").value)return;
+      if(result.root_index!==root||result.scope_digest!==organizationData.scope_digest){
+        clearOrganization();throw new Error("scope_changed");
+      }
       organizationHistory={...result,key};renderOrganization();
     });
   }
@@ -129,6 +213,9 @@ export function createOrganizationUI({$, t, make, metric, api, analysis, run, re
       answerData=result;renderAnswer();
     });
   }
+  $("context-form").addEventListener("input",()=>{clearReentry();renderJob();});
+  $("context-reentry-preview").addEventListener("click",()=>run(previewReentry));
+  $("context-reentry-approve").addEventListener("click",()=>run(approveReentry));
   $("context-load").addEventListener("click",()=>run(loadOrganization));
   $("context-form").addEventListener("submit",event=>{event.preventDefault();run(()=>saveOrganization(false));});
   $("context-reset").addEventListener("click",()=>{if(getOperation()===null){resetOrganizationEditor();renderJob();}});
@@ -141,6 +228,8 @@ export function createOrganizationUI({$, t, make, metric, api, analysis, run, re
   function updateControls(busy, active, lastReport) {
     $("context-load").disabled=busy||active;
     $("context-save").disabled=busy||active||!organizationData;
+    $("context-reentry-preview").disabled=busy||active||!organizationData||!!organizationEdit;
+    $("context-reentry-approve").disabled=busy||active||!reentry;
     $("interview-topic").disabled=busy||active||!organizationData;
     $("context-withdraw").disabled=busy||active||!organizationEdit;
     $("context-history-load").disabled=busy||active||!organizationData;

@@ -109,6 +109,18 @@ Object.assign(words.es,{
   namingCoverage:"Los recuentos pueden solaparse. Las entradas omitidas no se evalúan; ni siquiera los metadatos completos prueban el cumplimiento o el acceso en vivo.",
   namingNoFiles:"No se han evaluado archivos permitidos"
 });
+Object.assign(words.en,{
+  contextReentryPreview:"Preview manual re-entry",contextReentryTitle:"Exact re-entry proposal",
+  contextReentryHint:"After a scope change, enter a declaration manually. No prior-scope content is retrieved. Re-entry requires a new key in this scope and source.",
+  contextReentryApprove:"Approve exact re-entry",
+  contextReentryConfirm:"Record the exact displayed declaration in this source and scope? It does not import history, verify facts or grant permission."
+});
+Object.assign(words.es,{
+  contextReentryPreview:"Previsualizar reintroducción manual",contextReentryTitle:"Propuesta exacta de reintroducción",
+  contextReentryHint:"Tras un cambio de ámbito, introduce manualmente la declaración. No se recupera contenido del ámbito anterior. La reintroducción requiere una clave nueva en este ámbito y origen.",
+  contextReentryApprove:"Aprobar reintroducción exacta",
+  contextReentryConfirm:"¿Registrar la declaración exacta mostrada en este origen y ámbito? No importa historial, verifica hechos ni concede permisos."
+});
 export function translateKey(language, key) {
   return words[language]?.[key] || key;
 }

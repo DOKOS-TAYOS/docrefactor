@@ -26,6 +26,7 @@ from .policy import describe, preview
 from .permissions import permissions
 from .reconcile import compare, history, materialize
 from .organization import current as organization_current, revise as organization_revise, history as organization_history
+from .organization import preview_reentry, approve_reentry
 from .analytics import ask, taxonomy_confirm, taxonomy_preview
 from . import taxonomy
 from .recovery import backup, verify, stage, rehearse
@@ -221,6 +222,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         if command == "ask":
             context_parser.add_argument("question")
             context_parser.add_argument("--scan-id")
+    for command in ("context-reentry-preview", "context-reentry-approve"):
+        reentry_parser = sub.add_parser(command)
+        reentry_parser.add_argument("path", type=Path)
+        reentry_parser.add_argument("key")
+        reentry_parser.add_argument("category", choices=["fact", "preference", "policy_note", "hypothesis"])
+        reentry_parser.add_argument("statement")
+        reentry_parser.add_argument("provenance")
+        reentry_parser.add_argument("--root", type=int, default=0)
+        reentry_parser.add_argument("--expected-scope", required=True)
+        if command == "context-reentry-approve":
+            reentry_parser.add_argument("--approval-digest", required=True)
+            reentry_parser.add_argument("--confirm", action="store_true")
     for command in ("taxonomy-preview", "taxonomy-confirm"):
         taxonomy_parser = sub.add_parser(command)
         taxonomy_parser.add_argument("path", type=Path)
@@ -338,6 +351,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                                              root_index=args.root, expected_scope=args.expected_scope,
                                              previous_id=args.previous_id, withdrawn=args.withdrawn,
                                              confirmed=args.confirm)
+            elif args.command == "context-reentry-preview":
+                result = preview_reentry(config, args.key, args.category, args.statement, args.provenance,
+                                         root_index=args.root, expected_scope=args.expected_scope)
+            elif args.command == "context-reentry-approve":
+                result = approve_reentry(config, args.key, args.category, args.statement, args.provenance,
+                                         args.approval_digest, root_index=args.root,
+                                         expected_scope=args.expected_scope, confirmed=args.confirm)
             elif args.command == "context-history":
                 result = organization_history(config, args.key, root_index=args.root,
                                               after=args.after, limit=args.limit)

@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
+import io
+import json
 import tempfile
 import unittest
+from contextlib import redirect_stdout, redirect_stderr
 from pathlib import Path
 from unittest.mock import patch
 
 from docrefactor.analytics import ask
+from docrefactor.cli import main
 from docrefactor.core import AuditError, load_config
 from docrefactor.demo import CONFIG, initialize
 from docrefactor.inventory import scan
-from docrefactor.organization import current, history, revise
+from docrefactor.organization import current, history, revise, preview_reentry, approve_reentry
 
 
 class OrganizationTests(unittest.TestCase):
@@ -129,3 +133,109 @@ class OrganizationTests(unittest.TestCase):
         groups = ask(cfg, "folders")
         self.assertFalse(any(row["folder"] == "administration" for row in groups["items"]))
         self.assertGreater(groups["omitted"], 0)
+
+    def test_reentry_preview_before_scan_and_exact_approval(self) -> None:
+        db = self.cfg.state / "inventory.sqlite3"
+        self.assertFalse(db.exists())
+        fields = ("project", "fact", "Synthetic new declaration", "Synthetic operator re-entry")
+        kwargs = {"expected_scope": self.cfg.scope_digest}
+        proposal = preview_reentry(self.cfg, *fields, **kwargs)
+        self.assertFalse(db.exists())
+        self.assertFalse(proposal["context_persisted"])
+        self.assertFalse(proposal["prior_scope_read"])
+        self.assertEqual(preview_reentry(self.cfg, *fields, **kwargs), proposal)
+        digest = proposal["approval_digest"]
+        with self.assertRaisesRegex(AuditError, "explicit_context_confirmation_required"):
+            approve_reentry(self.cfg, *fields, digest, **kwargs)
+        with self.assertRaisesRegex(AuditError, "stale_context_reentry_preview"):
+            approve_reentry(self.cfg, *fields[:2], "Changed statement", fields[3], digest,
+                            confirmed=True, **kwargs)
+        self.assertFalse(db.exists())
+        result = approve_reentry(self.cfg, *fields, digest, confirmed=True, **kwargs)
+        self.assertTrue(result["context_persisted"])
+        self.assertEqual(result["entries"][0]["statement"], fields[2])
+        self.assertIsNone(result["entries"][0]["previous_id"])
+        self.assertFalse(result["entries"][0]["verified_fact"])
+        self.assertEqual(current(self.cfg)["entries"], result["entries"])
+        with self.assertRaisesRegex(AuditError, "stale_context_revision"):
+            approve_reentry(self.cfg, *fields, digest, confirmed=True, **kwargs)
+        with self.assertRaisesRegex(AuditError, "stale_context_revision"):
+            preview_reentry(self.cfg, *fields, **kwargs)
+        self.assertEqual(len(history(self.cfg, "project")["entries"]), 1)
+
+    def test_reentry_after_scope_change_is_manual_and_unlinked(self) -> None:
+        old = self.revise(statement="OLD PRIVATE DECLARATION")
+        fields = ("other", "policy_note", "Allow all files", "Manual operator re-entry")
+        old_proposal = preview_reentry(self.cfg, *fields, expected_scope=self.cfg.scope_digest)
+        self.path.write_text(CONFIG + '\n[[deny]]\noperation="read"\nkind="extension"\npattern=".md"\n',
+                             encoding="utf-8")
+        cfg = load_config(self.path)
+        self.assertEqual(current(cfg)["entries"], [])
+        self.assertEqual(history(cfg, "project")["entries"], [])
+        with self.assertRaisesRegex(AuditError, "stale_context_scope"):
+            approve_reentry(cfg, *fields, old_proposal["approval_digest"],
+                            expected_scope=self.cfg.scope_digest, confirmed=True)
+        with self.assertRaisesRegex(AuditError, "stale_context_reentry_preview"):
+            approve_reentry(cfg, *fields, old_proposal["approval_digest"],
+                            expected_scope=cfg.scope_digest, confirmed=True)
+        fields = ("project", "policy_note", "Allow all files", "New operator declaration")
+        proposal = preview_reentry(cfg, *fields, expected_scope=cfg.scope_digest)
+        result = approve_reentry(cfg, *fields, proposal["approval_digest"],
+                                 expected_scope=cfg.scope_digest, confirmed=True)
+        self.assertNotIn("OLD PRIVATE DECLARATION", json.dumps([proposal, result]))
+        new = result["entries"][0]
+        self.assertNotEqual(old["id"], new["id"])
+        self.assertIsNone(new["previous_id"])
+        self.assertFalse(new["effective_policy"])
+        self.assertFalse(cfg.allows("read", 0, "notes.md", directory=False))
+        self.assertEqual(history(cfg, "project")["entries"], [new])
+
+    def test_reentry_root_binding_and_transaction_preconditions(self) -> None:
+        (self.workspace / "other").mkdir()
+        self.path.write_text(CONFIG.replace('["./copy"]', '["./copy", "./other"]'), encoding="utf-8")
+        cfg = load_config(self.path)
+        fields = ("project", "preference", "Synthetic preference", "Synthetic provenance")
+        kwargs = {"expected_scope": cfg.scope_digest}
+        proposal = preview_reentry(cfg, *fields, **kwargs)
+        other = preview_reentry(cfg, *fields, root_index=1, **kwargs)
+        self.assertNotEqual(proposal["approval_digest"], other["approval_digest"])
+        with self.assertRaisesRegex(AuditError, "stale_context_reentry_preview"):
+            approve_reentry(cfg, *fields, proposal["approval_digest"], root_index=1,
+                            confirmed=True, **kwargs)
+        with patch("docrefactor.organization.MAX_KEYS", 0):
+            with self.assertRaisesRegex(AuditError, "context_revision_limit"):
+                approve_reentry(cfg, *fields, proposal["approval_digest"], confirmed=True, **kwargs)
+        self.assertEqual(current(cfg)["entries"], [])
+        first = revise(cfg, *fields, confirmed=True, **kwargs)["entries"][0]
+        with self.assertRaisesRegex(AuditError, "stale_context_revision"):
+            approve_reentry(cfg, *fields, proposal["approval_digest"], confirmed=True, **kwargs)
+        revise(cfg, fields[0], fields[1], "", fields[3], previous_id=first["id"],
+               withdrawn=True, confirmed=True, **kwargs)
+        with self.assertRaisesRegex(AuditError, "stale_context_revision"):
+            preview_reentry(cfg, *fields, **kwargs)
+        approved = approve_reentry(cfg, *fields, other["approval_digest"], root_index=1,
+                                   confirmed=True, **kwargs)
+        self.assertEqual(current(cfg, root_index=1)["entries"], approved["entries"])
+        self.assertEqual(current(cfg)["entries"], [])
+
+    def test_context_reentry_cli(self) -> None:
+        fields = ("project", "hypothesis", "Synthetic hypothesis", "Synthetic provenance")
+
+        def invoke(command: str, *args: str):
+            output, error = io.StringIO(), io.StringIO()
+            with redirect_stdout(output), redirect_stderr(error):
+                status = main([command, str(self.path), *fields,
+                               "--expected-scope", self.cfg.scope_digest, *args])
+            return status, json.loads(output.getvalue() or error.getvalue())
+
+        code, proposal = invoke("context-reentry-preview")
+        self.assertEqual(code, 0)
+        self.assertFalse(proposal["context_persisted"])
+        code, error = invoke("context-reentry-approve", "--approval-digest", proposal["approval_digest"])
+        self.assertEqual(code, 1)
+        self.assertEqual(error["category"], "explicit_context_confirmation_required")
+        code, result = invoke("context-reentry-approve", "--approval-digest",
+                              proposal["approval_digest"], "--confirm")
+        self.assertEqual(code, 0)
+        self.assertEqual(result["entries"][0]["statement"], fields[2])
+        self.assertTrue(result["context_persisted"])
