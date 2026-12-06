@@ -394,12 +394,16 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(status, 200, body)
         proposal = json.loads(body)
         request["excluded_item_ids"] = [proposal["placement"]["candidates"][0]["item_id"]]
+        renamed_item = proposal["placement"]["candidates"][1]["item_id"]
+        request["renames"] = [renamed_item + "=fictional-edited.txt"]
+        self.assertEqual(self.request(route, "POST", {**request, "renames": [renamed_item + "=../outside.txt"]})[0], 409)
         status, _, body = self.request(route, "POST", request)
         self.assertEqual(status, 200, body)
         proposal = json.loads(body)
         approval = {**request, "revision_digest": proposal["revision_digest"],
                     "session_binding": proposal["session_binding"], "confirmed": True}
         self.assertEqual(self.request(save, "POST", {**approval, "excluded_item_ids": []})[0], 409)
+        self.assertEqual(self.request(save, "POST", {**approval, "renames": []})[0], 409)
         self.assertEqual(self.request(save, "POST", {**approval, "confirmed": False})[0], 409)
         self.assertEqual(self.request("/api/logout", "POST", {})[0], 200)
         self.login()
@@ -418,6 +422,7 @@ class ApiTests(unittest.TestCase):
         projected = json.loads(self.request(tree)[2])
         self.assertEqual(projected["before_count"], 0)
         self.assertEqual(projected["after_count"], 3)
+        self.assertIn("empty/fictional-edited.txt", [item["relative_path"] for item in projected["after"]])
         inspect = {"revision_digest": digest, "confirmed": True}
         self.assertEqual(self.request("/api/plans/preflight", "POST", inspect, csrf=False)[0], 403)
         self.assertEqual(self.request("/api/plans/preflight", "POST", {**inspect, "confirmed": False})[0], 409)
