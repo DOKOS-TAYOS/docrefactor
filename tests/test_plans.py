@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import io
 import json
+import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -271,6 +273,55 @@ class PlanTests(unittest.TestCase):
         self.assertEqual((root / "empty/report.txt").read_bytes(), b"conflict")
         self.assertFalse(changed["execution_authorized"])
 
+    @unittest.skipUnless(sys.platform == "linux", "Linux effective-ID access observations")
+    def test_native_process_access_on_synthetic_copy(self) -> None:
+        if os.geteuid() == 0 or os.access not in os.supports_effective_ids or os.access not in os.supports_follow_symlinks:
+            self.skipTest("nonprivileged effective-ID access unavailable")
+        root = self.workspace / "copy"
+        destination = root / "empty"
+        original = root / "administration/registro.txt"
+        self.addCleanup(destination.chmod, destination.stat().st_mode & 0o777)
+        self.addCleanup(original.chmod, original.stat().st_mode & 0o777)
+        original.chmod(0o000)
+        destination.chmod(0o500)
+        scan(self.cfg)
+        self.approve()
+        saved = self.save(self.draft())
+        report = plans.preflight(self.cfg, saved["revision_digest"], confirmed=True)
+        chosen = next(op for op in report["operations"] if op["source_path"] == "administration/registro.txt")
+        access = chosen["process_access"]
+        self.assertEqual(access["status"], "observed")
+        self.assertEqual(access["source_read"], "not_confirmed")
+        self.assertEqual(access["source_parent_write_search"], "observed_allowed")
+        self.assertEqual(access["target_parent_write_search"], "not_confirmed")
+        self.assertFalse(report["effective_rights_verified"])
+        self.assertFalse(report["execution_authorized"])
+        self.assertEqual(report["actionable_count"], 0)
+        self.assertEqual(list(destination.iterdir()), [])
+        original.chmod(0o600)
+        destination.chmod(0o700)
+        scan(self.cfg)
+        self.approve()
+        saved = self.save(self.draft(previous_id=saved["id"]), previous_id=saved["id"])
+        report = plans.preflight(self.cfg, saved["revision_digest"], confirmed=True)
+        access = next(op["process_access"] for op in report["operations"]
+                      if op["source_path"] == "administration/registro.txt")
+        self.assertEqual(access["status"], "observed")
+        self.assertEqual(access["source_read"], "observed_allowed")
+        self.assertEqual(access["target_parent_write_search"], "observed_allowed")
+        self.assertEqual(report["actionable_count"], 0)
+        self.assertEqual(original.read_bytes(), FIXTURE["administration/registro.txt"].encode("utf-8"))
+
+    def test_process_access_not_attempted_for_unverified_source(self) -> None:
+        saved = self.save(self.draft())
+        for relative in FIXTURE:
+            if relative.endswith(".txt"):
+                (self.workspace / "copy" / relative).write_bytes(b"changed synthetic revision")
+        with patch("docrefactor.plans._process_access", side_effect=AssertionError("unexpected access probe")):
+            report = plans.preflight(self.cfg, saved["revision_digest"], confirmed=True)
+        self.assertTrue(all(op["process_access"]["status"] == "not_evaluated" for op in report["operations"]))
+        self.assertFalse(report["effective_rights_verified"])
+
     def test_preflight_denial_never_probes_paths(self) -> None:
         self.path.write_text(CONFIG + '\n[[deny]]\noperation="move"\nkind="subtree"\npattern="empty"\n',
                              encoding="utf-8")
@@ -281,6 +332,7 @@ class PlanTests(unittest.TestCase):
         with patch("docrefactor.plans.verified_path", side_effect=AssertionError("unexpected path probe")):
             result = plans.preflight(self.cfg, saved["revision_digest"], confirmed=True)
         self.assertTrue(all(item["source_state"] == "unverified" for item in result["operations"]))
+        self.assertTrue(all(item["process_access"]["status"] == "not_evaluated" for item in result["operations"]))
         self.assertEqual(result["actionable_count"], 0)
 
     def test_bounds_and_retention_and_backup(self) -> None:
