@@ -23,7 +23,7 @@ from .storage import SCHEMA_VERSION, _migrate, assert_policy_current, database
 
 DB_NAME = "inventory.sqlite3"
 MANIFEST = "manifest.json"
-READABLE_BACKUP_SCHEMAS = frozenset({10, 11, SCHEMA_VERSION})
+READABLE_BACKUP_SCHEMAS = frozenset({10, 11, 12, SCHEMA_VERSION})
 MAX_BYTES = 512 * 1024**2
 MAX_MANIFEST = 8192
 MAX_SECONDS = 60
@@ -288,6 +288,8 @@ def _logical_snapshot(db: sqlite3.Connection, version: int) -> dict[str, tuple[i
     expected = V10_TABLES | ({"scan_events"} if version >= 11 else set())
     if version >= 12:
         expected = expected | {"extraction_batches", "extraction_batch_items"}
+    if version >= 13:
+        expected = expected | {"taxonomy_revisions"}
     objects = db.execute(
         "SELECT type,name FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'"
     ).fetchall()
@@ -355,6 +357,8 @@ def rehearse(config: Config, directory: Path, destination: Path, manifest_sha256
         if original_version < 12 and any(after[name][0] != 0 for name in
                                          ("extraction_batches", "extraction_batch_items")):
             raise AuditError("migration_invented_extraction_batches")
+        if original_version < 13 and after["taxonomy_revisions"][0] != 0:
+            raise AuditError("migration_invented_taxonomy_revisions")
         if version != SCHEMA_VERSION or revision != verified["managed_revision"]:
             raise AuditError("migration_preservation_failed")
     _sync(target)

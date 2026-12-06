@@ -11,7 +11,7 @@ from typing import Iterator
 
 from .core import AuditError, Config, PolicyRule, is_link, parse_policies, plain_directory
 
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 SCHEMA = """
 CREATE TABLE scans (
     id TEXT PRIMARY KEY, started_at TEXT NOT NULL, finished_at TEXT,
@@ -243,6 +243,29 @@ CREATE TABLE extraction_batch_items (
 """
 
 
+TAXONOMY_SCHEMA = """
+CREATE TABLE taxonomy_revisions (
+    id INTEGER PRIMARY KEY,
+    scope_digest TEXT NOT NULL,
+    source_id TEXT NOT NULL,
+    scan_id TEXT NOT NULL REFERENCES scans(id),
+    previous_id INTEGER REFERENCES taxonomy_revisions(id),
+    contract_version INTEGER NOT NULL CHECK(contract_version=1),
+    rules_json TEXT NOT NULL,
+    naming_json TEXT NOT NULL,
+    report_digest TEXT,
+    approval_digest TEXT NOT NULL UNIQUE,
+    actor TEXT NOT NULL,
+    recorded_at TEXT NOT NULL,
+    withdrawn INTEGER NOT NULL CHECK(withdrawn IN (0,1)),
+    CHECK((withdrawn=1 AND report_digest IS NULL)
+       OR (withdrawn=0 AND report_digest IS NOT NULL))
+);
+CREATE INDEX taxonomy_scope ON taxonomy_revisions(scope_digest,source_id,id);
+CREATE INDEX taxonomy_scan ON taxonomy_revisions(scan_id);
+"""
+
+
 def _apply_schema(connection: sqlite3.Connection, script: str) -> None:
     for statement in script.split(";"):
         if statement.strip():
@@ -296,6 +319,9 @@ def _migrate(connection: sqlite3.Connection) -> None:
         if version == 11:
             _apply_schema(connection, EXTRACTION_BATCH_SCHEMA)
             version = 12
+        if version == 12:
+            _apply_schema(connection, TAXONOMY_SCHEMA)
+            version = 13
         if version != SCHEMA_VERSION:
             raise AuditError("unsupported_db_version")
         if original_version != SCHEMA_VERSION:
@@ -341,7 +367,7 @@ def read_managed_policies(config: Config) -> tuple[int, tuple[PolicyRule, ...]]:
         version = db.execute("PRAGMA user_version").fetchone()[0]
         if version in {0, 1, 2, 3}:
             return 0, ()
-        if version not in {4, 5, 6, 7, 8, 9, 10, 11, SCHEMA_VERSION}:
+        if version not in {4, 5, 6, 7, 8, 9, 10, 11, 12, SCHEMA_VERSION}:
             raise AuditError("unsupported_db_version")
         rows = db.execute(
             "SELECT id,root_binding,rule_json FROM policy_revisions ORDER BY id LIMIT 257"

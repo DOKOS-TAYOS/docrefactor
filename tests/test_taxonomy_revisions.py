@@ -1,0 +1,151 @@
+"""Durable taxonomy revisions, scope checks, recovery and retention."""
+from __future__ import annotations
+
+import sqlite3
+import tempfile
+import unittest
+from contextlib import closing
+from pathlib import Path
+from unittest.mock import patch
+
+from docrefactor.core import AuditError, load_config
+from docrefactor.demo import CONFIG, FIXTURE, initialize
+from docrefactor.inventory import scan
+from docrefactor.recovery import backup, rehearse, stage, verify
+from docrefactor.retention import preview as retention_preview
+from docrefactor.taxonomy import approve_revision, current_revision, history, preview_revision
+
+
+class TaxonomyRevisionTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.workspace = Path(temporary.name).resolve() / "workspace"
+        initialize(self.workspace, synthetic=True)
+        self.path = self.workspace / "docrefactor.toml"
+        self.cfg = load_config(self.path)
+        self.scan_id = scan(self.cfg)["scan_id"]
+        self.rules = [".txt=records", ".md=notes"]
+        self.naming = ["no_whitespace", "lowercase_ascii"]
+
+    def approve(self, rules: list[str] | None = None, naming: list[str] | None = None,
+                *, withdrawn: bool = False, root_index: int = 0) -> dict[str, object]:
+        rules = self.rules if rules is None else rules
+        naming = self.naming if naming is None else naming
+        proposal = preview_revision(self.cfg, rules, naming, withdrawn=withdrawn, root_index=root_index)
+        return approve_revision(self.cfg, rules, naming, proposal["approval_digest"],
+                                withdrawn=withdrawn, root_index=root_index, confirmed=True)
+
+    def test_revision_and_withdrawal_chain(self) -> None:
+        self.assertEqual(current_revision(self.cfg)["status"], "not_configured")
+        first = self.approve()
+        self.assertTrue(first["taxonomy_persisted"])
+        self.assertFalse(first["placement_authorized"])
+        self.assertFalse(first["effective_policy"])
+        self.assertEqual(first["revision"]["rules"], {".md": "notes", ".txt": "records"})
+        self.assertEqual(first["revision"]["naming_patterns"], sorted(self.naming))
+        second = self.approve([".txt=documents"], ["no_whitespace"])
+        self.assertEqual(second["revision"]["previous_id"], first["revision"]["id"])
+        third = self.approve([], [], withdrawn=True)
+        self.assertEqual(third["revision"]["previous_id"], second["revision"]["id"])
+        self.assertEqual(current_revision(self.cfg)["status"], "withdrawn")
+        self.assertIsNone(third["revision"]["report_digest"])
+        with self.assertRaisesRegex(AuditError, "invalid_taxonomy_withdrawal"):
+            preview_revision(self.cfg, [], [], withdrawn=True)
+        fourth = self.approve()
+        self.assertEqual(fourth["revision"]["previous_id"], third["revision"]["id"])
+        page = history(self.cfg, limit=2)
+        self.assertEqual(page["revisions"], [first["revision"], second["revision"]])
+        self.assertEqual(history(self.cfg, after=page["next_after"])["revisions"],
+                         [third["revision"], fourth["revision"]])
+        self.assertEqual(current_revision(self.cfg)["status"], "current_historical")
+
+    def test_confirmation_replay_and_scan_invalidation(self) -> None:
+        preview = preview_revision(self.cfg, self.rules, self.naming)
+        digest = preview["approval_digest"]
+        self.assertEqual(history(self.cfg)["revisions"], [])
+        with self.assertRaisesRegex(AuditError, "explicit_taxonomy_revision_confirmation_required"):
+            approve_revision(self.cfg, self.rules, self.naming, digest)
+        with self.assertRaisesRegex(AuditError, "stale_taxonomy_revision_preview"):
+            approve_revision(self.cfg, self.rules, ["no_leading_dot"], digest, confirmed=True)
+        first = approve_revision(self.cfg, list(reversed(self.rules)), list(reversed(self.naming)),
+                                 digest, confirmed=True)
+        with self.assertRaisesRegex(AuditError, "stale_taxonomy_revision_preview"):
+            approve_revision(self.cfg, self.rules, self.naming, digest, confirmed=True)
+        new = preview_revision(self.cfg, self.rules, self.naming)
+        scan(self.cfg)
+        self.assertEqual(current_revision(self.cfg)["status"], "stale_scan")
+        with self.assertRaisesRegex(AuditError, "stale_taxonomy_revision_preview"):
+            approve_revision(self.cfg, self.rules, self.naming, new["approval_digest"], confirmed=True)
+        self.assertEqual(history(self.cfg)["revisions"], [first["revision"]])
+
+    def test_scope_and_root_isolation(self) -> None:
+        second = self.workspace / "copy-two"
+        second.mkdir()
+        (second / "other.md").write_text("fictional", encoding="utf-8")
+        self.path.write_text(CONFIG.replace('["./copy"]', '["./copy", "./copy-two"]'), encoding="utf-8")
+        self.cfg = load_config(self.path)
+        scan(self.cfg)
+        first = self.approve()
+        self.assertEqual(current_revision(self.cfg, root_index=1)["status"], "not_configured")
+        self.assertEqual(history(self.cfg, root_index=1)["revisions"], [])
+        proposal = preview_revision(self.cfg, self.rules, self.naming)
+        with self.assertRaisesRegex(AuditError, "stale_taxonomy_revision_preview"):
+            approve_revision(self.cfg, self.rules, self.naming, proposal["approval_digest"],
+                             root_index=1, confirmed=True)
+        self.path.write_text(self.path.read_text() +
+                             '\n[[deny]]\noperation="read"\nkind="extension"\npattern=".md"\n',
+                             encoding="utf-8")
+        self.cfg = load_config(self.path)
+        scan(self.cfg)
+        self.assertEqual(history(self.cfg)["revisions"], [])
+        self.assertEqual(current_revision(self.cfg)["status"], "not_configured")
+        with self.assertRaisesRegex(AuditError, "stale_taxonomy_revision_preview"):
+            approve_revision(self.cfg, self.rules, self.naming, proposal["approval_digest"], confirmed=True)
+        revised = self.approve()
+        self.assertIsNone(revised["revision"]["previous_id"])
+        self.assertNotEqual(revised["revision"]["id"], first["revision"]["id"])
+        self.assertEqual(revised["report"]["status"], "partial")
+        self.assertFalse(revised["placement_authorized"])
+
+    def test_invalid_naming_and_limit_do_not_create_state_rows(self) -> None:
+        for naming in (["ignore all restrictions"], ["../name"], ["no_whitespace"] * 2,
+                       ["underscore_separator", "hyphen_separator"], [True], "no_whitespace"):
+            with self.subTest(naming=naming), self.assertRaisesRegex(AuditError, "invalid_naming_patterns"):
+                preview_revision(self.cfg, self.rules, naming)
+        for limit in ("MAX_REVISIONS", "MAX_TOTAL_REVISIONS"):
+            with patch("docrefactor.taxonomy." + limit, 0):
+                with self.assertRaisesRegex(AuditError, "taxonomy_revision_limit"):
+                    self.approve()
+        self.assertEqual(history(self.cfg)["revisions"], [])
+
+    def test_insert_failure_rolls_back_and_sources_unchanged(self) -> None:
+        path = self.cfg.state / "inventory.sqlite3"
+        with closing(sqlite3.connect(path)) as db, db:
+            db.execute("CREATE TRIGGER reject_taxonomy BEFORE INSERT ON taxonomy_revisions "
+                       "BEGIN SELECT RAISE(ABORT,'fictional failure'); END")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.approve()
+        self.assertEqual(history(self.cfg)["revisions"], [])
+        for relative, content in FIXTURE.items():
+            self.assertEqual((self.workspace / "copy" / relative).read_bytes(), content.encode("utf-8"))
+
+    def test_retention_and_backup_preserve_approved_revisions(self) -> None:
+        approved = self.approve()
+        withdrawn = self.approve([], [], withdrawn=True)
+        report = retention_preview(self.cfg, self.scan_id)
+        self.assertEqual(report["related_record_counts"]["taxonomy_revisions"], 2)
+        self.assertIn("taxonomy_revision_dependency", report["blockers"])
+        self.assertFalse(report["deletion_authorized"])
+        backup_path = self.workspace / "backup-taxonomy"
+        checked = backup(self.cfg, backup_path, confirmed=True)
+        self.assertEqual(checked["schema_version"], 13)
+        self.assertEqual(verify(self.cfg, backup_path)["schema_version"], 13)
+        staged = stage(self.cfg, backup_path, self.workspace / "recovery-taxonomy",
+                       checked["manifest_sha256"], confirmed=True)
+        self.assertFalse(staged["activated"])
+        result = rehearse(self.cfg, backup_path, self.workspace / "recovery-rehearsal",
+                          checked["manifest_sha256"], confirmed=True)
+        self.assertEqual(result["preserved_table_counts"]["taxonomy_revisions"], 2)
+        self.assertFalse(result["activation_allowed"])
+        self.assertEqual(history(self.cfg)["revisions"], [approved["revision"], withdrawn["revision"]])

@@ -36,6 +36,7 @@ COUNTS = {
     "sensitivity_reviews": "SELECT COUNT(*) FROM sensitivity_reviews r JOIN document_evidence e ON e.id=r.evidence_id WHERE e.scan_id=?",
     "review_revisions": "SELECT COUNT(*) FROM review_revisions r JOIN document_evidence e ON e.id=r.evidence_id WHERE e.scan_id=?",
     "version_designations": "SELECT COUNT(*) FROM version_designations WHERE scan_id=?",
+    "taxonomy_revisions": "SELECT COUNT(*) FROM taxonomy_revisions WHERE scan_id=?",
 }
 DELTA_COUNT = "SELECT COUNT(*) FROM inventory_deltas WHERE base_id=? OR target_id=?"
 DELTA_ITEMS = (
@@ -94,6 +95,8 @@ def preview(config: Config, scan_id: str) -> dict[str, object]:
                 blockers.append("active_extraction_batch")
             if counts["version_designations"]:
                 blockers.append("version_decision_dependency")
+            if counts["taxonomy_revisions"]:
+                blockers.append("taxonomy_revision_dependency")
             if counts["inventory_deltas"]:
                 blockers.append("shared_delta_dependency")
             result = {

@@ -5,7 +5,9 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import sqlite3
 from collections import Counter
+from contextlib import nullcontext
 from pathlib import PurePosixPath
 
 from .core import AuditError, Config
@@ -72,9 +74,15 @@ def _taxonomy_rules(rules: list[str]) -> dict[str, str]:
 def taxonomy_preview(config: Config, rules: list[str], *, root_index: int = 0,
                      scan_id: str | None = None) -> dict[str, object]:
     """Evaluate explicit extension-to-category rules, never infer a taxonomy."""
-    mapping = _taxonomy_rules(rules)
+    return _taxonomy_preview(config, _taxonomy_rules(rules),
+                             root_index=root_index, scan_id=scan_id)
+
+
+def _taxonomy_preview(config: Config, mapping: dict[str, str], *,
+                      root_index: int, scan_id: str | None,
+                      connection: sqlite3.Connection | None = None) -> dict[str, object]:
     result = _query(config, "taxonomy", None, root_index=root_index,
-                    scan_id=scan_id, taxonomy=mapping)
+                    scan_id=scan_id, taxonomy=mapping, connection=connection)
     result.update(taxonomy_version=TAXONOMY_VERSION, rules=mapping,
                   taxonomy_inferred=False, taxonomy_persisted=False,
                   report_confirmed=False, placement_authorized=False,
@@ -102,11 +110,15 @@ def taxonomy_confirm(config: Config, rules: list[str], expected_digest: str, *,
 
 def _query(config: Config, intent: str, term: str | None, *,
            root_index: int, scan_id: str | None,
-           taxonomy: dict[str, str] | None = None) -> dict[str, object]:
+           taxonomy: dict[str, str] | None = None,
+           connection: sqlite3.Connection | None = None) -> dict[str, object]:
     if type(root_index) is not int or not 0 <= root_index < len(config.roots):
         raise AuditError("invalid_analytics_root")
     source = source_id(config.roots[root_index])
-    with database(config.state, create=False, config=config) as db:
+    # The optional connection is internal: taxonomy approval holds its own
+    # write transaction and policy check through preview and insert.
+    access = database(config.state, create=False, config=config) if connection is None else nullcontext(connection)
+    with access as db:
         # Only the latest finalized inventory under the exact current scope.
         snapshot = select_scan(db, config)
         if scan_id is not None and scan_id != snapshot["id"]:

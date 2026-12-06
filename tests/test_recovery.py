@@ -128,6 +128,7 @@ class RecoveryTests(unittest.TestCase):
         backup(self.cfg, self.backup, confirmed=True)
         target = self.backup / "inventory.sqlite3"
         with closing(sqlite3.connect(target)) as db, db:
+            db.execute("DROP TABLE taxonomy_revisions")
             db.execute("DROP TABLE extraction_batch_items")
             db.execute("DROP TABLE extraction_batches")
             db.execute("DROP TABLE scan_events")
@@ -160,6 +161,7 @@ class RecoveryTests(unittest.TestCase):
         saved = backup(cfg, self.backup, confirmed=True)
         target = self.backup / "inventory.sqlite3"
         with closing(sqlite3.connect(target)) as db, db:
+            db.execute("DROP TABLE taxonomy_revisions")
             db.execute("DROP TABLE extraction_batch_items")
             db.execute("DROP TABLE extraction_batches")
             db.execute("DROP TABLE scan_events")
@@ -175,18 +177,18 @@ class RecoveryTests(unittest.TestCase):
         original = target.read_bytes()
         result = rehearse(cfg, self.backup, self.staging, checked["manifest_sha256"], confirmed=True)
         self.assertEqual(result["from_schema"], 10)
-        self.assertEqual(result["schema_version"], 12)
+        self.assertEqual(result["schema_version"], 13)
         self.assertEqual(result["preserved_table_counts"]["policy_revisions"], 1)
         self.assertEqual(result["preserved_table_counts"]["organization_revisions"], 1)
         self.assertGreater(result["preserved_table_counts"]["scan_queue"], 0)
-        self.assertEqual(result["new_tables"], ["extraction_batch_items", "extraction_batches", "scan_events"])
+        self.assertEqual(result["new_tables"], ["extraction_batch_items", "extraction_batches", "scan_events", "taxonomy_revisions"])
         self.assertFalse(result["activation_allowed"])
         self.assertFalse(result["checkpoint_resume_authorized"])
         self.assertEqual(target.read_bytes(), original)
         self.assertEqual((cfg.state / "inventory.sqlite3").read_bytes(), active_before)
         with closing(sqlite3.connect(self.staging / "inventory.sqlite3")) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM scan_events").fetchone()[0], 0)
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 12)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 13)
 
     def test_rehearsal_detects_changed_rows_without_completion_marker(self) -> None:
         scan(self.cfg)
@@ -219,6 +221,7 @@ class RecoveryTests(unittest.TestCase):
         scan(self.cfg)
         with closing(sqlite3.connect(self.cfg.state / "inventory.sqlite3")) as db:
             with db:
+                db.execute("DROP TABLE taxonomy_revisions")
                 db.execute("DROP TABLE extraction_batch_items")
                 db.execute("DROP TABLE extraction_batches")
                 db.execute("DROP TABLE scan_events")

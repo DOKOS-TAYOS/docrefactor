@@ -60,3 +60,5 @@ Synthetic comparator validated at ae49df54261fb99965c4b3d3e4c0692dcd807ae9 (push
 
 
 C2c validated at 903c9c466faf67a55ed72d301b711c1950ff1e2c (push 47591392366, PR 47591397198; 36/36 jobs). All four core logs 145898357997, 145898358049, 145898357995 and 145898357956 report 306 discovered tests and seven projection regressions passing. C2 checkpoint accepted for synthetic engineering only; real inference remains unsupported. D1 read-only taxonomy assessment follows; exact-head CI pending. No phase exit or integration decision.
+
+D1 validated at eb0d0954c5178b08e84263a69222d6ca91a8d529 (push 47592157617, PR 47592163024; 36/36 jobs). All four core logs 145900779115, 145900779274, 145900779224 and 145900779183 report 313 discovered tests and seven taxonomy regressions passing. D2 adds schema v13 and internal taxonomy revision service; exact-head CI and actual v12 migration pending. No new source or inference authority.
