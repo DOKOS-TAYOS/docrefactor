@@ -29,7 +29,8 @@ jobs:
         with:
           python-version: '3.12'
       - name: Build preview wheel and acquire pinned server wheel closure
-        run: python -m pip wheel --only-binary=:all: --wheel-dir wheelhouse ".[server]"
+        run: |
+          python -m pip wheel --only-binary=:all: --wheel-dir wheelhouse ".[server]"
       - name: Offline install and CLI smoke from wheel
         shell: bash
         run: |
