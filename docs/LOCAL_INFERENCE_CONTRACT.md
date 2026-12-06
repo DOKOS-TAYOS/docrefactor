@@ -44,3 +44,9 @@ See FUTURE_SECURITY_CONTRACTS.md, PRODUCT_SPECIFICATION.md, C1_CHECKPOINT.md and
 
 
 C2 synthetic-only engineering checkpoint accepted; see C2_CHECKPOINT.md for actual runtime admission gates and the decision to continue D independently. No live inference authorization.
+
+## Package 3: offline hybrid gateway rehearsal
+
+Package 2 synthetic restart checkpoint is accepted. Actual static-copy execution and full F1/FR-16–17 remain blocked by missing positive native effective-rights, relevant dependency completeness, metadata preservation and recovery evidence; do not extend fixed fixture features without a concrete requirement. Package 3 begins with one closed offline hybrid gateway rehearsal, reusing C2 projection admission and strict result validation. Separate minimal enum-only representation, explicit purpose/provider/model/revision/epoch/budget digest, default-disabled zero budget, atomic SQLite reservation before mock dispatch, consent recheck under lock, known usage settlement, unresolved holds retained across revocation/reopen, exact grant-bound cache and no automatic retries/fallback. Fixed in-process receiver of actual serialized bytes, no external endpoint, model, credentials or workspace data. CLI rehearsal uses an in-memory isolated ledger; concurrency/reopen tests use a temporary private fictional ledger, not the production v14 database. Seven regression methods including real concurrent reservations. No dependency or production schema changes. Exact-head CI pending.
+
+See [HYBRID_GATEWAY_CONTRACT.md](HYBRID_GATEWAY_CONTRACT.md). This reuses the C2c fixture projection binding, not a local runtime or actual grant. C2d real model acceptance remains open and no real inference is authorized.

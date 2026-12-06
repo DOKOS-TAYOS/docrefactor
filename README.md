@@ -582,3 +582,12 @@ docrefactor local-rehearsal NEW_WORKSPACE --recover --scenario-digest DIGEST --c
 ```
 
 Recovery only rolls back the fixed generated scenario. It refuses incompatible or corrupt journals and changed files, preserves the backup, and never overwrites conflicts. A second recovery after verified restoration is a no-op. Use the same private trusted workspace, stop other tools that might modify it, and do not supply real documents. A process-exit rehearsal is not a power-loss or production recovery guarantee. Journals generated before version 2 are not accepted by restart recovery.
+
+## Hybrid gateway rehearsal (offline, fictional only)
+
+```text
+docrefactor hybrid-rehearsal --budget-units 8
+docrefactor hybrid-rehearsal --budget-units 8 --consent-digest DIGEST --confirm
+```
+
+The first command previews exact fictional consent; the second runs one fixed mock request and a cache hit in a fresh in-memory SQLite ledger. Units are fictional, not money; actual budget and external dispatch remain zero. No workspace, data, model, provider or endpoint argument is admitted. See [hybrid gateway contract](docs/HYBRID_GATEWAY_CONTRACT.md).

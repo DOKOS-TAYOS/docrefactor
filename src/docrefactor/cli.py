@@ -29,7 +29,7 @@ from .organization import current as organization_current, revise as organizatio
 from .organization import preview_reentry, approve_reentry
 from .analytics import ask, taxonomy_confirm, taxonomy_preview
 from .structured_results import FORMATS, ask_structured
-from . import taxonomy, placement, plans, local_rehearsal
+from . import taxonomy, placement, plans, local_rehearsal, hybrid_gateway
 from .recovery import backup, verify, stage, rehearse
 from .retention import preview as retention_preview
 from .sources import preview as source_preview, create as source_create, status as source_status
@@ -44,6 +44,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     for command in ("init", "demo", "check", "scan", "report"):
         sub.add_parser(command).add_argument("path", type=Path)
+    hybrid = sub.add_parser("hybrid-rehearsal", help="fictional, offline consent and budget demonstration")
+    hybrid.add_argument("--budget-units", type=int, default=0)
+    hybrid.add_argument("--consent-digest")
+    hybrid.add_argument("--confirm", action="store_true")
     local = sub.add_parser("local-rehearsal")
     local.add_argument("path", type=Path, help="new workspace for a fixed synthetic scenario")
     local.add_argument("--scenario-digest")
@@ -348,6 +352,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
         if args.command in {"init", "demo"}:
             result = initialize(args.path, synthetic=args.command == "demo")
+        elif args.command == "hybrid-rehearsal":
+            result = hybrid_gateway.rehearsal(args.budget_units, args.consent_digest, confirmed=args.confirm)
         elif args.command == "local-rehearsal":
             if args.recover:
                 result = local_rehearsal.recover(args.path, args.scenario_digest, confirmed=args.confirm)
@@ -369,6 +375,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "extraction": extraction_capabilities(),
                     "sensitivity_review": review_capabilities(),
                     "change_sources": change_capabilities(),
+                    "hybrid": hybrid_gateway.capabilities(),
                 }
             elif args.command == "scoped-report":
                 result = scoped_report(config, args.root, scan_id=args.scan_id, parent=args.parent)
