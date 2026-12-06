@@ -29,9 +29,20 @@
         <div class="safe" data-t="safe">Read-only source · no cloud · no deletion</div>
         <button id="logout" class="secondary" data-t="logout">Sign out</button>
       </div>
+      <nav class="workspace-nav" aria-label="Workspace sections" id="workspace-nav">
+        <button type="button" class="secondary" data-jump="overview-title" data-t="overview"></button>
+        <button type="button" class="secondary" data-jump="explore-title" data-t="explore"></button>
+        <button type="button" class="secondary" data-jump="batch-title" data-t="batchTitle"></button>
+        <button type="button" class="secondary" data-jump="organization-title" data-t="organizationTitle"></button>
+        <button type="button" class="secondary" data-jump="taxonomy-title" data-t="taxonomyTitle"></button>
+        <button type="button" class="secondary" data-jump="plan-title" data-t="planTitle"></button>
+        <button type="button" class="secondary" data-jump="ask-title" data-t="askTitle"></button>
+        <button type="button" class="secondary" data-jump="history-title" data-t="historyTitle"></button>
+        <button type="button" class="secondary" data-jump="policies-title" data-t="policiesTitle"></button>
+      </nav>
       <section class="panel">
         <div class="heading">
-          <h2 data-t="overview">Inventory overview</h2>
+          <h2 id="overview-title" tabindex="-1" data-t="overview">Inventory overview</h2>
           <div class="actions">
             <button id="scan" data-t="scan">Run scan</button>
             <button id="duplicates" class="secondary" data-t="duplicates">Check sibling equality</button>
@@ -59,7 +70,7 @@
         <button id="job-event-more" class="secondary" data-t="more" hidden>Load more</button>
       </section>
       <section class="panel">
-        <div class="heading"><h2 data-t="explore">Explore</h2>
+        <div class="heading"><h2 id="explore-title" tabindex="-1" data-t="explore">Explore</h2>
           <label><span data-t="source">Source</span> <select id="root"></select></label>
         </div>
         <div class="toolbar">
@@ -90,7 +101,7 @@
         <button id="more" class="secondary" data-t="more" hidden>Load more</button>
       </section>
       <section class="panel" id="batch-panel">
-        <h2 data-t="batchTitle">Extraction batches</h2>
+        <h2 id="batch-title" tabindex="-1" data-t="batchTitle">Extraction batches</h2>
         <p class="sub" data-t="batchHint">Select files from the current source. Preview does not read contents. Each confirmed step reads one approved file and records historical evidence. No automatic processing or clearance.</p>
         <p id="batch-selection-count" role="status"></p>
         <ul id="batch-selection"></ul>
@@ -118,7 +129,7 @@
         <p id="graph-coverage-result" class="sub" role="status"></p>
       </section>
       <section class="panel">
-        <div class="heading"><h2 data-t="organizationTitle">Organization context</h2>
+        <div class="heading"><h2 id="organization-title" tabindex="-1" data-t="organizationTitle">Organization context</h2>
           <button id="context-load" class="secondary" data-t="loadContext">Load context</button></div>
         <p class="sub" data-t="contextHint">Local operator declarations for the selected source. Facts are not independently verified; policy notes never change effective policies.</p>
         <div id="context-panel" hidden>
@@ -157,7 +168,7 @@
         </div>
       </section>
       <section class="panel">
-        <div class="heading"><h2 data-t="taxonomyTitle">Taxonomy revisions</h2>
+        <div class="heading"><h2 id="taxonomy-title" tabindex="-1" data-t="taxonomyTitle">Taxonomy revisions</h2>
           <button id="taxonomy-load" type="button" class="secondary" data-t="taxonomyLoad">Load taxonomy</button></div>
         <p class="sub" data-t="taxonomyHint">Historical metadata and operator preferences only. No classification of content, placement or write authorization.</p>
         <div id="taxonomy-panel" hidden>
@@ -201,7 +212,7 @@
         </div>
       </section>
       <section class="panel">
-        <div class="heading"><h2 data-t="planTitle">Reorganization draft</h2>
+        <div class="heading"><h2 id="plan-title" tabindex="-1" data-t="planTitle">Reorganization draft</h2>
           <button type="button" class="secondary" id="plan-load" data-t="planLoad">Load plan</button></div>
         <p class="sub" data-t="planHint">Historical candidates only. Compare affected files, keep files in place, and save an immutable blocked draft. No operation is approved or executable.</p>
         <div id="plan-panel" hidden>
@@ -244,7 +255,7 @@
         </div>
       </section>
       <section class="panel">
-        <h2 data-t="askTitle">Model-free query console</h2>
+        <h2 id="ask-title" tabindex="-1" data-t="askTitle">Model-free query console</h2>
         <p class="sub" data-t="askHint">Use supported commands: summary, extensions, largest files, folders, naming patterns, search: TERM, context. No model or document content read. Results are historical, scoped metadata, not live access verification.</p>
         <form id="ask-form" class="rule-form">
           <label><span data-t="askQuestion">Question</span><input id="ask-question" maxlength="300" required autocomplete="off"></label>
@@ -271,7 +282,7 @@
         </div>
       </section>
       <section class="panel" id="permissions-panel" hidden>
-        <div class="heading"><h2 data-t="permissionsTitle">Native permission observations</h2>
+        <div class="heading"><h2 id="permissions-title" tabindex="-1" data-t="permissionsTitle">Native permission observations</h2>
           <button id="permissions-close" class="secondary" data-t="closeEvidence">Close</button></div>
         <p class="sub" data-t="permissionsHint">Current native metadata only. Effective access, share permissions and SACL are not evaluated. This is not authorization.</p>
         <p id="permissions-summary" role="status" aria-live="polite"></p>
@@ -279,7 +290,7 @@
         <button id="permissions-more" class="secondary" data-t="nextEvidencePage" hidden>Next page</button>
       </section>
       <section class="panel" id="extraction-panel" hidden>
-        <div class="heading"><h2 data-t="localDocumentAnalysis">Local document analysis</h2>
+        <div class="heading"><h2 id="extraction-title" tabindex="-1" data-t="localDocumentAnalysis">Local document analysis</h2>
           <button id="extraction-close" class="secondary" data-t="closeEvidence">Close</button></div>
         <p id="extraction-name" class="path"></p>
         <p class="sub" data-t="extractionHint">Heuristic signals and limited references only. Sensitivity remains unclassified. No egress or removal is authorized.</p>
@@ -292,7 +303,7 @@
           <tbody id="extraction-references"></tbody></table></div>
       </section>
       <section class="panel" id="saved-evidence-panel" hidden>
-        <div class="heading"><h2 data-t="savedEvidenceTitle">Saved document evidence</h2>
+        <div class="heading"><h2 id="saved-title" tabindex="-1" data-t="savedEvidenceTitle">Saved document evidence</h2>
           <button id="saved-close" class="secondary" data-t="closeEvidence">Close</button></div>
         <p id="saved-name" class="path"></p>
         <p class="sub" data-t="savedEvidenceHint">Historical observations, not live verification. Recording reads the file again and stores derived evidence locally, not document text.</p>
@@ -330,7 +341,7 @@
         </div>
       </section>
       <section class="panel" id="dependencies-panel" hidden>
-        <div class="heading"><h2 data-t="dependenciesTitle">Observed dependencies</h2>
+        <div class="heading"><h2 id="dependencies-title" tabindex="-1" data-t="dependenciesTitle">Observed dependencies</h2>
           <button id="dependencies-close" class="secondary" data-t="closeEvidence">Close</button></div>
         <p id="dependencies-name" class="path"></p>
         <p class="sub" data-t="dependenciesHint">Partial historical observations only. An empty result does not prove that dependencies are absent.</p>
@@ -342,7 +353,7 @@
         <button id="dependencies-more" class="secondary" data-t="nextEvidencePage" hidden>Next page</button>
       </section>
       <section class="panel" id="versions-panel" hidden>
-        <div class="heading"><h2 data-t="versionsTitle">Candidate version family</h2>
+        <div class="heading"><h2 id="versions-title" tabindex="-1" data-t="versionsTitle">Candidate version family</h2>
           <button id="versions-close" class="secondary" data-t="closeEvidence">Close</button></div>
         <p id="versions-name" class="path"></p>
         <p class="sub" data-t="versionsHint">Filename hints only, not verified lineage or content. Choose the current version explicitly, even if older. No source changes or archive authorization.</p>
@@ -367,7 +378,7 @@
         <p class="sub" data-t="versionReviewHint">The local operator records a metadata-only decision. Owner identity and content are not verified; no other member is retired.</p>
       </section>
       <section class="panel">
-        <h2 data-t="historyTitle">Inventory history</h2>
+        <h2 id="history-title" tabindex="-1" data-t="historyTitle">Inventory history</h2>
         <p class="sub" data-t="historyHint">Compare completed scans of the same scope. Missing paths do not prove physical deletion.</p>
         <form id="compare-form" class="rule-form">
           <label><span data-t="baseScan">Base scan</span><select id="compare-base" required></select></label>
@@ -384,7 +395,7 @@
         </div>
       </section>
       <section class="panel">
-        <h2 data-t="policiesTitle">Operation restrictions</h2>
+        <h2 id="policies-title" tabindex="-1" data-t="policiesTitle">Operation restrictions</h2>
         <p class="sub" data-t="policiesHint">Deny-only rules. Scan denials hide metadata and block reads; read denials retain metadata. Other operations remain unavailable.</p>
         <p id="policy-revision" class="sub"></p>
         <div class="table-wrap">
@@ -431,7 +442,7 @@
         </div>
       </section>
       <section class="panel" id="duplicate-panel" hidden>
-        <h2 data-t="equality">Sibling equality evidence</h2>
+        <h2 id="duplicate-title" tabindex="-1" data-t="equality">Sibling equality evidence</h2>
         <p data-t="warning">Equality is not permission to remove anything. ACL and dependencies are not evaluated.</p>
         <div id="duplicate-results"></div>
       </section>

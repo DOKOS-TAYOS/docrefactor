@@ -43,3 +43,7 @@ button,input,select{font:inherit;border:1px solid var(--line);border-radius:.35r
 .plan-tree-item { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .35rem 0; overflow-wrap: anywhere; }
 .plan-tree-item button { max-width: 100%; overflow-wrap: anywhere; }
 @media (max-width: 650px) { .plan-trees { grid-template-columns: 1fr; } }
+
+.workspace-nav{display:flex;flex-wrap:wrap;gap:.45rem;margin-bottom:1rem}
+h2[tabindex="-1"]:focus{outline:3px solid var(--accent);outline-offset:3px}
+textarea:focus-visible{outline:3px solid #82b4c5;outline-offset:2px}
