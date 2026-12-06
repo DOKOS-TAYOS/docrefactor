@@ -1,6 +1,6 @@
 # Distribution and acceptance (Package 6)
 
-Status: restricted development wheel and synthetic scale candidate; not release authorization.
+Status: restricted installed-wheel and 100k synthetic scale checkpoint accepted; not release authorization.
 
 PR #14 accepted at 8b78e875ad42ab623d5a1546f9f83dd35e87b7cd (push 47669309134, PR 47669331531; 36/36 jobs). All four push matrix logs 146144466333, 146144466413, 146144466465 and 146144466480 report 396 discovered tests and all five collection regressions passing. PR #14 merged at 86213bfc03ab6fac74fe4dda0e396f270da21a4b. Restricted historical collection checkpoint accepted; live rights, purpose grants, complete evidence, revocation anchor, retrieval and separately approved export remain gated.
 
@@ -19,3 +19,25 @@ Before release: exact artifact provenance/authenticity and full SBOM, security/l
 Ordinary CI push 47670125269 and PR 47670130019 passed. Distribution push 47670125303 and PR 47670130111: both Linux jobs passed; both Windows jobs failed installing the server extra, after successfully building/installing the base wheel and passing installed CLI smoke. Logs 146147063511 and 146147079554 show Git Bash left the absolute POSIX-style wheel path with [server] unconverted and pip resolved a nonexistent D:\\d\\a path. No Windows scale result at this head. Fix server extra installation by exact installed version and relative local wheelhouse, retaining no-index and wheel-only resolution.
 
 Linux jobs 146147063984 and 146147079266 verified the installed wheel and all 13 web assets. Both completed the 100,000-file/401-directory fixture, two scans, 1,000 controlled modifications, 136,026,000 final logical bytes, matching manifests and exact aggregate delta (0 added, 0 missing, 1,000 metadata changed). Python 3.12.16, SQLite 3.45.1, x86-64, 4 logical CPUs. Initial scans 16.851496 and 15.536707 s; final scans 17.158369 and 15.922458 s; peak process resident memory 27,435,008 and 27,467,776 bytes; DB 109,936,640 and 109,883,392 bytes. Initial scan process write counters (wchar) 1,492,808,598 and 1,494,526,206 bytes; final scan 1,661,981,482 and 1,656,106,562 bytes. Counters are process-wide, not physical storage throughput. No cache control, only two Linux observations, no production or million-file claim. Wheel SHA-256 values 342f5112b5cb0085562adfcaaaeb34b0f5ca654179c99a2fba6d7eca81d9ab9f and 642bfac45da5f5a555fd515b1452b9a09d0cefdc6657cfc87bfa53c32311d04d are observed build fingerprints, not authenticated or reproducible-build evidence. Corrected exact-head CI pending.
+
+## Accepted exact-head distribution evidence (2026-12-06)
+
+PR #15 accepted at c519d34e612fcae929f341ec71951f637832ec58 (ordinary push 47671185739, PR 47671191110; distribution push 47671185725, PR 47671191123; 40/40 jobs). Merged at 7fc58d4da50912db1f8a62cced6a4663f303fc4f. All four distribution jobs installed the base and optional server wheels offline, checked 13 packaged web assets and completed the 100k-file benchmark. See DISTRIBUTION_ACCEPTANCE.md for measured evidence. This accepts the restricted installed-wheel and 100k synthetic checkpoint, not a release.
+
+All four measurements: 100,000 files, 401 directories, 1,000 controlled modifications, 136,026,000 final logical bytes, exact manifest/source bytes and delta counts (0 added, 0 missing, 1,000 changed). Four logical CPUs per runner. Linux Python 3.12.16/SQLite 3.45.1, Windows Server 2025 Python 3.12.10/SQLite 3.49.1. Timings are seconds; memory and DB are bytes.
+
+| Job | OS | Fixture | Initial scan | Initial validation | Final scan | Final validation | Delta | Peak RSS/working set | DB |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 146150437782 | Linux | 3.211373 | 9.512889 | 13.399471 | 11.775467 | 13.289441 | 0.385559 | 27164672 | 109936640 |
+| 146150454577 | Linux | 3.766876 | 11.095707 | 19.533409 | 11.571008 | 19.372517 | 0.569481 | 27557888 | 109883392 |
+| 146150437538 | Windows | 26.116246 | 37.353582 | 29.210563 | 40.904788 | 29.413465 | 0.877328 | 29143040 | 112185344 |
+| 146150454938 | Windows | 20.520418 | 18.410153 | 21.279590 | 20.051410 | 21.534506 | 0.661165 | 29536256 | 112242688 |
+
+Initial scan process write-transfer counters (Linux wchar / Windows write_transfer_bytes), in table order: 1492808598, 1494526206, 1418910310, 1418836518. Final scan: 1661981482, 1656106562, 1592889050, 1576566866. Full phase counters in the exact job logs; these are not physical disk I/O. Pre-run free bytes: 90957840384, 90957791232, 157812195328, 236044316672. Each fresh runner has uncontrolled OS cache; no SLA or production storage claim. Observed wheel SHA-256 in table order:
+
+- 900b30e3ee8f61cf6dbe703ba3e05dbaa6c10adcce10b02fa9be808425a5f2a4
+- e606474ae3ff08c8c064d8580b25df02415a08cef6ff65db1934885d91227ecd
+- fdf07054303933cfead962590e6086b0861e43f3d4e232f76519d3d2be467196
+- 248b4fdf5a5418ee2395f639dcd4c14c7aa48b60b6fbdd202149ae17b6369c74
+
+No artifact release, provenance/reproducibility proof or million-file execution. Product and release gates remain open.
