@@ -1,6 +1,6 @@
 // Version evidence and explicit human designation; no independent session.
 import {evidenceParams,evidenceBody} from "./evidence-ui.js";
-export function createVersionsUI({$, t, make, metric, api, analysis, run, renderJob, getOperation, getJob, getLanguage}) {
+export function createVersionsUI({$, t, make, metric, api, analysis, run, renderJob, getOperation, getJob, getLanguage, focusResult, closeResult}) {
   let versionContext=null,versionData=null,versionEpoch=0,versionComparison=null;
   function clearVersionComparison(){versionComparison=null;renderVersionComparison();}
   function renderVersionComparison(){
@@ -42,13 +42,13 @@ export function createVersionsUI({$, t, make, metric, api, analysis, run, render
     $("versions-select").value=versionData.members.some(member=>member.item_id===previous)?previous:"";
     renderJob();
   }
-  async function openVersions(item,snapshot,root){
+  async function openVersions(item,snapshot,root,trigger){
     if(getOperation()!==null||getJob()?.state==="active")return;
     clearVersions();const ctx={item,snapshot,root},stamp=versionEpoch;
     await analysis(async()=>{
       const result=await api("/api/versions?"+evidenceParams(ctx));
       if(stamp!==versionEpoch||root!==Number($("root").value))return;
-      versionContext=ctx;versionData=result;renderVersions();
+      versionContext=ctx;versionData=result;renderVersions();focusResult("versions-title",trigger);
     });
   }
   async function designateVersion(){
@@ -74,7 +74,7 @@ export function createVersionsUI({$, t, make, metric, api, analysis, run, render
   }
   $("version-comparison-select").addEventListener("change",()=>{clearVersionComparison();renderJob();});
   $("version-comparison-form").addEventListener("submit",event=>{event.preventDefault();run(compareVersionContent);});
-  $("versions-close").addEventListener("click",clearVersions);
+  $("versions-close").addEventListener("click",()=>closeResult(clearVersions));
   $("versions-select").addEventListener("change",renderJob);
   $("versions-form").addEventListener("submit",event=>{event.preventDefault();run(designateVersion);});
   function updateControls(busy, active) {

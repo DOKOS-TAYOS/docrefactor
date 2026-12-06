@@ -183,6 +183,8 @@ Object.assign(words.es,{
   plan_check_revision_changed:"Revisión modificada",plan_check_unavailable_or_changed:"No disponible o modificado",plan_check_not_observed:"No observado en la ruta exacta",
   plan_check_occupied:"Ocupado",plan_check_unverified:"Sin verificar"
 });
+words.en.workspaceSections="Workspace sections";
+words.es.workspaceSections="Secciones del espacio de trabajo";
 export function translateKey(language, key) {
   return words[language]?.[key] || key;
 }

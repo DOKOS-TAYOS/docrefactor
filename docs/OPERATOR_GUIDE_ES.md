@@ -25,7 +25,7 @@ El directorio synthetic-demo no debe existir antes de la demo. La instalación p
 
 ## 2. Auditoría
 
-Comprueba la raíz seleccionada, los resultados y las incidencias. Navega por el árbol y busca archivos. Un resultado parcial no significa que los elementos ausentes no existan. Puedes ejecutar análisis de igualdad entre hermanos, consultar permisos nativos y analizar un archivo compatible mediante confirmaciones explícitas. La igualdad no autoriza eliminar; la observación ACL no verifica derechos efectivos.
+Usa la navegación por secciones para saltar a Explorar, Contexto, Taxonomía o Borrador de reorganización. Al abrir explícitamente un resultado de análisis, su encabezado recibe el foco si no has desplazado el foco a otro control. Cerrar el resultado devuelve el foco a Explorar. Comprueba la raíz seleccionada, los resultados y las incidencias. Navega por el árbol y busca archivos. Un resultado parcial no significa que los elementos ausentes no existan. Puedes ejecutar análisis de igualdad entre hermanos, consultar permisos nativos y analizar un archivo compatible mediante confirmaciones explícitas. La igualdad no autoriza eliminar; la observación ACL no verifica derechos efectivos.
 
 En la demo, busca notes.md. Guarda una observación derivada, consulta sus dependencias y revisa la evidencia exacta. La cobertura incompleta no permite declarar un documento seguro. Un nuevo escaneo invalida decisiones históricas para el inventario actual. En Versiones, si existe una familia candidata, selecciona deliberadamente la versión actual, sin confiar en la fecha por sí sola. No se archivan archivos.
 

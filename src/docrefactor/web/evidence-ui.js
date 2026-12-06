@@ -6,7 +6,7 @@ export function evidenceBody(ctx){
   return {confirmed:true,item_id:ctx.item.item_id,scan_id:ctx.snapshot,root:ctx.root};
 }
 
-export function createEvidenceUI({$, t, make, metric, api, analysis, run, renderJob, getOperation, getJob, getScanId}) {
+export function createEvidenceUI({$, t, make, metric, api, analysis, run, renderJob, getOperation, getJob, getScanId, focusResult, closeResult}) {
   let permissionData=null, permissionEpoch=0, extractionData=null, extractionEpoch=0;
   let savedContext=null,savedData=null,savedEpoch=0,dependencyContext=null,dependencyData=null,dependencyEpoch=0;
   let formatCapabilities=null,reviewCapabilities=null,reviewEditing=false,reviewHistoryData=null;
@@ -57,7 +57,7 @@ export function createEvidenceUI({$, t, make, metric, api, analysis, run, render
     await analysis(async()=>{
       const result=await api("/api/permissions",{confirmed:true,root,scan_id:snapshot,after:cursor||"",limit:20});
       if(epoch!==permissionEpoch||root!==Number($("root").value))return;
-      permissionData=result;renderPermissions();
+      permissionData=result;renderPermissions();if(!next)focusResult("permissions-title",$("permissions"));
     });
   }
   function renderExtraction(){
@@ -75,19 +75,19 @@ export function createEvidenceUI({$, t, make, metric, api, analysis, run, render
     if(!rows.length){const row=document.createElement("tr"),td=make("td",t(data.reference_coverage==="not_evaluated"?"noReferenceCoverage":"noReferences"));td.colSpan=3;row.append(td);rows.push(row);}
     $("extraction-references").replaceChildren(...rows);
   }
-  async function extractItem(item,snapshot,root){
+  async function extractItem(item,snapshot,root,trigger){
     if(getOperation()!==null||getJob()?.state==="active"||!window.confirm(t(/\.(txt|md|markdown)$/i.test(item.relative_path)?"extractConfirm":"documentConfirm")))return;
     clearExtraction();const epoch=extractionEpoch;
     await analysis(async()=>{
       const data=await api("/api/extract",{confirmed:true,item_id:item.item_id,root,scan_id:snapshot});
       if(epoch!==extractionEpoch||root!==Number($("root").value))return;
-      extractionData={item,data};renderExtraction();
+      extractionData={item,data};renderExtraction();focusResult("extraction-title",trigger);
     });
   }
   $("permissions").addEventListener("click",()=>run(()=>inspectPermissions(false)));
   $("permissions-more").addEventListener("click",()=>run(()=>inspectPermissions(true)));
-  $("permissions-close").addEventListener("click",clearPermissions);
-  $("extraction-close").addEventListener("click",clearExtraction);
+  $("permissions-close").addEventListener("click",()=>closeResult(clearPermissions));
+  $("extraction-close").addEventListener("click",()=>closeResult(clearExtraction));
   function clearReviewHistory(){
     reviewHistoryData=null;$("review-history-panel").hidden=true;$("review-history-items").replaceChildren();$("review-history-more").hidden=true;
   }
@@ -148,14 +148,14 @@ export function createEvidenceUI({$, t, make, metric, api, analysis, run, render
     $("review-submit").textContent=t(reviewEditing?"saveCorrection":"reviewEvidence");
     renderReviewHistory();renderJob();
   }
-  async function openSaved(item,snapshot,root){
+  async function openSaved(item,snapshot,root,trigger){
     if(getOperation()!==null||getJob()?.state==="active")return;
     clearSaved();const stamp=savedEpoch;
     const ctx={item,snapshot,root};
     await analysis(async()=>{
       const result=await api("/api/evidence?"+evidenceParams(ctx));
       if(stamp!==savedEpoch||root!==Number($("root").value))return;
-      savedContext=ctx;savedData=result;resetReviewEditor(result.review);renderSaved();
+      savedContext=ctx;savedData=result;resetReviewEditor(result.review);renderSaved();focusResult("saved-title",trigger);
     });
   }
   async function recordSaved(){
@@ -228,11 +228,11 @@ export function createEvidenceUI({$, t, make, metric, api, analysis, run, render
     if(!rows.length){const row=document.createElement("tr"),td=make("td",t("noEdges"));td.colSpan=4;row.append(td);rows.push(row);}
     $("dependencies-entries").replaceChildren(...rows);$("dependencies-more").hidden=!dependencyData.next_after;
   }
-  async function openDependencies(item,snapshot,root){
+  async function openDependencies(item,snapshot,root,trigger){
     if(getOperation()!==null||getJob()?.state==="active")return;
-    clearDependencies();dependencyContext={item,snapshot,root};await loadDependencies(false);
+    clearDependencies();dependencyContext={item,snapshot,root};await loadDependencies(false,trigger);
   }
-  async function loadDependencies(next){
+  async function loadDependencies(next,trigger){
     if(getOperation()!==null||!dependencyContext)return;
     const ctx=dependencyContext,stamp=++dependencyEpoch;
     const cursor=next?dependencyData?.next_after:0;
@@ -242,17 +242,17 @@ export function createEvidenceUI({$, t, make, metric, api, analysis, run, render
     await analysis(async()=>{
       const result=await api("/api/dependencies?"+params);
       if(stamp!==dependencyEpoch||ctx.root!==Number($("root").value))return;
-      dependencyData=result;renderDependencies();
+      dependencyData=result;renderDependencies();if(trigger)focusResult("dependencies-title",trigger);
     });
   }
-  $("saved-close").addEventListener("click",clearSaved);
+  $("saved-close").addEventListener("click",()=>closeResult(clearSaved));
   $("saved-record").addEventListener("click",()=>run(recordSaved));
   $("review-form").addEventListener("submit",event=>{event.preventDefault();run(reviewSaved);});
   $("review-correct").addEventListener("click",editReview);
   $("review-cancel").addEventListener("click",cancelReview);
   $("review-history").addEventListener("click",()=>run(()=>loadReviewHistory(false)));
   $("review-history-more").addEventListener("click",()=>run(()=>loadReviewHistory(true)));
-  $("dependencies-close").addEventListener("click",clearDependencies);
+  $("dependencies-close").addEventListener("click",()=>closeResult(clearDependencies));
   $("dependencies-direction").addEventListener("change",()=>run(()=>loadDependencies(false)));
   $("dependencies-more").addEventListener("click",()=>run(()=>loadDependencies(true)));
   function updateControls(busy, active, lastReport) {
