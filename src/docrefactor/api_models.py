@@ -8,6 +8,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .jobs import MAX_BATCH
 from .extraction_batch import MAX_ITEMS
+from .analytics import MAX_TAXONOMY_RULES
+from .taxonomy import NAMING_PATTERNS
 
 class Login(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
@@ -59,6 +61,20 @@ class ContextRevisionRequest(BaseModel):
     expected_scope: str = Field(min_length=64, max_length=64)
     previous_id: int | None = Field(default=None, ge=1, le=2**53 - 1)
     withdrawn: bool = False
+    confirmed: bool
+
+
+class TaxonomyPreviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    root: int = Field(default=0, ge=0)
+    rules: list[Annotated[str, Field(min_length=1, max_length=46)]] = Field(default_factory=list, max_length=MAX_TAXONOMY_RULES)
+    naming: list[Annotated[str, Field(min_length=1, max_length=32)]] = Field(default_factory=list, max_length=len(NAMING_PATTERNS))
+    withdrawn: bool = False
+
+
+class TaxonomyApprovalRequest(TaxonomyPreviewRequest):
+    approval_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    session_binding: str = Field(pattern=r"^[0-9a-f]{64}$")
     confirmed: bool
 
 

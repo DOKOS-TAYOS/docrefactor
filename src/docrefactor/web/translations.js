@@ -73,6 +73,20 @@ Object.assign(words.es,{
 batchTitle:"Lotes de extracción",batchHint:"Selecciona archivos del origen actual. La vista previa no lee contenido. Cada paso confirmado lee un archivo aprobado y registra evidencia histórica. Sin procesamiento automático ni autorización de uso.",
 batchAdd:"Añadir al lote",batchRemove:"Quitar del lote",batchSelected:"Seleccionados",clearBatchSelection:"Limpiar selección",batchPreview:"Previsualizar lote",batchStart:"Aprobar lote exacto",batchApprovedBytes:"Bytes aprobados",batchLoad:"Cargar lotes guardados",batchSaved:"Lote guardado",batchStatusLoad:"Cargar estado del lote",batchStep:"Procesar siguiente archivo aprobado",batchCancel:"Cancelar lote",batchOrdinal:"Elemento",batchStale:"Inventario histórico; reanudación bloqueada",batch_pending:"Pendiente",batch_completed:"Completado",batch_partial:"Parcial",batch_rejected:"Rechazado",batchApprovalConfirm:"¿Aprobar la selección ordenada exacta y su digest?",batchStepConfirm:"¿Leer el siguiente archivo aprobado y registrar su evidencia derivada?",batchCancelConfirm:"¿Cancelar sin procesar los archivos restantes?",graphCoverageTitle:"Cobertura del grafo de referencias",graphCoverageHint:"Los recuentos describen una observación histórica acotada, no un grafo completo. La falta de aristas no demuestra ausencia de dependencias.",graphCoverageLoad:"Cargar cobertura del grafo",graphExamined:"Archivos examinados",graphAllObserved:"Todos los archivos observados examinados",graphLimit:"Límite de archivos alcanzado",graph_read_denied:"Lectura denegada",graph_not_observed:"Sin observación",graph_reference_not_evaluated:"Referencias no evaluadas",graph_limited_reference_observed:"Observación limitada de referencias",graph_reference_truncated:"Referencias truncadas",graphEdges:"Aristas registradas"
 });
+Object.assign(words.en,{
+  taxonomyTitle:"Taxonomy revisions",taxonomyLoad:"Load taxonomy",taxonomyHint:"Historical metadata and operator preferences only. No classification of content, placement or write authorization.",
+  taxonomyRules:"Rules (one extension=category per line, up to 16)",taxonomyNaming:"Naming preferences (not applied)",taxonomyPreview:"Preview revision",taxonomyWithdraw:"Preview withdrawal",taxonomyApprove:"Approve exact revision",
+  taxonomyConfirm:"Record the exact displayed revision? No permission to move, rename or write files.",taxonomyWithdrawal:"Withdrawal proposal; prior revisions remain stored.",taxonomyCategory:"Category",
+  taxonomy_not_configured:"No approved taxonomy",taxonomy_current_historical:"Approved historical revision",taxonomy_stale_scan:"Stale revision: review against the new inventory",taxonomy_withdrawn:"Withdrawn",
+  naming_lowercase_ascii:"Lowercase ASCII",naming_no_whitespace:"No whitespace",naming_no_leading_dot:"No leading dot",naming_underscore_separator:"Underscore separator",naming_hyphen_separator:"Hyphen separator"
+});
+Object.assign(words.es,{
+  taxonomyTitle:"Revisiones de taxonomía",taxonomyLoad:"Cargar taxonomía",taxonomyHint:"Solo metadatos históricos y preferencias del operador. No clasifica contenido ni autoriza ubicación o escritura.",
+  taxonomyRules:"Reglas (una extensión=categoría por línea, hasta 16)",taxonomyNaming:"Preferencias de nomenclatura (no aplicadas)",taxonomyPreview:"Previsualizar revisión",taxonomyWithdraw:"Previsualizar retirada",taxonomyApprove:"Aprobar revisión exacta",
+  taxonomyConfirm:"¿Registrar la revisión exacta mostrada? No autoriza mover, renombrar ni escribir archivos.",taxonomyWithdrawal:"Propuesta de retirada; se conservan las revisiones anteriores.",taxonomyCategory:"Categoría",
+  taxonomy_not_configured:"No hay taxonomía aprobada",taxonomy_current_historical:"Revisión histórica aprobada",taxonomy_stale_scan:"Revisión obsoleta: revisar con el nuevo inventario",taxonomy_withdrawn:"Retirada",
+  naming_lowercase_ascii:"Minúsculas ASCII",naming_no_whitespace:"Sin espacios en blanco",naming_no_leading_dot:"Sin punto inicial",naming_underscore_separator:"Separador de guion bajo",naming_hyphen_separator:"Separador de guion"
+});
 export function translateKey(language, key) {
   return words[language]?.[key] || key;
 }
