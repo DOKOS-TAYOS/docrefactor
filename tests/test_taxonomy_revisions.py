@@ -142,8 +142,8 @@ class TaxonomyRevisionTests(unittest.TestCase):
         self.assertFalse(report["deletion_authorized"])
         backup_path = self.workspace / "backup-taxonomy"
         checked = backup(self.cfg, backup_path, confirmed=True)
-        self.assertEqual(checked["schema_version"], 13)
-        self.assertEqual(verify(self.cfg, backup_path)["schema_version"], 13)
+        self.assertEqual(checked["schema_version"], 14)
+        self.assertEqual(verify(self.cfg, backup_path)["schema_version"], 14)
         staged = stage(self.cfg, backup_path, self.workspace / "recovery-taxonomy",
                        checked["manifest_sha256"], confirmed=True)
         self.assertFalse(staged["activated"])

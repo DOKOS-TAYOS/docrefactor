@@ -8,8 +8,10 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import sqlite3
 import unicodedata
 from collections import Counter
+from contextlib import nullcontext
 from pathlib import PurePosixPath, PureWindowsPath
 
 from . import taxonomy
@@ -81,6 +83,15 @@ def preview(config: Config, targets: list[str], *, expected_scope: str,
             root_index: int = 0, scan_id: str | None = None,
             revision_id: int | None = None) -> dict[str, object]:
     """Derive bounded, blocked file-move candidates from one scoped read snapshot."""
+    return _preview(config, targets, expected_scope=expected_scope, root_index=root_index,
+                    scan_id=scan_id, revision_id=revision_id)
+
+
+def _preview(config: Config, targets: list[str], *, expected_scope: str,
+             root_index: int = 0, scan_id: str | None = None,
+             revision_id: int | None = None,
+             connection: sqlite3.Connection | None = None) -> dict[str, object]:
+    # Internal callers may supply a policy-checked transaction.
     if type(root_index) is not int or not 0 <= root_index < len(config.roots):
         raise AuditError("invalid_placement_root")
     if type(expected_scope) is not str or expected_scope != config.scope_digest:
@@ -89,7 +100,8 @@ def preview(config: Config, targets: list[str], *, expected_scope: str,
         raise AuditError("invalid_placement_revision")
     mapping = _mapping(config, targets)
     source = source_id(config.roots[root_index])
-    with database(config.state, create=False, config=config) as db:
+    access = database(config.state, create=False, config=config) if connection is None else nullcontext(connection)
+    with access as db:
         snapshot = select_scan(db, config)
         if scan_id is not None and scan_id != snapshot["id"]:
             raise AuditError("stale_placement_scan")

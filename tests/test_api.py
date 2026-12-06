@@ -370,6 +370,54 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(status, 200, raw)
         self.assertTrue(json.loads(raw)["items"])
 
+    def test_blocked_plan_api_and_session_binding(self) -> None:
+        route = "/api/plans/preview"
+        save = "/api/plans/save"
+        self.assertEqual(self.request("/api/plans/current")[0], 401)
+        self.login()
+        scan_id = json.loads(self.request("/api/scan", "POST", {})[2])["scan_id"]
+        raw = {"rules": [".txt=records"], "naming": []}
+        status, _, body = self.request("/api/taxonomy/preview", "POST", raw)
+        self.assertEqual(status, 200, body)
+        taxonomy = json.loads(body)
+        status, _, body = self.request("/api/taxonomy/approve", "POST", {
+            **raw, "approval_digest": taxonomy["approval_digest"],
+            "session_binding": taxonomy["session_binding"], "confirmed": True})
+        self.assertEqual(status, 200, body)
+        current = json.loads(self.request("/api/taxonomy/current")[2])
+        request = {"expected_scope": current["scope_digest"], "scan_id": scan_id,
+                   "revision_id": current["revision"]["id"], "targets": ["records=empty"]}
+        self.assertEqual(self.request(route, "POST", request, authenticated=False)[0], 401)
+        self.assertEqual(self.request(route, "POST", request, csrf=False)[0], 403)
+        self.assertEqual(self.request(route, "POST", {**request, "execution_authorized": True})[0], 422)
+        status, _, body = self.request(route, "POST", request)
+        self.assertEqual(status, 200, body)
+        proposal = json.loads(body)
+        request["excluded_item_ids"] = [proposal["placement"]["candidates"][0]["item_id"]]
+        status, _, body = self.request(route, "POST", request)
+        self.assertEqual(status, 200, body)
+        proposal = json.loads(body)
+        approval = {**request, "revision_digest": proposal["revision_digest"],
+                    "session_binding": proposal["session_binding"], "confirmed": True}
+        self.assertEqual(self.request(save, "POST", {**approval, "excluded_item_ids": []})[0], 409)
+        self.assertEqual(self.request(save, "POST", {**approval, "confirmed": False})[0], 409)
+        self.assertEqual(self.request("/api/logout", "POST", {})[0], 200)
+        self.login()
+        self.assertEqual(self.request(save, "POST", approval)[0], 409)
+        fresh = json.loads(self.request(route, "POST", request)[2])
+        approval["session_binding"] = fresh["session_binding"]
+        status, _, body = self.request(save, "POST", approval)
+        self.assertEqual(status, 200, body)
+        saved = json.loads(body)
+        self.assertFalse(saved["execution_authorized"])
+        self.assertEqual(saved["validation"]["selected_count"], 3)
+        self.assertEqual(json.loads(self.request("/api/plans/current")[2])["revision"], saved)
+        self.assertEqual(self.request(save, "POST", approval)[0], 409)
+        self.assertEqual(self.request("/api/scan", "POST", {})[0], 200)
+        stale = json.loads(self.request("/api/plans/current")[2])
+        self.assertEqual(stale["status"], "stale")
+        self.assertIsNone(stale["revision"])
+
     def test_structured_query_api_and_scope_binding(self) -> None:
         route = "/api/ask"
         body = {"question": "summary", "format": "chart"}

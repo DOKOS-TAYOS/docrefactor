@@ -139,6 +139,32 @@ Object.assign(words.es,{
   structuredMarkdownHint:"Plantilla fija de resumen en inglés (Markdown literal).",
   structuredCoverage:"Solo metadatos históricos permitidos. Las omisiones y la cobertura limitada no prueban exhaustividad ni acceso en vivo."
 });
+Object.assign(words.en,{
+  planTitle:"Reorganization draft",planLoad:"Load plan",planHint:"Historical candidates only. Compare affected files, keep files in place, and save an immutable blocked draft. No operation is approved or executable.",
+  planTargets:"Category=existing directory (one per line)",planPreview:"Preview draft",planSave:"Save exact blocked draft",
+  planCategories:"Approved categories",planSelected:"Proposed moves",planExcluded:"Kept in place",planActionable:"Executable moves",
+  planKeep:"Keep in place",planBefore:"Current location",planAfter:"Proposed location",planBlockers:"Blockers",planKept:"Unchanged",
+  plan_not_configured:"No saved draft",plan_stale:"Saved draft is stale; preview again",plan_current_blocked:"Saved blocked draft",plan_preview:"Unsaved blocked preview",plan_edited:"Edited; preview again",
+  planConfirm:"Save this exact blocked draft? This does not approve any move or authorize execution.",
+  plan_effective_rights_unknown:"Effective rights unknown",plan_dependency_coverage_unknown:"Dependency coverage unknown",
+  plan_recovery_unverified:"Recovery unverified",plan_live_state_unverified:"Live state unverified",plan_operation_unsupported:"Operation unsupported",
+  plan_explicit_operation_denial:"Explicit operation denial",plan_link_identity_unverified:"Link identity unverified",
+  plan_ambiguous_source_spelling:"Ambiguous source spelling",plan_observed_target_collision:"Observed target collision",
+  plan_candidate_target_collision:"Competing destination"
+});
+Object.assign(words.es,{
+  planTitle:"Borrador de reorganización",planLoad:"Cargar plan",planHint:"Solo candidatos históricos. Compara los archivos afectados, conserva archivos en su ubicación y guarda un borrador inmutable bloqueado. Ninguna operación está aprobada ni es ejecutable.",
+  planTargets:"Categoría=directorio existente (uno por línea)",planPreview:"Previsualizar borrador",planSave:"Guardar borrador exacto bloqueado",
+  planCategories:"Categorías aprobadas",planSelected:"Movimientos propuestos",planExcluded:"Conservados",planActionable:"Movimientos ejecutables",
+  planKeep:"Conservar ubicación",planBefore:"Ubicación actual",planAfter:"Ubicación propuesta",planBlockers:"Bloqueos",planKept:"Sin cambios",
+  plan_not_configured:"Sin borrador guardado",plan_stale:"Borrador obsoleto; previsualiza de nuevo",plan_current_blocked:"Borrador bloqueado guardado",plan_preview:"Previsualización bloqueada sin guardar",plan_edited:"Editado; previsualiza de nuevo",
+  planConfirm:"¿Guardar este borrador bloqueado exacto? No aprueba ningún movimiento ni autoriza la ejecución.",
+  plan_effective_rights_unknown:"Permisos efectivos desconocidos",plan_dependency_coverage_unknown:"Cobertura de dependencias desconocida",
+  plan_recovery_unverified:"Recuperación sin verificar",plan_live_state_unverified:"Estado en vivo sin verificar",plan_operation_unsupported:"Operación no admitida",
+  plan_explicit_operation_denial:"Denegación explícita de operación",plan_link_identity_unverified:"Identidad de enlace sin verificar",
+  plan_ambiguous_source_spelling:"Nombre de origen ambiguo",plan_observed_target_collision:"Colisión de destino observada",
+  plan_candidate_target_collision:"Destino en conflicto"
+});
 export function translateKey(language, key) {
   return words[language]?.[key] || key;
 }

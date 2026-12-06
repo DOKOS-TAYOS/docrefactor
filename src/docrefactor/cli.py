@@ -29,7 +29,7 @@ from .organization import current as organization_current, revise as organizatio
 from .organization import preview_reentry, approve_reentry
 from .analytics import ask, taxonomy_confirm, taxonomy_preview
 from .structured_results import FORMATS, ask_structured
-from . import taxonomy, placement
+from . import taxonomy, placement, plans
 from .recovery import backup, verify, stage, rehearse
 from .retention import preview as retention_preview
 from .sources import preview as source_preview, create as source_create, status as source_status
@@ -247,6 +247,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         if command == "taxonomy-confirm":
             taxonomy_parser.add_argument("--preview-digest", required=True)
             taxonomy_parser.add_argument("--confirm", action="store_true")
+    for command in ("plan-preview", "plan-save", "plan-current"):
+        plan_parser = sub.add_parser(command)
+        plan_parser.add_argument("path", type=Path)
+        plan_parser.add_argument("--root", type=int, default=0)
+        if command != "plan-current":
+            plan_parser.add_argument("--expected-scope", required=True)
+            plan_parser.add_argument("--scan-id")
+            plan_parser.add_argument("--revision-id", type=int)
+            plan_parser.add_argument("--previous-id", type=int)
+            plan_parser.add_argument("--exclude", action="append", default=[], metavar="ITEM_ID")
+            plan_parser.add_argument("--target", action="append", required=True,
+                                     metavar="CATEGORY=EXISTING_DIRECTORY")
+        if command == "plan-save":
+            plan_parser.add_argument("--revision-digest", required=True)
+            plan_parser.add_argument("--confirm", action="store_true")
     placement_parser = sub.add_parser("placement-preview")
     placement_parser.add_argument("path", type=Path)
     placement_parser.add_argument("--root", type=int, default=0)
@@ -384,6 +399,18 @@ def main(argv: Sequence[str] | None = None) -> int:
                 result = taxonomy_confirm(config, args.rule, args.preview_digest,
                                           root_index=args.root, scan_id=args.scan_id,
                                           confirmed=args.confirm)
+            elif args.command == "plan-preview":
+                result = plans.preview(config, args.target, expected_scope=args.expected_scope,
+                                       root_index=args.root, scan_id=args.scan_id,
+                                       revision_id=args.revision_id, previous_id=args.previous_id,
+                                       excluded_item_ids=args.exclude)
+            elif args.command == "plan-save":
+                result = plans.save(config, args.target, args.revision_digest, expected_scope=args.expected_scope,
+                                    root_index=args.root, scan_id=args.scan_id,
+                                    revision_id=args.revision_id, previous_id=args.previous_id,
+                                    confirmed=args.confirm, excluded_item_ids=args.exclude)
+            elif args.command == "plan-current":
+                result = plans.current(config, root_index=args.root)
             elif args.command == "placement-preview":
                 result = placement.preview(config, args.target, root_index=args.root,
                                            expected_scope=args.expected_scope, scan_id=args.scan_id,
