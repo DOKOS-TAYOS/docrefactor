@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 import sqlite3
 
@@ -78,11 +80,9 @@ def current_entries(db: sqlite3.Connection, config: Config, source: str) -> list
     return [_entry(row) for row in rows]
 
 
-def revise(config: Config, key: str, category: str, statement: str, provenance: str, *,
-           root_index: int = 0, expected_scope: str, previous_id: int | None = None,
-           withdrawn: bool = False, confirmed: bool = False) -> dict[str, object]:
-    if confirmed is not True:
-        raise AuditError("explicit_context_confirmation_required")
+def _validate_revision(config: Config, key: str, category: str, statement: str, provenance: str,
+                       *, root_index: int, expected_scope: str, previous_id: int | None,
+                       withdrawn: bool) -> str:
     source = _source(config, root_index)
     if expected_scope != config.scope_digest:
         raise AuditError("stale_context_scope")
@@ -94,27 +94,42 @@ def revise(config: Config, key: str, category: str, statement: str, provenance: 
             or (previous_id is not None and
                 (type(previous_id) is not int or not 1 <= previous_id <= 2**53 - 1))):
         raise AuditError("invalid_context_revision")
+    return source
+
+
+def _check_revision(db: sqlite3.Connection, config: Config, source: str, key: str, category: str,
+                    previous_id: int | None, withdrawn: bool) -> None:
+    row = db.execute(
+        "SELECT id,category,withdrawn FROM organization_revisions "
+        "WHERE scope_digest=? AND source_id=? AND entry_key=? ORDER BY id DESC LIMIT 1",
+        (config.scope_digest, source, key),
+    ).fetchone()
+    if previous_id != (row["id"] if row else None):
+        raise AuditError("stale_context_revision")
+    if row and row["category"] != category:
+        raise AuditError("context_category_immutable")
+    if withdrawn and row["withdrawn"]:
+        raise AuditError("context_already_withdrawn")
+    count = db.execute(
+        "SELECT COUNT(*) AS revisions,COUNT(DISTINCT entry_key) AS keys "
+        "FROM organization_revisions WHERE scope_digest=? AND source_id=?",
+        (config.scope_digest, source),
+    ).fetchone()
+    if count["revisions"] >= MAX_REVISIONS or (row is None and count["keys"] >= MAX_KEYS):
+        raise AuditError("context_revision_limit")
+
+
+def revise(config: Config, key: str, category: str, statement: str, provenance: str, *,
+           root_index: int = 0, expected_scope: str, previous_id: int | None = None,
+           withdrawn: bool = False, confirmed: bool = False) -> dict[str, object]:
+    if confirmed is not True:
+        raise AuditError("explicit_context_confirmation_required")
+    source = _validate_revision(config, key, category, statement, provenance, root_index=root_index,
+                                expected_scope=expected_scope, previous_id=previous_id, withdrawn=withdrawn)
     with database(config.state, create=True) as db, db:
         db.execute("BEGIN IMMEDIATE")
         assert_policy_current(db, config)
-        row = db.execute(
-            "SELECT id,category,withdrawn FROM organization_revisions "
-            "WHERE scope_digest=? AND source_id=? AND entry_key=? ORDER BY id DESC LIMIT 1",
-            (config.scope_digest, source, key),
-        ).fetchone()
-        if previous_id != (row["id"] if row else None):
-            raise AuditError("stale_context_revision")
-        if row and row["category"] != category:
-            raise AuditError("context_category_immutable")
-        if withdrawn and row["withdrawn"]:
-            raise AuditError("context_already_withdrawn")
-        count = db.execute(
-            "SELECT COUNT(*) AS revisions,COUNT(DISTINCT entry_key) AS keys "
-            "FROM organization_revisions WHERE scope_digest=? AND source_id=?",
-            (config.scope_digest, source),
-        ).fetchone()
-        if count["revisions"] >= MAX_REVISIONS or (row is None and count["keys"] >= MAX_KEYS):
-            raise AuditError("context_revision_limit")
+        _check_revision(db, config, source, key, category, previous_id, withdrawn)
         cursor = db.execute(
             "INSERT INTO organization_revisions(scope_digest,source_id,entry_key,category,statement,"
             "provenance,previous_id,actor,recorded_at,withdrawn) VALUES (?,?,?,?,?,?,?,?,?,?)",
@@ -126,6 +141,61 @@ def revise(config: Config, key: str, category: str, statement: str, provenance: 
             "FROM organization_revisions WHERE id=?", (cursor.lastrowid,),
         ).fetchone()
         return _result(config, root_index, [_entry(saved)])
+
+
+def _reentry_proposal(config: Config, key: str, category: str, statement: str, provenance: str,
+                      *, root_index: int, expected_scope: str) -> dict[str, object]:
+    source = _validate_revision(config, key, category, statement, provenance, root_index=root_index,
+                                expected_scope=expected_scope, previous_id=None, withdrawn=False)
+    payload = {
+        "intent": "context_reentry", "contract_version": 1,
+        "scope_digest": config.scope_digest, "root_index": root_index, "source_id": source,
+        "entry_key": key, "category": category, "statement": statement, "provenance": provenance,
+        "previous_id": None, "withdrawn": False, "actor": "local_operator",
+        "verified_fact": False, "effective_policy": False, "authorization_changed": False,
+        "egress_authorized": False, "source_writes": False, "source_content_read": False,
+        "model_calls": 0, "prior_scope_read": False,
+    }
+    canonical = json.dumps(payload, ensure_ascii=True, sort_keys=True, separators=(",", ":"))
+    return {**payload, "approval_digest": hashlib.sha256(canonical.encode("ascii")).hexdigest()}
+
+
+def preview_reentry(config: Config, key: str, category: str, statement: str, provenance: str, *,
+                    root_index: int = 0, expected_scope: str) -> dict[str, object]:
+    """Preview operator-supplied declarations, never read or copy previous scopes."""
+    proposal = _reentry_proposal(config, key, category, statement, provenance,
+                                root_index=root_index, expected_scope=expected_scope)
+    # As with current(), do not create state just to present a declaration.
+    try:
+        (config.state / "inventory.sqlite3").lstat()
+    except FileNotFoundError:
+        if config.managed_revision:
+            raise AuditError("stale_policy_revision")
+        if MAX_KEYS < 1 or MAX_REVISIONS < 1:
+            raise AuditError("context_revision_limit")
+    else:
+        with database(config.state, create=False, config=config) as db:
+            _check_revision(db, config, str(proposal["source_id"]), key, category, None, False)
+    return {**proposal, "context_persisted": False}
+
+
+def approve_reentry(config: Config, key: str, category: str, statement: str, provenance: str,
+                    expected_digest: str, *, root_index: int = 0, expected_scope: str,
+                    confirmed: bool = False) -> dict[str, object]:
+    """Record a fresh local declaration after exact scope-bound approval."""
+    if confirmed is not True:
+        raise AuditError("explicit_context_confirmation_required")
+    proposal = _reentry_proposal(config, key, category, statement, provenance,
+                                root_index=root_index, expected_scope=expected_scope)
+    if not isinstance(expected_digest, str) or proposal["approval_digest"] != expected_digest:
+        raise AuditError("stale_context_reentry_preview")
+    # revise checks the managed policy, empty predecessor and quota again in
+    # its write transaction; a concurrent insertion or replay cannot replace it.
+    result = revise(config, key, category, statement, provenance, root_index=root_index,
+                    expected_scope=expected_scope, confirmed=True)
+    return {**result, "intent": "context_reentry", "approval_digest": expected_digest,
+            "context_persisted": True, "prior_scope_read": False, "source_writes": False,
+            "source_content_read": False, "model_calls": 0}
 
 
 def history(config: Config, key: str, *, root_index: int = 0, after: int = 0,
