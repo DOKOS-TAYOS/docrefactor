@@ -28,6 +28,7 @@ from .reconcile import compare, history, materialize
 from .organization import current as organization_current, revise as organization_revise, history as organization_history
 from .organization import preview_reentry, approve_reentry
 from .analytics import ask, taxonomy_confirm, taxonomy_preview
+from .structured_results import FORMATS, ask_structured
 from . import taxonomy
 from .recovery import backup, verify, stage, rehearse
 from .retention import preview as retention_preview
@@ -222,6 +223,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         if command == "ask":
             context_parser.add_argument("question")
             context_parser.add_argument("--scan-id")
+            context_parser.add_argument("--format", choices=FORMATS,
+                                        help="Optional bounded presentation; default is the existing raw answer")
     for command in ("context-reentry-preview", "context-reentry-approve"):
         reentry_parser = sub.add_parser(command)
         reentry_parser.add_argument("path", type=Path)
@@ -362,7 +365,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 result = organization_history(config, args.key, root_index=args.root,
                                               after=args.after, limit=args.limit)
             elif args.command == "ask":
-                result = ask(config, args.question, root_index=args.root, scan_id=args.scan_id)
+                if args.format is None:
+                    result = ask(config, args.question, root_index=args.root, scan_id=args.scan_id)
+                else:
+                    result = ask_structured(config, args.question, format_name=args.format,
+                                            root_index=args.root, scan_id=args.scan_id)
             elif args.command == "taxonomy-preview":
                 result = taxonomy_preview(config, args.rule, root_index=args.root, scan_id=args.scan_id)
             elif args.command == "taxonomy-confirm":

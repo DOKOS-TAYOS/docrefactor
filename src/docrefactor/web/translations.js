@@ -121,6 +121,24 @@ Object.assign(words.es,{
   contextReentryApprove:"Aprobar reintroducción exacta",
   contextReentryConfirm:"¿Registrar la declaración exacta mostrada en este origen y ámbito? No importa historial, verifica hechos ni concede permisos."
 });
+Object.assign(words.en,{
+  structuredFormat:"Presentation",structuredRaw:"Default",structuredTable:"Table",structuredChart:"Bar chart",
+  structuredGraph:"Grouping graph",structuredMarkdown:"Markdown summary",structuredValue:"Value",
+  structuredAbstained:"Presentation unavailable",structured_unsupported_intent_format:"This query does not support the selected format",
+  structured_presentation_limit:"Presentation size limit reached",structuredChartScale:"Count scale",structuredEntries:"entries",
+  structuredSelectedSource:"Selected source",structuredGraphHint:"Observed top-level file groupings only; not dependencies or suggested placements.",
+  structuredMarkdownHint:"Fixed English summary template (literal Markdown).",
+  structuredCoverage:"Historical permitted metadata only. Omitted entries and limited coverage are not proof of completeness or live access."
+});
+Object.assign(words.es,{
+  structuredFormat:"Presentación",structuredRaw:"Predeterminada",structuredTable:"Tabla",structuredChart:"Gráfico de barras",
+  structuredGraph:"Grafo de agrupación",structuredMarkdown:"Resumen Markdown",structuredValue:"Valor",
+  structuredAbstained:"Presentación no disponible",structured_unsupported_intent_format:"Esta consulta no admite el formato seleccionado",
+  structured_presentation_limit:"Límite de tamaño de presentación alcanzado",structuredChartScale:"Escala de recuentos",structuredEntries:"entradas",
+  structuredSelectedSource:"Origen seleccionado",structuredGraphHint:"Solo agrupaciones observadas de archivos en el primer nivel; no dependencias ni ubicaciones propuestas.",
+  structuredMarkdownHint:"Plantilla fija de resumen en inglés (Markdown literal).",
+  structuredCoverage:"Solo metadatos históricos permitidos. Las omisiones y la cobertura limitada no prueban exhaustividad ni acceso en vivo."
+});
 export function translateKey(language, key) {
   return words[language]?.[key] || key;
 }

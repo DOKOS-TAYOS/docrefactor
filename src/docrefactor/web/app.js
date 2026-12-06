@@ -14,7 +14,7 @@ let policyData=null, proposal=null, previewEpoch=0, compareEpoch=0, compareAfter
 let job = null, operation = null, driveRequested = false;
 const t = key => translateKey(lang, key);
 const controllerServices = {$, t, make: (...args)=>make(...args), metric, api, analysis, run, renderJob,
-  getOperation:()=>operation, getJob:()=>job, getScanId:()=>scanId, getLanguage:()=>lang};
+  getOperation:()=>operation, getJob:()=>job, getScanId:()=>scanId, getScopeDigest:()=>lastReport?.scope_digest, getLanguage:()=>lang};
 const organizationUI = createOrganizationUI(controllerServices);
 const evidenceUI = createEvidenceUI(controllerServices);
 const versionsUI = createVersionsUI(controllerServices);

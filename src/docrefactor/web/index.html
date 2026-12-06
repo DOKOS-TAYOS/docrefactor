@@ -205,6 +205,13 @@
         <p class="sub" data-t="askHint">Use supported commands: summary, extensions, largest files, folders, naming patterns, search: TERM, context. No model or document content read. Results are historical, scoped metadata, not live access verification.</p>
         <form id="ask-form" class="rule-form">
           <label><span data-t="askQuestion">Question</span><input id="ask-question" maxlength="300" required autocomplete="off"></label>
+          <label><span data-t="structuredFormat">Presentation</span><select id="ask-format">
+            <option value="raw" data-t="structuredRaw">Default</option>
+            <option value="table" data-t="structuredTable">Table</option>
+            <option value="chart" data-t="structuredChart">Bar chart</option>
+            <option value="graph" data-t="structuredGraph">Grouping graph</option>
+            <option value="markdown" data-t="structuredMarkdown">Markdown summary</option>
+          </select></label>
           <button id="ask-submit" data-t="askSubmit">Ask</button>
         </form>
         <div class="actions">

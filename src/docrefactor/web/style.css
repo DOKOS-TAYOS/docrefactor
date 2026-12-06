@@ -29,3 +29,12 @@ button,input,select{font:inherit;border:1px solid var(--line);border-radius:.35r
 .context-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:.75rem;margin:.9rem 0}.context-form label{display:grid;gap:.3rem;min-width:0}.context-wide{grid-column:1/-1}.context-form textarea{font:inherit;width:100%;padding:.55rem;border:1px solid var(--line);border-radius:.4rem;background:var(--panel);color:inherit;resize:vertical}.context-text{white-space:pre-wrap;overflow-wrap:anywhere}#context-scope{overflow-wrap:anywhere}#ask-results{overflow-x:auto;margin-top:.7rem}#ask-form{margin:.8rem 0}#ask-answer{margin-top:1rem}
 
 #batch-selection{max-height:12rem;overflow:auto;overflow-wrap:anywhere}#batch-digest,#batch-items td:first-child{overflow-wrap:anywhere;word-break:break-word}#batch-items td:first-child{font-family:monospace;font-size:.78rem}#batch-list{max-width:100%}
+
+.structured-chart { display: grid; gap: .55rem; margin-block: .8rem; }
+.structured-bar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(4rem, 2fr) auto; gap: .6rem; align-items: center; }
+.structured-bar meter { width: 100%; }
+.structured-graph, .structured-graph ul { list-style: none; padding-inline-start: 1.15rem; }
+.structured-graph ul { border-inline-start: 1px solid currentColor; margin-block: .6rem; }
+.structured-graph ul li { position: relative; margin-block: .55rem; }
+.structured-graph ul li::before { content: ""; position: absolute; width: .75rem; inset-inline-start: -1.15rem; top: .7em; border-block-start: 1px solid currentColor; }
+.structured-markdown { white-space: pre-wrap; overflow-wrap: anywhere; }

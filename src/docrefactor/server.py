@@ -41,6 +41,7 @@ from .change_source import refresh_status, capabilities as change_capabilities
 from .organization import current as organization_current, revise as organization_revise, history as organization_history
 from .organization import preview_reentry, approve_reentry
 from .analytics import ask
+from .structured_results import ask_structured
 
 from .http_security import COOKIE, MAX_BODY, SESSION_SECONDS, SECURITY_HEADERS, LocalGuard, Sessions
 from .api_models import (
@@ -254,7 +255,10 @@ def create_app(config_path: Path, token: str, port: int = 8765) -> ASGIApp:
     def ask_inventory(body: AskRequest, request: Request) -> dict[str, object]:
         sessions.authenticate(request, write=True)
         with analysis():
-            return ask(config(), body.question, root_index=body.root, scan_id=body.scan_id)
+            if body.format is None:
+                return ask(config(), body.question, root_index=body.root, scan_id=body.scan_id)
+            return ask_structured(config(), body.question, format_name=body.format,
+                                  root_index=body.root, scan_id=body.scan_id)
 
     @app.get("/api/report")
     def get_report(request: Request) -> dict[str, object]:
