@@ -522,3 +522,14 @@ docrefactor context-reentry-approve CONFIG project fact STATEMENT PROVENANCE --e
 ```
 
 The preview returns exactly the proposed declaration and digest, not data from a previous scope. Approval creates a fresh declaration only if that key has no revision in the selected scope/source. Existing and withdrawn keys require normal revision/history operations, not re-entry. No facts are independently verified, no policy is changed, and no document content is read. The authenticated POST endpoints `/api/context/reentry/preview` and `/api/context/reentry/approve` use session-bound exact approval. In the browser, load context, enter a new declaration, select Preview manual re-entry and then Approve exact re-entry. Editor changes discard the proposal. This does not import prior-scope data. Use synthetic values in test invocations and avoid putting sensitive declarations into shell history.
+
+## Finite structured query presentations (D6)
+
+```text
+docrefactor ask CONFIG "summary" --format markdown
+docrefactor ask CONFIG "extensions" --format chart
+docrefactor ask CONFIG "folders" --format graph
+docrefactor ask CONFIG "context" --format table
+```
+
+Without `--format`, existing raw JSON results are unchanged. The optional JSON envelope contains a bounded presentation and coverage/source/scope/scan binding. Tables use literal strings/null; charts show counts (patterns overlap), folder graphs describe top-level observed file groupings only, and Markdown uses a fixed numeric summary template. Unsupported combinations or size limits return explicit presentation abstention, not fabricated evidence. Partial evidence retains exit code 3 even when presentation abstains; complete queries with unsupported presentations exit 0. No models, content reads, source writes or authorization. See [structured results contract](docs/STRUCTURED_RESULTS_CONTRACT.md). CLI only until API/browser acceptance.
