@@ -195,6 +195,22 @@ Object.assign(words.es,{
 });
 words.en.workspaceSections="Workspace sections";
 words.es.workspaceSections="Secciones del espacio de trabajo";
+Object.assign(words.en,{
+  allSections:"All sections",mapVisual:"Visual map",mapList:"File list",mapInspector:"Document inspector",
+  mapChoose:"Select a folder or document in the map.",mapSmaller:"Smaller",mapLarger:"Larger",mapReset:"Reset size",
+  mapHint:"Expand folders and select a document to inspect. Connectors are containment only; colors distinguish branches, not risk. Historical inventory, not live coverage.",
+  mapCards:"cards",mapLimit:"Card limit reached. Collapse a branch to expand another.",mapUnavailable:"This branch could not be loaded. Use Load more to retry.",
+  mapSearchResults:"Search results (not a hierarchy)",mapFolder:"Current folder",mapOpenFolder:"Open folder",
+  mapDiagnostics:"Source and directory diagnostics"
+});
+Object.assign(words.es,{
+  allSections:"Todas las secciones",mapVisual:"Mapa visual",mapList:"Lista de archivos",mapInspector:"Inspector documental",
+  mapChoose:"Selecciona una carpeta o documento en el mapa.",mapSmaller:"Reducir",mapLarger:"Ampliar",mapReset:"Restablecer tamaño",
+  mapHint:"Despliega carpetas y selecciona un documento para inspeccionarlo. Los conectores solo indican pertenencia; los colores distinguen ramas, no riesgos. Inventario histórico, no cobertura en vivo.",
+  mapCards:"tarjetas",mapLimit:"Límite de tarjetas alcanzado. Contrae una rama para ampliar otra.",mapUnavailable:"No se pudo cargar esta rama. Usa Cargar más para reintentar.",
+  mapSearchResults:"Resultados de búsqueda (sin jerarquía)",mapFolder:"Carpeta actual",mapOpenFolder:"Abrir carpeta",
+  mapDiagnostics:"Diagnóstico de origen y directorio"
+});
 export function translateKey(language, key) {
   return words[language]?.[key] || key;
 }
