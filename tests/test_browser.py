@@ -140,6 +140,9 @@ pattern=".secret"
             row = page.locator("#entries tr").filter(has_text="notes.md")
             expect(row.get_by_role("button", name="Analyze text", exact=True)).to_be_visible()
             row.evaluate("(node) => { node.dataset.localeProbe = 'retained'; }")
+            requests = []
+            page.on("request", lambda request: requests.append(request.url)
+                    if "/api/tree?" in request.url or "/api/search?" in request.url else None)
             page.locator("#lang").select_option("es")
             expect(row).to_have_attribute("data-locale-probe", "retained")
             expect(row.get_by_role("button", name="Analizar texto", exact=True)).to_be_visible()
@@ -153,6 +156,7 @@ pattern=".secret"
             expect(row.get_by_role("button", name="Saved evidence", exact=True)).to_be_visible()
             expect(row.locator("td").nth(1)).to_have_text("File")
             expect(page.locator("#path")).to_have_text("Search: notes.md")
+            self.assertEqual(requests, [])
             page.locator("#term").fill("nonexistent-fictional-name")
             page.get_by_role("button", name="Search", exact=True).click()
             expect(page.locator("#entries")).to_have_text("No items in this view")

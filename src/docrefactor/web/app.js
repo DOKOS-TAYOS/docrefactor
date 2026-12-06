@@ -319,7 +319,7 @@ $("policy-approve").addEventListener("click",()=>run(approvePolicy));
 $("compare-form").addEventListener("submit",event=>{event.preventDefault();run(()=>loadComparison(true));});
 $("compare-form").addEventListener("change",clearComparison);
 $("compare-more").addEventListener("click",()=>run(()=>loadComparison(false)));
-$("lang").addEventListener("change",()=>{lang=$("lang").value;translate();if(scanId&&!$("workspace").hidden)run(()=>loadPage(true));});
+$("lang").addEventListener("change",()=>{lang=$("lang").value;translate();});
 $("login-form").addEventListener("submit",event=>{
   event.preventDefault();
   if(!loginReady||loginBusy)return;
