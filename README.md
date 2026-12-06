@@ -533,3 +533,13 @@ docrefactor ask CONFIG "context" --format table
 ```
 
 Without `--format`, existing raw JSON results are unchanged. The optional JSON envelope contains a bounded presentation and coverage/source/scope/scan binding. Tables use literal strings/null; charts show counts (patterns overlap), folder graphs describe top-level observed file groupings only, and Markdown uses a fixed numeric summary template. Unsupported combinations or size limits return explicit presentation abstention, not fabricated evidence. Partial evidence retains exit code 3 even when presentation abstains; complete queries with unsupported presentations exit 0. No models, content reads, source writes or authorization. See [structured results contract](docs/STRUCTURED_RESULTS_CONTRACT.md). The existing authenticated `/api/ask` optionally accepts `format: table|chart|graph|markdown`; the browser offers a presentation selector. The default raw query remains unchanged. Charts use native count bars, grouping graphs are fixed trees, and Markdown is displayed literally. Exact-head browser acceptance pending.
+
+## Historical placement candidates (E1a)
+
+Use `taxonomy-current` to obtain the current scope digest, scan and approved revision. Supply explicit category-to-existing-directory mappings:
+
+```text
+docrefactor placement-preview CONFIG --expected-scope DIGEST --scan-id SCAN --revision-id ID --target records=empty
+```
+
+Only approved extension categories and existing portable relative directories are supported. Filenames are preserved. Every proposed move is **blocked**, not an executable plan: effective rights, complete dependencies, live freshness and recovery are unverified, and move is unsupported. Partial/denied evidence, unavailable targets, ambiguous paths and limits abstain without candidate payload. A preview digest is historical evidence, not an approval. Nothing is written to the source or persisted as a plan. See [placement contract](docs/PLACEMENT_CONTRACT.md).
