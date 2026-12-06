@@ -7,6 +7,8 @@ arbitrary SQL, filesystem browsing, external assets or model calls.
 from __future__ import annotations
 
 import getpass
+import hmac
+import secrets
 import os
 import sqlite3
 import sys
@@ -24,7 +26,7 @@ from starlette.types import ASGIApp
 from .core import AuditError, Config, load_config
 from .duplicates import duplicates
 from .extraction import extract, extraction_capabilities
-from . import extraction_batch
+from . import extraction_batch, taxonomy
 from .evidence import dependencies, get_evidence, record, review, review_history, review_capabilities, graph_coverage
 from .versions import candidates, compare_content, designate
 from .inventory import report, scan
@@ -49,6 +51,7 @@ from .api_models import (
     MaterializeDeltaRequest,
     ContextRevisionRequest,
     AskRequest,
+    TaxonomyPreviewRequest, TaxonomyApprovalRequest,
     EvidenceRequest,
     SensitivityReviewRequest,
     VersionComparisonRequest,
@@ -65,6 +68,7 @@ def create_app(config_path: Path, token: str, port: int = 8765) -> ASGIApp:
     config_path = config_path.absolute()
     load_config(config_path)
     sessions = Sessions(token)
+    taxonomy_key = secrets.token_bytes(32)
     analysis_lock = threading.Lock()
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -104,7 +108,7 @@ def create_app(config_path: Path, token: str, port: int = 8765) -> ASGIApp:
         allowed = {"app.js": "text/javascript", "translations.js": "text/javascript",
                    "organization-ui.js": "text/javascript", "evidence-ui.js": "text/javascript",
                    "versions-ui.js": "text/javascript", "diagnostics-ui.js": "text/javascript",
-                   "batch-ui.js": "text/javascript",
+                   "batch-ui.js": "text/javascript", "taxonomy-ui.js": "text/javascript",
                    "style.css": "text/css"}
         if name not in allowed:
             raise HTTPException(404)
@@ -177,6 +181,41 @@ def create_app(config_path: Path, token: str, port: int = 8765) -> ASGIApp:
                         after: int = 0, limit: int = 20) -> dict[str, object]:
         sessions.authenticate(request)
         return organization_history(config(), key, root_index=root, after=after, limit=limit)
+
+    def taxonomy_binding(csrf: str, digest: str) -> str:
+        # The session secret is server-derived, not a caller-declared identity.
+        message = b"taxonomy-revision-v1:" + csrf.encode("ascii") + b":" + digest.encode("ascii")
+        return hmac.digest(taxonomy_key, message, "sha256").hex()
+
+    @app.get("/api/taxonomy/current")
+    def taxonomy_current(request: Request, root: int = 0) -> dict[str, object]:
+        sessions.authenticate(request)
+        return taxonomy.current_revision(config(), root_index=root)
+
+    @app.get("/api/taxonomy/history")
+    def taxonomy_history(request: Request, root: int = 0, after: int = 0,
+                         limit: int = taxonomy.MAX_HISTORY) -> dict[str, object]:
+        sessions.authenticate(request)
+        return taxonomy.history(config(), root_index=root, after=after, limit=limit)
+
+    @app.post("/api/taxonomy/preview")
+    def taxonomy_proposal(body: TaxonomyPreviewRequest, request: Request) -> dict[str, object]:
+        csrf = sessions.authenticate(request, write=True)
+        with analysis():
+            proposal = taxonomy.preview_revision(config(), body.rules, body.naming,
+                                                 root_index=body.root, withdrawn=body.withdrawn)
+            return {**proposal, "session_binding": taxonomy_binding(csrf, str(proposal["approval_digest"]))}
+
+    @app.post("/api/taxonomy/approve")
+    def taxonomy_approval(body: TaxonomyApprovalRequest, request: Request) -> dict[str, object]:
+        csrf = sessions.authenticate(request, write=True)
+        with analysis():
+            if not hmac.compare_digest(body.session_binding, taxonomy_binding(csrf, body.approval_digest)):
+                raise AuditError("stale_taxonomy_session")
+            return taxonomy.approve_revision(
+                config(), body.rules, body.naming, body.approval_digest,
+                root_index=body.root, withdrawn=body.withdrawn, confirmed=body.confirmed,
+            )
 
     @app.post("/api/ask")
     def ask_inventory(body: AskRequest, request: Request) -> dict[str, object]:

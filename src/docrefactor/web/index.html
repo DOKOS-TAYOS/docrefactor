@@ -149,6 +149,37 @@
         </div>
       </section>
       <section class="panel">
+        <div class="heading"><h2 data-t="taxonomyTitle">Taxonomy revisions</h2>
+          <button id="taxonomy-load" type="button" class="secondary" data-t="taxonomyLoad">Load taxonomy</button></div>
+        <p class="sub" data-t="taxonomyHint">Historical metadata and operator preferences only. No classification of content, placement or write authorization.</p>
+        <div id="taxonomy-panel" hidden>
+          <p id="taxonomy-current" role="status"></p>
+          <p id="taxonomy-scope" class="path"></p>
+          <form id="taxonomy-form" class="context-form">
+            <label class="context-wide"><span data-t="taxonomyRules">Rules (one extension=category per line, up to 16)</span><textarea id="taxonomy-rules" rows="5" maxlength="752" autocomplete="off"></textarea></label>
+            <fieldset class="context-wide" id="taxonomy-naming"><legend data-t="taxonomyNaming">Naming preferences (not applied)</legend>
+              <label><input type="checkbox" value="lowercase_ascii"> <span data-t="naming_lowercase_ascii">Lowercase ASCII</span></label>
+              <label><input type="checkbox" value="no_whitespace"> <span data-t="naming_no_whitespace">No whitespace</span></label>
+              <label><input type="checkbox" value="no_leading_dot"> <span data-t="naming_no_leading_dot">No leading dot</span></label>
+              <label><input type="checkbox" value="underscore_separator"> <span data-t="naming_underscore_separator">Underscore separator</span></label>
+              <label><input type="checkbox" value="hyphen_separator"> <span data-t="naming_hyphen_separator">Hyphen separator</span></label>
+            </fieldset>
+            <div class="context-wide actions"><button id="taxonomy-preview" data-t="taxonomyPreview">Preview revision</button>
+              <button id="taxonomy-withdraw" type="button" class="secondary" data-t="taxonomyWithdraw">Preview withdrawal</button></div>
+          </form>
+          <div id="taxonomy-proposal" hidden>
+            <p id="taxonomy-summary" role="status"></p>
+            <div id="taxonomy-counts" class="metrics"></div>
+            <div id="taxonomy-groups"></div>
+            <p id="taxonomy-digest" class="path"></p>
+            <button id="taxonomy-approve" type="button" data-t="taxonomyApprove">Approve exact revision</button>
+          </div>
+          <div class="actions"><button id="taxonomy-history-load" type="button" class="secondary" data-t="contextHistory">Revision history</button>
+            <button id="taxonomy-history-more" type="button" class="secondary" data-t="more" hidden>Load more</button></div>
+          <div id="taxonomy-history"></div>
+        </div>
+      </section>
+      <section class="panel">
         <h2 data-t="askTitle">Model-free query console</h2>
         <p class="sub" data-t="askHint">Use supported commands: summary, extensions, largest files, folders, naming patterns, search: TERM, context. No model or document content read. Results are historical, scoped metadata, not live access verification.</p>
         <form id="ask-form" class="rule-form">

@@ -369,6 +369,64 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(status, 200, raw)
         self.assertTrue(json.loads(raw)["items"])
 
+    def test_taxonomy_api_session_and_revision_binding(self) -> None:
+        preview = "/api/taxonomy/preview"
+        approve = "/api/taxonomy/approve"
+        current = "/api/taxonomy/current"
+        history = "/api/taxonomy/history"
+        body = {"rules": [".txt=records"], "naming": ["no_whitespace"]}
+        for route in (current, history):
+            self.assertEqual(self.request(route)[0], 401)
+        self.assertEqual(self.request(preview, "POST", body)[0], 401)
+        self.login()
+        self.assertEqual(self.request("/api/scan", "POST", {})[0], 200)
+        self.assertEqual(self.request(preview, "POST", body, csrf=False)[0], 403)
+        self.assertEqual(self.request(preview, "POST", {**body, "extra": True})[0], 422)
+        self.assertEqual(self.request(preview, "POST", {**body, "rules": [True]})[0], 422)
+        self.assertEqual(self.request(preview, "POST", {**body, "rules": [".txt=records"] * 17})[0], 422)
+        self.assertEqual(self.request(preview, "POST", {**body, "naming": ["../path"]})[0], 409)
+        self.assertEqual(self.request(preview, "POST", {**body, "root": True})[0], 422)
+        self.assertEqual(json.loads(self.request(current)[2])["status"], "not_configured")
+        status, _, raw = self.request(preview, "POST", body)
+        self.assertEqual(status, 200, raw)
+        proposal = json.loads(raw)
+        approval = {**body, "approval_digest": proposal["approval_digest"],
+                    "session_binding": proposal["session_binding"], "confirmed": True}
+        self.assertEqual(self.request(approve, "POST", approval, authenticated=False)[0], 401)
+        self.assertEqual(self.request(approve, "POST", approval, csrf=False)[0], 403)
+        self.assertEqual(self.request(approve, "POST", {**approval, "confirmed": False})[0], 409)
+        self.assertEqual(self.request(approve, "POST", {**approval, "naming": []})[0], 409)
+        self.assertEqual(self.request(approve, "POST", {**approval, "session_binding": "0"*64})[0], 409)
+        self.assertEqual(self.request("/api/logout", "POST", {})[0], 200)
+        self.login()
+        status, _, raw = self.request(approve, "POST", approval)
+        self.assertEqual(status, 409)
+        self.assertEqual(json.loads(raw)["error"], "stale_taxonomy_session")
+        self.assertEqual(json.loads(self.request(history)[2])["revisions"], [])
+        fresh = json.loads(self.request(preview, "POST", body)[2])
+        approval["session_binding"] = fresh["session_binding"]
+        self.assertEqual(fresh["approval_digest"], proposal["approval_digest"])
+        status, _, raw = self.request(approve, "POST", approval)
+        self.assertEqual(status, 200, raw)
+        revision = json.loads(raw)["revision"]
+        self.assertEqual(json.loads(self.request(current)[2])["revision"], revision)
+        self.assertEqual(json.loads(self.request(history)[2])["revisions"], [revision])
+        self.assertEqual(self.request(approve, "POST", approval)[0], 409)
+        fresh = json.loads(self.request(preview, "POST", body)[2])
+        self.assertEqual(self.request("/api/scan", "POST", {})[0], 200)
+        approval.update(approval_digest=fresh["approval_digest"], session_binding=fresh["session_binding"])
+        self.assertEqual(self.request(approve, "POST", approval)[0], 409)
+        self.assertEqual(json.loads(self.request(current)[2])["status"], "stale_scan")
+        withdrawal = {"withdrawn": True}
+        fresh = json.loads(self.request(preview, "POST", withdrawal)[2])
+        status, _, raw = self.request(approve, "POST", {**withdrawal, "confirmed": True,
+                                     "approval_digest": fresh["approval_digest"],
+                                     "session_binding": fresh["session_binding"]})
+        self.assertEqual(status, 200, raw)
+        self.assertTrue(json.loads(raw)["revision"]["withdrawn"])
+        self.assertEqual(json.loads(self.request(current)[2])["status"], "withdrawn")
+        self.assertEqual(self.request(history + "?limit=0")[0], 409)
+
     def test_materialize_delta_requires_authentication_and_confirmation(self) -> None:
         self.login()
         base = json.loads(self.request("/api/scan", "POST", {})[2])["scan_id"]
@@ -399,7 +457,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.request(route + "?limit=0")[0], 409)
 
     def test_frontend_module_allowlist_and_headers(self) -> None:
-        for name in ("app.js", "translations.js", "organization-ui.js", "evidence-ui.js", "versions-ui.js"):
+        for name in ("app.js", "translations.js", "organization-ui.js", "evidence-ui.js", "versions-ui.js", "taxonomy-ui.js"):
             status, headers, raw = self.request("/assets/" + name)
             self.assertEqual(status, 200)
             self.assertIn("javascript", headers["content-type"])
