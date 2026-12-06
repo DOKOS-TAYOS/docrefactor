@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Authorized fixed synthetic experiment, no host files or credentials mounted.
 set -euo pipefail
+if [[ "$#" -gt 1 || ( "$#" -eq 1 && "$1" != "--credential-only" ) ]]; then
+  echo "unexpected_arguments" >&2
+  exit 2
+fi
 context="$(mktemp -d)"
 name="docrefactor-local-model-$(basename "$context" | tr '[:upper:]' '[:lower:]')"
 trap 'docker rm -f "$name" >/dev/null 2>&1 || true; docker image rm "$name" >/dev/null 2>&1 || true; rm -rf "$context"' EXIT
@@ -34,4 +38,4 @@ docker image inspect --format '{{.Id}} {{.Size}}' "$name"
 timeout --kill-after=10s 900s docker run --name "$name" --rm --network none --read-only --cap-drop ALL \
   --security-opt no-new-privileges --pids-limit 128 --memory 4g --memory-swap 4g \
   --cpus 2 --user 65534:65534 --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m \
-  "$name"
+  "$name" "$@"
