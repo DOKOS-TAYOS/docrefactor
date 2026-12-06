@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import io
 import json
+import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout, redirect_stderr
@@ -107,6 +109,116 @@ class LocalRehearsalTests(unittest.TestCase):
         self.assertEqual((self.workspace / "rehearsal-backup.bin").read_bytes(), rehearsal.DATA)
         events = [json.loads(line) for line in (self.workspace / "rehearsal-journal.jsonl").read_text().splitlines()]
         self.assertEqual(events[-1]["phase"], "recovery_conflict")
+
+    def terminate_at(self, workspace, phase, *, recovering=False):
+        # Actual process death, not a catchable exception or a mock of exit.
+        script = """
+import os, sys
+from pathlib import Path
+from docrefactor import local_rehearsal as r
+
+def checkpoint(phase):
+    if phase == sys.argv[2]:
+        os._exit(73)
+
+r._checkpoint = checkpoint
+workspace = Path(sys.argv[1])
+operation = r.recover if sys.argv[3] == "recover" else r.run
+operation(workspace, r.preview(workspace)["scenario_digest"], confirmed=True)
+"""
+        result = subprocess.run([sys.executable, "-c", script, str(workspace), phase,
+                                 "recover" if recovering else "run"],
+                                capture_output=True, timeout=60, check=False)
+        self.assertEqual(result.returncode, 73, result.stderr.decode(errors="replace"))
+
+    def recover_scenario(self, workspace):
+        return rehearsal.recover(workspace, rehearsal.preview(workspace)["scenario_digest"], confirmed=True)
+
+    def test_real_process_termination_and_idempotent_restart(self):
+        for boundary in ("intent", "destination_linked_unrecorded", "destination_linked",
+                         "source_removed_unrecorded", "source_removed", "move_verified",
+                         "rollback_intent", "rollback_linked_unrecorded", "rollback_linked",
+                         "rollback_target_removed_unrecorded", "rollback_target_removed"):
+            with self.subTest(boundary=boundary):
+                workspace = self.parent / boundary
+                self.terminate_at(workspace, boundary)
+                result = self.recover_scenario(workspace)
+                self.assertTrue(result["restart_recovered"])
+                self.assertTrue(result["rollback_verified"])
+                self.assertFalse(result["execution_authorized"])
+                self.assertIn("restart_recovery_started", self.verify_restored(workspace))
+                journal = workspace / rehearsal.JOURNAL
+                previous = journal.read_bytes()
+                again = self.recover_scenario(workspace)
+                self.assertTrue(again["already_restored"])
+                self.assertFalse(again["synthetic_copy_writes"])
+                self.assertEqual(journal.read_bytes(), previous)
+
+    def test_restart_can_itself_be_interrupted(self):
+        for phase in ("rollback_linked_unrecorded", "rollback_target_removed_unrecorded"):
+            with self.subTest(phase=phase):
+                workspace = self.parent / phase
+                self.terminate_at(workspace, "source_removed")
+                self.terminate_at(workspace, phase, recovering=True)
+                result = self.recover_scenario(workspace)
+                self.assertTrue(result["rollback_verified"])
+                self.assertEqual(self.verify_restored(workspace).count("restart_recovery_started"), 2)
+
+    def test_restart_refuses_corrupt_journal_and_changed_fixture(self):
+        for conflict in ("journal", "unrelated_file", "backup", "config"):
+            with self.subTest(conflict=conflict):
+                workspace = self.parent / conflict
+                self.terminate_at(workspace, "source_removed")
+                journal = workspace / rehearsal.JOURNAL
+                replica = workspace / "rehearsal" / "copy"
+                if conflict == "journal":
+                    with journal.open("ab") as stream:
+                        stream.write(b'{"phase":')
+                elif conflict == "unrelated_file":
+                    (replica / "administration/registro.txt").write_bytes(b"intervening")
+                elif conflict == "backup":
+                    (workspace / rehearsal.BACKUP).write_bytes(b"corrupt")
+                else:
+                    with (workspace / "docrefactor.toml").open("a", encoding="utf-8") as stream:
+                        stream.write("# changed config\n")
+                before = journal.read_bytes()
+                with self.assertRaises(AuditError):
+                    self.recover_scenario(workspace)
+                self.assertFalse((replica / rehearsal.OLD).exists())
+                self.assertEqual((replica / rehearsal.NEW).read_bytes(), rehearsal.DATA)
+                self.assertEqual(journal.read_bytes(), before)
+
+    def test_running_process_excludes_restart(self):
+        def probe(phase):
+            if phase == "intent":
+                digest = rehearsal.preview(self.workspace)["scenario_digest"]
+                result = subprocess.run(
+                    [sys.executable, "-m", "docrefactor.cli", "local-rehearsal", str(self.workspace),
+                     "--recover", "--scenario-digest", digest, "--confirm"],
+                    capture_output=True, timeout=60, check=False,
+                )
+                self.assertEqual(result.returncode, 1, result.stderr.decode(errors="replace"))
+                self.assertEqual(json.loads(result.stderr)["category"], "rehearsal_busy")
+
+        with patch("docrefactor.local_rehearsal._checkpoint", side_effect=probe):
+            result = self.run_scenario()
+        self.assertEqual(result["status"], "completed")
+        self.verify_restored(self.workspace)
+
+    def test_cli_restart_requires_confirmation(self):
+        self.terminate_at(self.workspace, "source_removed_unrecorded")
+        digest = rehearsal.preview(self.workspace)["scenario_digest"]
+        output, error = io.StringIO(), io.StringIO()
+        with redirect_stdout(output), redirect_stderr(error):
+            code = main(["local-rehearsal", str(self.workspace), "--recover", "--scenario-digest", digest])
+        self.assertEqual(code, 1)
+        self.assertEqual(json.loads(error.getvalue())["category"], "explicit_rehearsal_confirmation_required")
+        output = io.StringIO()
+        with redirect_stdout(output):
+            code = main(["local-rehearsal", str(self.workspace), "--recover", "--scenario-digest", digest, "--confirm"])
+        self.assertEqual(code, 0)
+        self.assertTrue(json.loads(output.getvalue())["rollback_verified"])
+        self.verify_restored(self.workspace)
 
     def test_cli_preview_and_confirm(self):
         def invoke(*args):

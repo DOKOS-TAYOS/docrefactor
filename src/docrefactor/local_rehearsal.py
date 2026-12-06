@@ -1,8 +1,8 @@
-"""One reversible, generated-fixture move; never accepts a source or saved plan.
+"""One reversible generated-fixture move, with explicit restart rollback.
 
-The public entry point only creates a new workspace. The audited fixture
-remains unchanged; mutations are confined to its separately generated replica.
-This is not a production executor or a crash-resume interface.
+Only the program-generated fixture and its independent replica are admitted.
+Never accept a source/config path, arbitrary operation or production plan.
+Trusted static local workspace; not a hostile-filesystem or power-loss guarantee.
 """
 from __future__ import annotations
 
@@ -10,12 +10,13 @@ import hashlib
 import json
 import os
 import stat
+from contextlib import contextmanager
 from pathlib import Path
-from typing import TextIO
+from typing import Iterator, TextIO
 
 from . import plans, taxonomy
 from .core import AuditError, is_link, load_config, plain_directory
-from .demo import FIXTURE, initialize
+from .demo import CONFIG, FIXTURE, initialize
 from .inventory import scan
 from .placement import _digest
 
@@ -23,10 +24,20 @@ OLD = "engineering/project-a/notes.md"
 NEW = "empty/notes.md"
 DATA = FIXTURE[OLD].encode("utf-8")
 EXPECTED_SHA = hashlib.sha256(DATA).hexdigest()
+MAX_JOURNAL_BYTES = 64 * 1024
+JOURNAL = "rehearsal-journal.jsonl"
+BACKUP = "rehearsal-backup.bin"
+PHASES = frozenset({
+    "intent", "destination_linked", "source_removed", "move_verified",
+    "rollback_intent", "rollback_linked", "rollback_target_removed",
+    "recovery_started", "restart_recovery_started", "recovery_conflict", "restored",
+})
 
 
 def preview(workspace: Path) -> dict:
     """A fixed synthetic scenario; no file reads or directory creation."""
+    if ".." in workspace.parts:
+        raise AuditError("unsafe_rehearsal_workspace")
     value = {
         "scenario_version": 1, "workspace": str(workspace.absolute()),
         "synthetic_only": True, "source_path": OLD, "target_path": NEW,
@@ -43,8 +54,52 @@ def _checkpoint(phase: str) -> None:
     """Test seam for a single injected interruption after a journal record."""
 
 
+@contextmanager
+def _journal(path: Path, *, create: bool = False) -> Iterator[TextIO]:
+    """Lock the same journal handle in both run and restart recovery."""
+    plain_directory(path.parent)
+    if not create:
+        before = path.lstat()
+        if is_link(before) or not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
+            raise AuditError("unsafe_rehearsal_journal")
+    flags = os.O_RDWR | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    if create:
+        flags |= os.O_CREAT | os.O_EXCL
+    fd = os.open(path, flags, 0o600)
+    try:
+        stream = os.fdopen(fd, "r+", encoding="utf-8", newline="\n")
+    except BaseException:
+        os.close(fd)
+        raise
+    with stream:
+        opened, observed = os.fstat(stream.fileno()), path.lstat()
+        if (is_link(observed) or not stat.S_ISREG(opened.st_mode)
+                or opened.st_nlink != 1 or observed.st_nlink != 1
+                or not opened.st_ino or _identity(opened) != _identity(observed)):
+            raise AuditError("unsafe_rehearsal_journal")
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+            elif os.name == "posix":
+                import fcntl
+
+                fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            else:
+                raise AuditError("rehearsal_lock_unsupported")
+        except OSError as exc:
+            raise AuditError("rehearsal_busy") from exc
+        # Closing the descriptor releases the native lock, including on exit.
+        yield stream
+
+
 def _event(journal: TextIO, phase: str, **fields: object) -> None:
-    journal.write(json.dumps({"phase": phase, **fields}, sort_keys=True, ensure_ascii=True) + "\n")
+    line = json.dumps({"phase": phase, **fields}, sort_keys=True, ensure_ascii=True) + "\n"
+    if phase not in PHASES or os.fstat(journal.fileno()).st_size + len(line) > MAX_JOURNAL_BYTES:
+        raise AuditError("rehearsal_journal_limit")
+    journal.seek(0, os.SEEK_END)
+    journal.write(line)
     journal.flush()
     os.fsync(journal.fileno())
 
@@ -61,7 +116,14 @@ def _file(path: Path, expected: bytes, identity: tuple | None = None,
             or info.st_size != len(expected) or (links is not None and info.st_nlink != links)
             or (identity is not None and _identity(info) != identity)):
         raise AuditError("rehearsal_identity_conflict")
-    with path.open("rb") as stream:
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    fd = os.open(path, flags)
+    try:
+        stream = os.fdopen(fd, "rb")
+    except BaseException:
+        os.close(fd)
+        raise
+    with stream:
         opened = os.fstat(stream.fileno())
         if _identity(opened) != _identity(info) or opened.st_nlink != info.st_nlink:
             raise AuditError("rehearsal_identity_conflict")
@@ -83,14 +145,33 @@ def _exists(path: Path) -> bool:
         return False
 
 
-def _tree(root: Path, *, moved: bool = False) -> dict[str, tuple]:
-    """Verify exact generated tree, including absence of extra entries."""
-    files = {path: value.encode("utf-8") for path, value in FIXTURE.items()}
-    if moved:
-        files[NEW] = files.pop(OLD)
+def _fixture_directories() -> set[str]:
     directories = {".", "empty"}
     for path in FIXTURE:
-        directories.update(str(parent.as_posix()) for parent in Path(path).parents)
+        directories.update(parent.as_posix() for parent in Path(path).parents)
+    return directories
+
+
+def _directory_identity(path: Path) -> tuple:
+    plain_directory(path)
+    info = path.lstat()
+    if not info.st_ino:
+        raise AuditError("rehearsal_directory_identity_unavailable")
+    return info.st_dev, info.st_ino, stat.S_IMODE(info.st_mode)
+
+
+def _directory_identities(root: Path) -> dict[str, tuple]:
+    return {path: _directory_identity(root / path) for path in _fixture_directories()}
+
+
+def _tree(root: Path, *, moved: bool = False, both: bool = False) -> dict[str, tuple]:
+    """Verify exact generated tree, including the transitional two-name state."""
+    files = {path: value.encode("utf-8") for path, value in FIXTURE.items()}
+    if both:
+        files[NEW] = files[OLD]
+    elif moved:
+        files[NEW] = files.pop(OLD)
+    directories = _fixture_directories()
     for directory in directories:
         parent = root / directory
         plain_directory(parent)
@@ -98,7 +179,8 @@ def _tree(root: Path, *, moved: bool = False) -> dict[str, tuple]:
                     if Path(path).parent.as_posix() == directory}
         if {child.name for child in parent.iterdir()} != children:
             raise AuditError("rehearsal_tree_conflict")
-    return {path: _identity(_file(root / path, data)) for path, data in files.items()}
+    return {path: _identity(_file(root / path, data, links=2 if both and path in {OLD, NEW} else 1))
+            for path, data in files.items()}
 
 
 def _link(source: Path, destination: Path, identity: tuple) -> None:
@@ -136,10 +218,12 @@ def _restore(original: Path, target: Path, identity: tuple, journal: TextIO) -> 
     _checkpoint("rollback_intent")
     if not old:
         _link(target, original, identity)
+        _checkpoint("rollback_linked_unrecorded")
         _event(journal, "rollback_linked")
         _checkpoint("rollback_linked")
     if new:
         _remove_alias(target, original, identity)
+        _checkpoint("rollback_target_removed_unrecorded")
         _event(journal, "rollback_target_removed")
         _checkpoint("rollback_target_removed")
     _file(original, DATA, identity)
@@ -186,7 +270,7 @@ def run(workspace: Path, scenario_digest: str, *, confirmed: bool = False) -> di
     identity = baseline[OLD]
     if _exists(target) or identity[:2] == baseline_source[OLD][:2]:
         raise AuditError("rehearsal_copy_not_independent")
-    backup = workspace / "rehearsal-backup.bin"
+    backup = workspace / BACKUP
     with backup.open("xb") as stream:
         stream.write(DATA)
         stream.flush()
@@ -194,19 +278,29 @@ def run(workspace: Path, scenario_digest: str, *, confirmed: bool = False) -> di
     backup_identity = _identity(_file(backup, DATA))
     interrupted = False
     move_verified = False
-    journal_path = workspace / "rehearsal-journal.jsonl"
-    with journal_path.open("x", encoding="utf-8") as journal:
-        _event(journal, "intent", scenario_digest=scenario_digest,
-               plan_revision_digest=saved["revision_digest"], source=OLD, target=NEW,
-               sha256=EXPECTED_SHA, original_identity=list(identity),
-               backup_identity=list(backup_identity))
+    journal_path = workspace / JOURNAL
+    intent = {
+        "intent_version": 2, "scenario_digest": scenario_digest,
+        "plan_revision_digest": saved["revision_digest"], "scope_digest": config.scope_digest,
+        "source": OLD, "target": NEW, "sha256": EXPECTED_SHA,
+        "original_identity": list(identity), "backup_identity": list(backup_identity),
+        "workspace_identity": _directory_identity(workspace),
+        "sandbox_identity": _directory_identity(sandbox),
+        "source_baseline": baseline_source, "replica_baseline": baseline,
+        "source_directories": _directory_identities(source),
+        "replica_directories": _directory_identities(replica),
+    }
+    with _journal(journal_path, create=True) as journal:
+        _event(journal, "intent", **intent, intent_digest=_digest(intent))
         try:
             _checkpoint("intent")
             _file(backup, DATA, backup_identity)
             _link(original, target, identity)
+            _checkpoint("destination_linked_unrecorded")
             _event(journal, "destination_linked")
             _checkpoint("destination_linked")
             _remove_alias(original, target, identity)
+            _checkpoint("source_removed_unrecorded")
             _event(journal, "source_removed")
             _checkpoint("source_removed")
             expected = {**baseline, NEW: baseline[OLD]}
@@ -238,5 +332,143 @@ def run(workspace: Path, scenario_digest: str, *, confirmed: bool = False) -> di
         "rollback_verified": True, "original_tree_unchanged": True,
         "backup_verified": True, "synthetic_copy_writes": True,
         "interrupted": interrupted, "journal": journal_path.name, "backup": backup.name,
-        "restart_recovery_supported": False, "production_executor": False,
+        "restart_recovery_supported": True, "production_executor": False,
+    }
+
+
+def _read_intent(journal: TextIO, scenario_digest: str) -> tuple[dict, list[str]]:
+    size = os.fstat(journal.fileno()).st_size
+    if not 0 < size <= MAX_JOURNAL_BYTES:
+        raise AuditError("invalid_rehearsal_journal")
+    journal.seek(0)
+    try:
+        raw = journal.read(MAX_JOURNAL_BYTES + 1)
+        if not raw.endswith("\n") or len(raw) > MAX_JOURNAL_BYTES:
+            raise ValueError
+        events = [json.loads(line) for line in raw.splitlines()]
+        phases = [event["phase"] for event in events]
+        if (not events or phases[0] != "intent" or phases.count("intent") != 1
+                or any(phase not in PHASES for phase in phases)
+                or "restored" in phases[:-1]):
+            raise ValueError
+        fields = dict(events[0])
+        fields.pop("phase")
+        intent_digest = fields.pop("intent_digest")
+        if (fields["intent_version"] != 2 or fields["scenario_digest"] != scenario_digest
+                or fields["source"] != OLD or fields["target"] != NEW
+                or fields["sha256"] != EXPECTED_SHA or _digest(fields) != intent_digest):
+            raise ValueError
+        expected_fields = {
+            "intent_version", "scenario_digest", "plan_revision_digest", "scope_digest",
+            "source", "target", "sha256", "original_identity", "backup_identity",
+            "workspace_identity", "sandbox_identity", "source_baseline", "replica_baseline",
+            "source_directories", "replica_directories",
+        }
+        if set(fields) != expected_fields:
+            raise ValueError
+    except (ValueError, KeyError, TypeError, UnicodeError) as exc:
+        raise AuditError("invalid_rehearsal_journal") from exc
+    return fields, phases
+
+
+def _recorded_map(value: object, paths: set[str], length: int) -> dict[str, tuple]:
+    if (type(value) is not dict or set(value) != paths
+            or any(type(identity) is not list or len(identity) != length
+                   or any(type(part) is not int for part in identity) or identity[1] == 0
+                   for identity in value.values())):
+        raise AuditError("invalid_rehearsal_journal")
+    return {path: tuple(identity) for path, identity in value.items()}
+
+
+def recover(workspace: Path, scenario_digest: str, *, confirmed: bool = False) -> dict:
+    """Roll back an interrupted generated scenario using actual observed state.
+
+    The journal never supplies filesystem paths. All names are fixed in code.
+    No forward replay, overwrite, reconstruction from ambiguous state, or
+    mutation of the audited source; the backup is retained for manual recovery.
+    """
+    if confirmed is not True:
+        raise AuditError("explicit_rehearsal_confirmation_required")
+    scenario = preview(workspace)
+    if type(scenario_digest) is not str or scenario_digest != scenario["scenario_digest"]:
+        raise AuditError("stale_rehearsal_scenario")
+    workspace = workspace.absolute()
+    source, sandbox = workspace / "copy", workspace / "rehearsal"
+    replica = sandbox / "copy"
+    original, target = replica / OLD, replica / NEW
+    backup = workspace / BACKUP
+    plain_directory(workspace)
+    with _journal(workspace / JOURNAL) as journal:
+        intent, phases = _read_intent(journal, scenario_digest)
+        baseline_source = _recorded_map(intent["source_baseline"], set(FIXTURE), 5)
+        baseline = _recorded_map(intent["replica_baseline"], set(FIXTURE), 5)
+        source_dirs = _recorded_map(intent["source_directories"], _fixture_directories(), 3)
+        replica_dirs = _recorded_map(intent["replica_directories"], _fixture_directories(), 3)
+        identity = baseline[OLD]
+        if (list(identity) != intent["original_identity"]
+                or not isinstance(intent["backup_identity"], list)
+                or len(intent["backup_identity"]) != 5
+                or any(type(part) is not int for part in intent["backup_identity"])
+                or list(_directory_identity(workspace)) != intent["workspace_identity"]
+                or list(_directory_identity(sandbox)) != intent["sandbox_identity"]
+                or _directory_identities(source) != source_dirs
+                or _directory_identities(replica) != replica_dirs
+                or _tree(source) != baseline_source
+                or {value[:2] for value in baseline_source.values()} & {value[:2] for value in baseline.values()}):
+            raise AuditError("rehearsal_recovery_conflict")
+        backup_identity = tuple(intent["backup_identity"])
+        if backup_identity[:2] in {value[:2] for value in (*baseline_source.values(), *baseline.values())}:
+            raise AuditError("rehearsal_recovery_conflict")
+        _file(backup, DATA, backup_identity)
+        # Verify the generated configuration before loading it. Never follow
+        # a journal-supplied path or altered configuration to another root.
+        _file(workspace / "docrefactor.toml", CONFIG.replace("\n", os.linesep).encode("utf-8"))
+        config = load_config(workspace / "docrefactor.toml")
+        if config.scope_digest != intent["scope_digest"]:
+            raise AuditError("stale_rehearsal_plan")
+        saved = plans.current(config)["revision"]
+        if (saved is None or saved["revision_digest"] != intent["plan_revision_digest"]
+                or saved["execution_authorized"] is not False
+                or saved["validation"]["actionable_count"] != 0
+                or saved["excluded_item_ids"] or len(saved["placement"]["candidates"]) != 1
+                or saved["placement"]["candidates"][0]["source_path"] != OLD
+                or saved["placement"]["candidates"][0]["target_path"] != NEW):
+            raise AuditError("stale_rehearsal_plan")
+        old, new = _exists(original), _exists(target)
+        if not (old or new):
+            raise AuditError("rehearsal_recovery_conflict")
+        expected = dict(baseline)
+        if new:
+            expected[NEW] = identity
+        if not old:
+            del expected[OLD]
+        # Verify every fictional file, directory and recorded identity before
+        # touching the pair. Any extra or changed file stops recovery.
+        if _tree(replica, moved=not old, both=old and new) != expected:
+            raise AuditError("rehearsal_recovery_conflict")
+        already_restored = phases[-1] == "restored"
+        if already_restored and (not old or new):
+            raise AuditError("rehearsal_recovery_conflict")
+        if not already_restored:
+            if os.fstat(journal.fileno()).st_size > MAX_JOURNAL_BYTES - 4096:
+                raise AuditError("rehearsal_journal_limit")
+            _event(journal, "restart_recovery_started")
+            try:
+                _restore(original, target, identity, journal)
+                if (_tree(replica) != baseline or _tree(source) != baseline_source
+                        or _directory_identities(replica) != replica_dirs
+                        or _directory_identities(source) != source_dirs):
+                    raise AuditError("rehearsal_postcondition_failed")
+                _file(backup, DATA, backup_identity)
+                _event(journal, "restored", interrupted=True, move_verified="move_verified" in phases)
+            except (OSError, AuditError) as exc:
+                _event(journal, "recovery_conflict")
+                raise AuditError("rehearsal_recovery_conflict") from exc
+    return {
+        **scenario, "status": "completed", "plan_revision_digest": saved["revision_digest"],
+        "plan_persisted": True, "plan_approved": False, "move_verified": "move_verified" in phases,
+        "rollback_verified": True, "original_tree_unchanged": True, "backup_verified": True,
+        "synthetic_copy_writes": not already_restored and new, "restart_recovered": not already_restored,
+        "already_restored": already_restored, "restart_recovery_supported": True,
+        "production_executor": False, "journal": JOURNAL, "backup": BACKUP,
     }
