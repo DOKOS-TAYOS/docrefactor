@@ -53,3 +53,5 @@ Code SHA `5241f226a3107a3f090ecfcc1e65fbb2443cd62c` passed both ten-job workflow
 For current follow-on priorities and handoff, see [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md), revision 2.5, and [C1_CHECKPOINT.md](C1_CHECKPOINT.md). This candidate review retains its historical exact-SHA evidence; newer implementation and CI are recorded in DEVELOPMENT_STATUS.md. Integration still requires explicit maintainer authorization and actual current-head review.
 
 C2a exact-head synthetic contract CI: 01f1dd18f56f34f7b59dd8f5309844cc459591f6, push 47588189527 and PR 47588192431, 36/36 jobs. C2b finite tool loop is internal and synthetic-only; exact-head CI pending. No new operational capability, phase exit, model or integration authorization.
+
+C2b verified at 4401ec5962b3fcaff2dd64f61704ca6a76d4c52f (push 47588984855, PR 47588986620, 36/36 jobs; four matrix logs confirm 296 discovered tests and all nine C2b regressions). Synthetic comparator implementation follows; exact-head report acceptance pending. No new operational capability or phase exit.
