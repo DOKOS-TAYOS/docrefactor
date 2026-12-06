@@ -29,7 +29,7 @@ from .organization import current as organization_current, revise as organizatio
 from .organization import preview_reentry, approve_reentry
 from .analytics import ask, taxonomy_confirm, taxonomy_preview
 from .structured_results import FORMATS, ask_structured
-from . import taxonomy, placement, plans, local_rehearsal, hybrid_gateway
+from . import taxonomy, placement, plans, local_rehearsal, hybrid_gateway, enterprise
 from .recovery import backup, verify, stage, rehearse
 from .retention import preview as retention_preview
 from .sources import preview as source_preview, create as source_create, status as source_status
@@ -376,6 +376,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "sensitivity_review": review_capabilities(),
                     "change_sources": change_capabilities(),
                     "hybrid": hybrid_gateway.capabilities(),
+                    "enterprise": enterprise.capabilities(),
                 }
             elif args.command == "scoped-report":
                 result = scoped_report(config, args.root, scan_id=args.scan_id, parent=args.parent)
