@@ -31,7 +31,7 @@ En la demo, busca notes.md. Guarda una observación derivada, consulta sus depen
 
 ## 3. Organización y propuesta
 
-En Contexto registra hechos y preferencias ficticios, indicando su procedencia. En Taxonomía, prueba una regla como `.md=records`, revisa la propuesta y aprueba su digest exacto. En Reorganization draft, utiliza una asignación de la categoría a un directorio ya existente (por ejemplo `records=empty` en la demo si aparece en el árbol). Revisa las rutas candidatas; puedes editar el nombre final de cada archivo candidato conservando su extensión y el directorio asignado. Vuelve a previsualizar después de cada edición para recalcular colisiones y bloqueos. Excluye las que deban permanecer, guarda el borrador y compara los árboles históricos. La inspección de metadatos requiere confirmación adicional. Las operaciones siguen bloqueadas: guardar un borrador no autoriza ejecutar movimientos.
+En Contexto registra hechos y preferencias ficticios, indicando su procedencia. En Taxonomía, prueba una regla como `.md=records`, revisa la propuesta y aprueba su digest exacto. En Borrador de reorganización, utiliza una asignación de la categoría a un directorio ya existente (por ejemplo `records=empty` en la demo si aparece en el árbol). Revisa las rutas candidatas; puedes editar el nombre final de cada archivo candidato conservando su extensión y el directorio asignado. Vuelve a previsualizar después de cada edición para recalcular colisiones y bloqueos. Excluye las que deban permanecer, guarda el borrador y compara los árboles históricos. La inspección requiere confirmación adicional. Las observaciones de acceso nativo y de impacto sobre referencias históricas no autorizan movimientos ni prueban ausencia de dependencias. Las operaciones siguen bloqueadas: guardar un borrador no autoriza ejecutar movimientos.
 
 Para una copia preparada distinta de la demo, detén el servidor, crea un workspace nuevo con `docrefactor init audit-workspace` y configura las raíces autorizadas en su TOML. Alternativamente, el modo serve-setup selecciona únicamente las rutas absolutas autorizadas al arrancar (README.md). No reutilices el token de setup para auditoría. Verifica permisos OS, espacio y estado fuera de las raíces antes de escanear; no elimines el estado para eludir restricciones.
 
@@ -40,3 +40,38 @@ Para una copia preparada distinta de la demo, detén el servidor, crea un worksp
 Registra versiones de Python y SO, commit/paquete, tiempos aproximados, pasos que funcionaron, etiquetas/confusiones, barreras de teclado o lector de pantalla, incidencias y abstenciones. No registres datos reales, tokens, nombres de archivo privados ni rutas. Comprueba que se distingue entre observación, revisión, propuesta y autorización, que los resultados parciales se entienden y que ninguna acción de análisis o borrador modifica la fuente. Anota cualquier defecto reproducible con una demo ficticia.
 
 La guía no sustituye una evaluación independiente ni certifica accesibilidad. No utilices modelos, conectores reales, exportación de corpus, recuperación activa o borrado. Consulta PRODUCT_ACCEPTANCE_REVIEW.md para las carencias y README.md para los comandos exactos.
+
+## 5. Evaluación independiente L1 (primero solo demo ficticia)
+
+Objetivo: comprobar la utilidad del flujo actual, no la aceptación del ejecutor. Utiliza un checkout actualizado de main que incluya el PR #26 y el documento de planificación 2.23, y un entorno virtual limpio. Sigue los comandos de la sección 1. No introduzcas documentos reales, credenciales de proveedores ni modelos.
+
+Antes de abrir la aplicación, conserva una huella de los archivos ficticios. Ejemplo en PowerShell, desde el directorio que contiene synthetic-demo:
+
+```powershell
+$before = Get-ChildItem synthetic-demo/copy -Recurse -File |
+    Get-FileHash -Algorithm SHA256 |
+    Sort-Object Path
+```
+
+En la interfaz, comprueba: iniciar sesión y alternar idioma sin perder la navegación; buscar notes.md; analizarlo y guardar evidencia; revisar dependencias y permisos; crear la regla .md=records y mapear records=empty; previsualizar, cambiar el nombre a notes-reviewed.md, volver a previsualizar y guardar; comparar árboles y realizar la inspección confirmada; comprobar que no existe ninguna operación ejecutable; cerrar sesión. Prueba también el recorrido con teclado. Si un paso no es posible, anota la causa, no lo marques como superado.
+
+Al acabar:
+
+```powershell
+$after = Get-ChildItem synthetic-demo/copy -Recurse -File |
+    Get-FileHash -Algorithm SHA256 |
+    Sort-Object Path
+Compare-Object $before $after -Property Path, Hash
+```
+
+La última orden no debe producir diferencias. Contrasta también el número de archivos y directorios con manifest.json y comprueba que empty sigue vacío. Esta comprobación de bytes/nombres no certifica por sí sola ACL, metadatos ni ausencia de escrituras transitorias.
+
+Devuelve únicamente el resumen siguiente, sin rutas ni tokens ni capturas con información privada:
+
+- SO, Python y SHA del checkout.
+- Instalación, auditoría, evidencia, dependencias, borrador, árbol, inspección, teclado y cierre de sesión: correcto / fallo / omitido, con causa.
+- Comparación de huellas y manifiesto: correcto / fallo.
+- Tiempo aproximado y dificultades concretas; reproducibilidad con datos ficticios.
+- ¿Se entiende que una inspección o un borrador no autorizan mover archivos?
+
+Si todo funciona, registra el resultado antes de considerar una segunda evaluación sobre una copia preparada estática, expresamente autorizada y protegida por el SO. No uses el simple atributo de solo lectura como prueba de que el proceso no puede modificar, crear o eliminar entradas. No se autoriza esa segunda evaluación ni la ejecución de movimientos mediante esta guía.
