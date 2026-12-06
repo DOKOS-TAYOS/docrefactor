@@ -53,7 +53,7 @@ from .api_models import (
     MaterializeDeltaRequest,
     ContextRevisionRequest, ContextReentryPreviewRequest, ContextReentryApprovalRequest,
     AskRequest,
-    TaxonomyPreviewRequest, TaxonomyApprovalRequest, PlanPreviewRequest, PlanSaveRequest,
+    TaxonomyPreviewRequest, TaxonomyApprovalRequest, PlanPreviewRequest, PlanSaveRequest, PlanInspectionRequest,
     EvidenceRequest,
     SensitivityReviewRequest,
     VersionComparisonRequest,
@@ -282,6 +282,22 @@ def create_app(config_path: Path, token: str, port: int = 8765) -> ASGIApp:
                               root_index=body.root, scan_id=body.scan_id, revision_id=body.revision_id,
                               previous_id=body.previous_id, confirmed=body.confirmed,
                               excluded_item_ids=body.excluded_item_ids)
+
+    @app.get("/api/plans/tree")
+    def plan_tree(request: Request, revision_digest: str, root: int = 0,
+                  parent: str = ".", offset: int = 0, limit: int = 50,
+                  term: str | None = None) -> dict[str, object]:
+        sessions.authenticate(request)
+        with analysis():
+            return plans.tree(config(), revision_digest, root_index=root, parent=parent,
+                              offset=offset, limit=limit, term=term)
+
+    @app.post("/api/plans/preflight")
+    def plan_preflight(body: PlanInspectionRequest, request: Request) -> dict[str, object]:
+        sessions.authenticate(request, write=True)
+        with analysis():
+            return plans.preflight(config(), body.revision_digest, root_index=body.root,
+                                   confirmed=body.confirmed)
 
     @app.post("/api/ask")
     def ask_inventory(body: AskRequest, request: Request) -> dict[str, object]:

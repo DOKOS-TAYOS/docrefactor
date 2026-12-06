@@ -38,3 +38,8 @@ button,input,select{font:inherit;border:1px solid var(--line);border-radius:.35r
 .structured-graph ul li { position: relative; margin-block: .55rem; }
 .structured-graph ul li::before { content: ""; position: absolute; width: .75rem; inset-inline-start: -1.15rem; top: .7em; border-block-start: 1px solid currentColor; }
 .structured-markdown { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.plan-trees { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.plan-tree-item { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .35rem 0; overflow-wrap: anywhere; }
+.plan-tree-item button { max-width: 100%; overflow-wrap: anywhere; }
+@media (max-width: 650px) { .plan-trees { grid-template-columns: 1fr; } }

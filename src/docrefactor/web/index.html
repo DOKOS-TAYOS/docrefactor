@@ -215,6 +215,32 @@
           </form>
           <p id="plan-digest" class="path"></p><div id="plan-summary" class="metrics"></div>
           <div class="table-wrap" id="plan-comparison"></div>
+          <div class="actions">
+            <button type="button" class="secondary" id="plan-tree-open" data-t="planTreeOpen">Compare saved trees</button>
+            <button type="button" class="secondary" id="plan-inspect" data-t="planInspect">Inspect live metadata</button>
+          </div>
+          <div id="plan-tree-panel" hidden>
+            <p class="sub" data-t="planTreeHint">Paired historical trees, including unchanged entries and conflicts. The proposed tree is hypothetical.</p>
+            <form id="plan-tree-form" class="rule-form">
+              <label><span data-t="search">Search</span><input id="plan-tree-term" maxlength="256" autocomplete="off"></label>
+              <button id="plan-tree-search" data-t="search">Search</button>
+            </form>
+            <div class="actions">
+              <button type="button" class="secondary" id="plan-tree-up" data-t="planTreeUp">Parent / clear search</button>
+              <button type="button" class="secondary" id="plan-tree-prev" data-t="planTreePrev">Previous</button>
+              <button type="button" class="secondary" id="plan-tree-next" data-t="planTreeNext">Next</button>
+            </div>
+            <p class="path" id="plan-tree-parent"></p>
+            <div class="plan-trees">
+              <div><h3 data-t="planBefore">Current location</h3><div id="plan-tree-before"></div></div>
+              <div><h3 data-t="planAfter">Proposed location</h3><div id="plan-tree-after"></div></div>
+            </div>
+          </div>
+          <div id="plan-inspection-panel" hidden>
+            <h3 data-t="planInspect">Inspect live metadata</h3>
+            <p class="path" id="plan-inspection-digest"></p>
+            <div class="table-wrap" id="plan-inspection-results"></div>
+          </div>
         </div>
       </section>
       <section class="panel">

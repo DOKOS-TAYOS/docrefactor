@@ -1,11 +1,14 @@
 // Simple affected-path comparison over the existing immutable draft service.
 export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOperation,getJob,getScanId,getScopeDigest}){
   let loaded=null,taxonomy=null,display=null,proposal=null,accepted=null,excluded=new Set(),epoch=0,dirty=false;
+  let treeData=null,inspection=null;
   const root=()=>Number($("root").value);
   const canRun=()=>getOperation()===null&&getJob()?.state!=="active"&&!!getScanId();
   function valid(stamp,selected,scan,scope){return stamp===epoch&&selected===root()&&scan===getScanId()&&scope===getScopeDigest();}
+  const saved=()=>!dirty&&!proposal&&display?.plan_persisted===true&&loaded?.status==="current_blocked";
   function invalidate(clearDisplay=false){
-    epoch++;proposal=null;accepted=null;dirty=true;
+    epoch++;proposal=null;accepted=null;dirty=true;treeData=null;inspection=null;
+    $("plan-tree-term").value="";renderDetails();
     if(clearDisplay)display=null;
     $("plan-digest").textContent="";$("plan-save").disabled=true;
   }
@@ -19,7 +22,7 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
     $("plan-binding").textContent=loaded?loaded.scope_digest+" · "+getScanId()+(loaded.id===null?"":" · #"+loaded.id):"";
     $("plan-categories").textContent=taxonomy?t("planCategories")+": "+[...new Set(Object.values(taxonomy.revision?.rules||{}))].sort().join(", "):"";
     $("plan-digest").textContent=proposal?.revision_digest||"";
-    $("plan-summary").replaceChildren();$("plan-comparison").replaceChildren();
+    $("plan-summary").replaceChildren();$("plan-comparison").replaceChildren();renderDetails();
     if(!display)return;
     const candidates=display.placement.candidates;
     const selected=candidates.filter(item=>!excluded.has(item.item_id));
@@ -43,6 +46,82 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
       body.append(tr);
     }
     $("plan-comparison").append(table);
+  }
+  function renderDetails(){
+    $("plan-tree-panel").hidden=!treeData;
+    $("plan-tree-parent").textContent=treeData?(treeData.term?t("search")+": "+treeData.term:treeData.parent):"";
+    for(const side of ["before","after"]){
+      const out=$("plan-tree-"+side);out.replaceChildren();
+      if(!treeData)continue;
+      out.append(make("p",String(treeData[side+"_count"])+" "+t("planItems"),"sub"));
+      for(const item of treeData[side]){
+        const row=make("div","","plan-tree-item");
+        const label=treeData.term?item.relative_path:item.relative_path.split("/").at(-1);
+        if(item.kind==="directory"){
+          const button=make("button",label,"secondary");
+          button.type="button";button.addEventListener("click",()=>run(()=>loadTree(item.relative_path)));
+          row.append(button);
+        }else row.append(make("span",label,"context-text"));
+        if(item.moved)row.append(make("small",t("planMoved")));
+        if(item.collision)row.append(make("small",t("planCollision")));
+        out.append(row);
+      }
+    }
+    $("plan-inspection-panel").hidden=!inspection;
+    $("plan-inspection-digest").textContent=inspection?.inspection_digest||"";
+    const out=$("plan-inspection-results");out.replaceChildren();
+    if(inspection){
+      out.append(make("p",t("planPreflightCaution"),"sub"));
+      const table=document.createElement("table"),head=document.createElement("thead"),header=document.createElement("tr"),body=document.createElement("tbody");
+      for(const key of ["planBefore","planAfter","planSourceCheck","planTargetCheck"]){const th=make("th",t(key));th.scope="col";header.append(th);}
+      head.append(header);table.append(head,body);
+      for(const item of inspection.operations){
+        const tr=document.createElement("tr");
+        for(const value of [item.source_path,item.target_path,t("plan_check_"+item.source_state),t("plan_check_"+item.target_state)])tr.append(make("td",value,"context-text"));
+        body.append(tr);
+      }
+      out.append(table);
+    }
+  }
+  function detailBinding(result,selected,scan,scope,digest){
+    if(result.root_index!==selected||result.scope_digest!==scope||result.scan_id!==scan||
+       result.revision_digest!==digest||result.execution_authorized!==false||
+       result.plan_approved!==false||result.source_writes!==false||result.source_content_read!==false)
+      throw new Error("invalid_plan_result");
+  }
+  async function loadTree(parent=".",offset=0,term=null){
+    if(!canRun()||!saved())return;
+    const stamp=epoch,selected=root(),scan=getScanId(),scope=getScopeDigest(),digest=display.revision_digest;
+    const query=new URLSearchParams({root:String(selected),revision_digest:digest,parent,offset:String(offset)});
+    if(term!==null)query.set("term",term);
+    treeData=null;renderDetails();
+    await analysis(async()=>{
+      try{
+        const result=await api("/api/plans/tree?"+query);
+        if(!valid(stamp,selected,scan,scope))return;
+        detailBinding(result,selected,scan,scope,digest);
+        if(result.status!=="historical_projection"||result.parent!==parent||result.offset!==offset||result.term!==term||
+           !Array.isArray(result.before)||!Array.isArray(result.after)||result.before.length>100||result.after.length>100)
+          throw new Error("invalid_plan_result");
+        treeData=result;$("plan-tree-term").value=term||"";renderDetails();
+      }catch(error){if(valid(stamp,selected,scan,scope))clear();throw error;}
+    });
+  }
+  async function inspect(){
+    if(!canRun()||!saved()||!window.confirm(t("planInspectConfirm")))return;
+    const stamp=epoch,selected=root(),scan=getScanId(),scope=getScopeDigest(),digest=display.revision_digest;
+    inspection=null;renderDetails();
+    await analysis(async()=>{
+      try{
+        const result=await api("/api/plans/preflight",{root:selected,revision_digest:digest,confirmed:true});
+        if(!valid(stamp,selected,scan,scope))return;
+        detailBinding(result,selected,scan,scope,digest);
+        if(result.status!=="blocked"||result.actionable_count!==0||result.dry_run_complete!==false||
+           !Array.isArray(result.operations)||result.operations.length>128)
+          throw new Error("invalid_plan_result");
+        inspection=result;renderDetails();
+      }catch(error){if(valid(stamp,selected,scan,scope))clear();throw error;}
+    });
   }
   function requireBinding(data,selected,scan,scope){
     if(data.root_index!==selected||data.scope_digest!==scope||data.scan_id!==scan||
@@ -116,10 +195,21 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
     $("plan-save").disabled=busy||active||!proposal;
     $("plan-targets").disabled=busy||active;
     $("plan-comparison").querySelectorAll("input").forEach(input=>{input.disabled=busy||active;});
+    for(const id of ["plan-tree-open","plan-inspect","plan-tree-search","plan-tree-term"])$(id).disabled=busy||active||!saved();
+    $("plan-tree-up").disabled=busy||active||!treeData||(!treeData.term&&treeData.parent===".");
+    $("plan-tree-prev").disabled=busy||active||!treeData||treeData.offset===0;
+    $("plan-tree-next").disabled=busy||active||!treeData||treeData.next_offset===null;
+    for(const side of ["before","after"])$("plan-tree-"+side).querySelectorAll("button").forEach(button=>{button.disabled=busy||active||!saved();});
   }
   $("plan-load").addEventListener("click",()=>run(load));
   $("plan-targets").addEventListener("input",()=>{excluded=new Set();invalidate(true);render();renderJob();});
   $("plan-form").addEventListener("submit",event=>{event.preventDefault();run(preview);});
   $("plan-save").addEventListener("click",()=>run(save));
+  $("plan-tree-open").addEventListener("click",()=>run(()=>loadTree()));
+  $("plan-inspect").addEventListener("click",()=>run(inspect));
+  $("plan-tree-up").addEventListener("click",()=>{if(treeData)run(()=>loadTree(treeData.term?".":treeData.parent.split("/").slice(0,-1).join("/")||"."));});
+  $("plan-tree-prev").addEventListener("click",()=>{if(treeData)run(()=>loadTree(treeData.parent,Math.max(0,treeData.offset-treeData.limit),treeData.term));});
+  $("plan-tree-next").addEventListener("click",()=>{if(treeData&&treeData.next_offset!==null)run(()=>loadTree(treeData.parent,treeData.next_offset,treeData.term));});
+  $("plan-tree-form").addEventListener("submit",event=>{event.preventDefault();const term=$("plan-tree-term").value.trim();run(()=>loadTree(".",0,term||null));});
   return {clear,render,updateControls};
 }

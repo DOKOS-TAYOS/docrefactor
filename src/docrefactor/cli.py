@@ -266,6 +266,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         if command == "plan-save":
             plan_parser.add_argument("--revision-digest", required=True)
             plan_parser.add_argument("--confirm", action="store_true")
+    for command in ("plan-tree", "plan-preflight"):
+        inspection = sub.add_parser(command)
+        inspection.add_argument("path", type=Path)
+        inspection.add_argument("--root", type=int, default=0)
+        inspection.add_argument("--revision-digest", required=True)
+        if command == "plan-tree":
+            inspection.add_argument("--parent", default=".")
+            inspection.add_argument("--offset", type=int, default=0)
+            inspection.add_argument("--limit", type=int, default=50)
+            inspection.add_argument("--term")
+        else:
+            inspection.add_argument("--confirm-inspect", action="store_true")
     placement_parser = sub.add_parser("placement-preview")
     placement_parser.add_argument("path", type=Path)
     placement_parser.add_argument("--root", type=int, default=0)
@@ -420,6 +432,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                                     confirmed=args.confirm, excluded_item_ids=args.exclude)
             elif args.command == "plan-current":
                 result = plans.current(config, root_index=args.root)
+            elif args.command == "plan-tree":
+                result = plans.tree(config, args.revision_digest, root_index=args.root,
+                                    parent=args.parent, offset=args.offset, limit=args.limit, term=args.term)
+            elif args.command == "plan-preflight":
+                result = plans.preflight(config, args.revision_digest, root_index=args.root,
+                                         confirmed=args.confirm_inspect)
             elif args.command == "placement-preview":
                 result = placement.preview(config, args.target, root_index=args.root,
                                            expected_scope=args.expected_scope, scan_id=args.scan_id,

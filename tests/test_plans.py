@@ -129,6 +129,68 @@ class PlanTests(unittest.TestCase):
         with self.assertRaisesRegex(AuditError, "invalid_plan_state"):
             plans.current(self.cfg)
 
+    def test_paired_tree_preserves_conflicts_and_excluded_files(self) -> None:
+        draft = self.draft()
+        excluded = next(item["item_id"] for item in draft["placement"]["candidates"]
+                        if item["source_path"] == "administration/registro.txt")
+        saved = self.save(self.draft(excluded_item_ids=[excluded]), excluded_item_ids=[excluded])
+        digest = saved["revision_digest"]
+        page = plans.tree(self.cfg, digest, parent="empty", limit=1)
+        self.assertEqual(page["before_count"], 0)
+        self.assertEqual(page["after_count"], 3)
+        self.assertEqual(page["next_offset"], 1)
+        all_items = plans.tree(self.cfg, digest, parent="empty")["after"]
+        report = [item for item in all_items if item["relative_path"] == "empty/report.txt"]
+        self.assertEqual(len(report), 2)
+        self.assertNotEqual(report[0]["item_id"], report[1]["item_id"])
+        self.assertTrue(all(item["collision"] for item in report))
+        kept = plans.tree(self.cfg, digest, parent="administration")
+        self.assertEqual(kept["before"], kept["after"])
+        search = plans.tree(self.cfg, digest, term="notes.md")
+        self.assertEqual(search["before"], search["after"])
+        self.assertFalse(page["execution_authorized"])
+        with self.assertRaisesRegex(AuditError, "plan_directory_unavailable"):
+            plans.tree(self.cfg, digest, parent="missing")
+        scan(self.cfg)
+        with self.assertRaisesRegex(AuditError, "stale_plan_revision"):
+            plans.tree(self.cfg, digest)
+
+    def test_live_preflight_detects_source_change_and_target_conflict(self) -> None:
+        saved = self.save(self.draft())
+        digest = saved["revision_digest"]
+        with self.assertRaisesRegex(AuditError, "explicit_plan_inspection_required"):
+            plans.preflight(self.cfg, digest)
+        result = plans.preflight(self.cfg, digest, confirmed=True)
+        self.assertEqual(result["selected_count"], 4)
+        self.assertTrue(all(item["source_state"] == "matches_observation" and
+                            item["target_state"] == "not_observed" for item in result["operations"]))
+        self.assertFalse(result["dry_run_complete"])
+        self.assertFalse(result["source_content_read"])
+        self.assertEqual(result["actionable_count"], 0)
+        root = self.workspace / "copy"
+        (root / "administration/registro.txt").write_bytes(b"changed")
+        (root / "empty/report.txt").write_bytes(b"conflict")
+        changed = plans.preflight(self.cfg, digest, confirmed=True)
+        self.assertNotEqual(result["inspection_digest"], changed["inspection_digest"])
+        self.assertEqual(next(item for item in changed["operations"] if
+                              item["source_path"] == "administration/registro.txt")["source_state"], "revision_changed")
+        self.assertTrue(all(item["target_state"] == "occupied" for item in changed["operations"]
+                            if item["target_path"] == "empty/report.txt"))
+        self.assertEqual((root / "empty/report.txt").read_bytes(), b"conflict")
+        self.assertFalse(changed["execution_authorized"])
+
+    def test_preflight_denial_never_probes_paths(self) -> None:
+        self.path.write_text(CONFIG + '\n[[deny]]\noperation="move"\nkind="subtree"\npattern="empty"\n',
+                             encoding="utf-8")
+        self.cfg = load_config(self.path)
+        scan(self.cfg)
+        self.approve()
+        saved = self.save(self.draft())
+        with patch("docrefactor.plans.verified_path", side_effect=AssertionError("unexpected path probe")):
+            result = plans.preflight(self.cfg, saved["revision_digest"], confirmed=True)
+        self.assertTrue(all(item["source_state"] == "unverified" for item in result["operations"]))
+        self.assertEqual(result["actionable_count"], 0)
+
     def test_bounds_and_retention_and_backup(self) -> None:
         first = self.save(self.draft())
         with patch("docrefactor.plans.MAX_REVISIONS", 1):

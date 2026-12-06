@@ -111,6 +111,13 @@ class PlanSaveRequest(PlanPreviewRequest):
     confirmed: bool
 
 
+class PlanInspectionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    root: int = Field(default=0, ge=0)
+    revision_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    confirmed: bool
+
+
 class AskRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     root: int = Field(default=0, ge=0)
