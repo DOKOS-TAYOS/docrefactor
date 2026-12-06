@@ -29,7 +29,7 @@ from .organization import current as organization_current, revise as organizatio
 from .organization import preview_reentry, approve_reentry
 from .analytics import ask, taxonomy_confirm, taxonomy_preview
 from .structured_results import FORMATS, ask_structured
-from . import taxonomy, placement, plans
+from . import taxonomy, placement, plans, local_rehearsal
 from .recovery import backup, verify, stage, rehearse
 from .retention import preview as retention_preview
 from .sources import preview as source_preview, create as source_create, status as source_status
@@ -44,6 +44,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     for command in ("init", "demo", "check", "scan", "report"):
         sub.add_parser(command).add_argument("path", type=Path)
+    local = sub.add_parser("local-rehearsal")
+    local.add_argument("path", type=Path, help="new workspace for a fixed synthetic scenario")
+    local.add_argument("--scenario-digest")
+    local.add_argument("--confirm", action="store_true")
     scoped = sub.add_parser("scoped-report")
     scoped.add_argument("path", type=Path)
     scoped.add_argument("--root", type=int, default=0)
@@ -331,6 +335,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
         if args.command in {"init", "demo"}:
             result = initialize(args.path, synthetic=args.command == "demo")
+        elif args.command == "local-rehearsal":
+            if args.confirm or args.scenario_digest is not None:
+                result = local_rehearsal.run(args.path, args.scenario_digest, confirmed=args.confirm)
+            else:
+                result = local_rehearsal.preview(args.path)
         elif args.command == "source-preview":
             result = source_preview(args.path, args.root, max_depth=args.max_depth, max_entries=args.max_entries)
         elif args.command == "source-create":
