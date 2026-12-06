@@ -17,27 +17,49 @@ MAX_LINKS = 128
 LINK = re.compile(r"\[[^\]\n]{0,512}\]\(([^\s()]{1,2048})\)")
 EMAIL = re.compile(r"(?<![\w.+-])[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24}\b")
 CREDENTIAL = re.compile(r"(?im)\b(?:password|passwd|api[_ -]?key|secret|token|contrase(?:ñ|n)a)\s*[:=][ \t]*\S")
+# Bounded additive rules, evaluated on the fixed bilingual text corpus.
+# Keep the original detector unchanged; no suppression of baseline signals.
+ADDITIONAL_CREDENTIAL = re.compile(
+    r"(?im)\b(?:clave de acceso|passphrase)[ \t]{0,128}[:=][ \t]{0,128}\S"
+    r"|\b(?:clave de acceso|contrase(?:ñ|n)a)[ \t]{1,128}es[ \t]{1,128}"
+    r"(?=[^\s]{1,128}(?:\s|$))(?=[^\s]{0,127}[0-9_-])[^\s]{1,128}"
+)
 PRIVATE_KEY = re.compile(r"-----BEGIN (?:[A-Z0-9]+ )?PRIVATE KEY-----")
 
 
-def analyze_bytes(raw: bytes, markdown: bool) -> dict[str, object]:
+def analyze_bytes(raw: bytes, markdown: bool, *, legacy: bool = False) -> dict[str, object]:
     if len(raw) > MAX_BYTES:
         return {"error": "file_size_limit"}
     try:
         text = raw.decode("utf-8-sig", errors="strict")
     except UnicodeError:
         return {"error": "unsupported_text_encoding"}
-    return analyze_text(text, markdown)
+    return analyze_text(text, markdown, expanded_credentials=not legacy)
 
 
-def analyze_text(text: str, markdown: bool) -> dict[str, object]:
+def credential_count(text: str, *, expanded: bool) -> int:
+    count = sum(1 for _ in CREDENTIAL.finditer(text))
+    if not expanded:
+        return count
+    # Merge observations without double-counting an overlapping original hit.
+    original = iter(CREDENTIAL.finditer(text))
+    current = next(original, None)
+    for extra in ADDITIONAL_CREDENTIAL.finditer(text):
+        while current is not None and current.end() <= extra.start():
+            current = next(original, None)
+        if current is None or current.start() >= extra.end():
+            count += 1
+    return count
+
+
+def analyze_text(text: str, markdown: bool, *, expanded_credentials: bool = False) -> dict[str, object]:
     if len(text) > MAX_BYTES:
         return {"error": "extracted_text_limit"}
     if any(ord(c) < 32 and c not in "\t\n\r" for c in text):
         return {"error": "unsupported_control_characters"}
     signals = {
         "email_pattern": sum(1 for _ in EMAIL.finditer(text)),
-        "credential_assignment": sum(1 for _ in CREDENTIAL.finditer(text)),
+        "credential_assignment": credential_count(text, expanded=expanded_credentials),
         "private_key_marker": sum(1 for _ in PRIVATE_KEY.finditer(text)),
     }
     refs = []

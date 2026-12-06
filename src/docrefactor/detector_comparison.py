@@ -42,7 +42,7 @@ def evaluate() -> dict[str, object]:
             detected = []
             status = "rejected"
         else:
-            result = analyze_bytes(case.raw, case.name.endswith(".md"))
+            result = analyze_bytes(case.raw, case.name.endswith(".md"), legacy=True)
             status = "rejected" if "error" in result else "completed"
             detected = sorted(label for label, count in result.get("signals", {}).items() if count)
         baseline.append({**row, "actual_status": status, "detected": detected,
