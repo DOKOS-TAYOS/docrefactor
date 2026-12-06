@@ -12,6 +12,8 @@ C2c synthetic projection CI passed; no actual workspace inference or authorizati
 
 D1 starts with operator-supplied extension-to-category taxonomy assessment through CLI. It reuses the latest scoped inventory and read/AI-deny filtering, reports counts/bytes by category and unclassified, and supports exact preview digest confirmation without persisting an approval or conferring placement authority. No content read, model, source write, schema or dependency change. Exact-head CI pending.
 
+For the current requirements ledger see [product acceptance review](docs/PRODUCT_ACCEPTANCE_REVIEW.md); for a Spanish walkthrough see [guía de operación](docs/OPERATOR_GUIDE_ES.md).
+
 ## Quick start
 
 Python 3.11 or 3.12 on Windows or Linux (CI targets; see status for actual evidence). From a checkout:
@@ -303,7 +305,7 @@ The organization editor also offers a seven-topic guided interview (business, de
 
 ## Synthetic scale verification
 
-Run `python -m docrefactor.benchmark NEW_WORKSPACE --files 1000 --modified 100` (new path only, 10–10,000 files). The fixed-seed generator builds a synthetic tree, validates the entire paginated inventory against the manifest, verifies source paths/bytes before and after analysis, checks unchanged and changed rescans, verifies exact dynamic and materialized comparison results, and reports measured phase timings, DB size and traversal counters. It deliberately changes only its own synthetic fixture between scans. Linux and Windows Python 3.12 CI run the 1,000-file integration case. Each observation is one sample on a CI runner, with uncontrolled OS cache and no peak-memory measurement; not a production benchmark or delta-only traversal speedup. Larger 100,000/1,000,000-item benchmarks remain pending.
+Run `python -m docrefactor.benchmark NEW_WORKSPACE --files 1000 --modified 100` (new path only, 10–10,000 files). The fixed-seed generator builds a synthetic tree, validates the entire paginated inventory against the manifest, verifies source paths/bytes before and after analysis, checks unchanged and changed rescans, verifies exact dynamic and materialized comparison results, and reports measured phase timings, DB size and traversal counters. It deliberately changes only its own synthetic fixture between scans. Linux and Windows Python 3.12 CI run the 1,000-file integration case. Each observation is one sample on a CI runner, with uncontrolled OS cache and no peak-memory measurement; not a production benchmark or delta-only traversal speedup. The 100,000-item profile has since been accepted in focused CI; 1,000,000 remains pending.
 
 For actual phase acceptance and revised development priorities, see [roadmap review](docs/ROADMAP_REVIEW.md). The current build is a synthetic/trusted-copy audit preview, not a complete AI refactoring product or production release.
 
@@ -424,7 +426,7 @@ python -m docrefactor.scale_benchmark synthetic-100k --files 100000 --modify-eve
 python -m docrefactor.scale_benchmark synthetic-1m --files 1000000 --modify-every 100
 ```
 
-Separate offline synthetic benchmark for two complete scans, bounded fixture validation, exact manifest hashes, phase times, process peak memory, process I/O counters and database size. Requires a new workspace and sufficient estimated free space. Large profiles are not run by default and have not yet been measured. See [scale benchmark contract](docs/SCALE_BENCHMARK.md).
+Separate offline synthetic benchmark for two complete scans, bounded fixture validation, exact manifest hashes, phase times, process peak memory, process I/O counters and database size. Requires a new workspace and sufficient estimated free space. The 100k profile has been measured on Windows/Linux in focused CI; 1M remains opt-in and unmeasured. See [scale benchmark contract](docs/SCALE_BENCHMARK.md).
 
 ## Synthetic gold corpus evaluation
 
@@ -618,4 +620,4 @@ python -m pip install --no-index --no-deps wheelhouse/docrefactor-0.1.0a1-py3-no
 docrefactor --version
 ```
 
-For the optional server profile, build/acquire the wheel closure with `python -m pip wheel --only-binary=:all: --wheel-dir wheelhouse ".[server]"` and install the local DocRefactor wheel with `[server]` appended to its path, using `--no-index --find-links wheelhouse`. The focused Distribution and scale CI workflow verifies fresh wheel installation, CLI, packaged browser assets and the 100k synthetic scale profile on Windows/Linux. Initial CI evidence pending. No trusted deployment artifact or release is published. Offline installation does not establish wheel authenticity.
+For the optional server profile, build/acquire the wheel closure with `python -m pip wheel --only-binary=:all: --wheel-dir wheelhouse ".[server]"` and after installing the base wheel, run `python -m pip install --no-index --only-binary=:all: --find-links wheelhouse "docrefactor[server]==0.1.0a1"` (substitute the actual installed version). The focused Distribution and scale CI workflow verifies fresh wheel installation, CLI, packaged browser assets and the 100k synthetic scale profile on Windows/Linux. Four distribution jobs passed at c519d34e612fcae929f341ec71951f637832ec58; see [measured acceptance](docs/DISTRIBUTION_ACCEPTANCE.md). No trusted deployment artifact or release is published. Offline installation does not establish wheel authenticity.

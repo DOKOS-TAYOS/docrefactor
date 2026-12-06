@@ -1,0 +1,42 @@
+# Guía de operación en español: vista previa local
+
+Esta guía describe el flujo existente, no una versión de producción. Utiliza primero datos ficticios. Una copia preparada, estática, expresamente autorizada y protegida contra escritura por el sistema operativo puede utilizarse para una evaluación independiente; no utilices almacenes corporativos activos, contenido hostil ni rutas concurrentemente modificadas. El estado SQLite debe quedar en almacenamiento local privado, fuera de todas las raíces. No compartas rutas, resultados, tokens ni bases de datos.
+
+## 1. Instalación y demo
+
+Con Python 3.11 o 3.12 en Windows o Linux, desde un checkout revisado:
+
+```sh
+python -m venv .venv
+```
+
+Activa el entorno: PowerShell `.\.venv\Scripts\Activate.ps1`, Bash `source .venv/bin/activate`. Después:
+
+```sh
+python -m pip install ".[server]"
+docrefactor demo synthetic-demo
+docrefactor check synthetic-demo/docrefactor.toml
+docrefactor scan synthetic-demo/docrefactor.toml
+docrefactor report synthetic-demo/docrefactor.toml
+docrefactor serve synthetic-demo/docrefactor.toml
+```
+
+El directorio synthetic-demo no debe existir antes de la demo. La instalación puede descargar paquetes públicos; para instalación sin índice consulta el wheelhouse en README.md. No se necesita modelo, API de pago ni GPU. Introduce un token fuerte aleatorio de 32–256 caracteres ASCII en el prompt del servidor. Abre http://127.0.0.1:8765, inicia sesión y selecciona español. No expongas el servidor a la red ni uses un proxy inverso.
+
+## 2. Auditoría
+
+Comprueba la raíz seleccionada, los resultados y las incidencias. Navega por el árbol y busca archivos. Un resultado parcial no significa que los elementos ausentes no existan. Puedes ejecutar análisis de igualdad entre hermanos, consultar permisos nativos y analizar un archivo compatible mediante confirmaciones explícitas. La igualdad no autoriza eliminar; la observación ACL no verifica derechos efectivos.
+
+En la demo, busca notes.md. Guarda una observación derivada, consulta sus dependencias y revisa la evidencia exacta. La cobertura incompleta no permite declarar un documento seguro. Un nuevo escaneo invalida decisiones históricas para el inventario actual. En Versiones, si existe una familia candidata, selecciona deliberadamente la versión actual, sin confiar en la fecha por sí sola. No se archivan archivos.
+
+## 3. Organización y propuesta
+
+En Contexto registra hechos y preferencias ficticios, indicando su procedencia. En Taxonomía, prueba una regla como `.md=records`, revisa la propuesta y aprueba su digest exacto. En Reorganization draft, utiliza una asignación de la categoría a un directorio ya existente (por ejemplo `records=empty` en la demo si aparece en el árbol). Revisa las rutas candidatas, excluye las que deban permanecer, guarda el borrador y compara los árboles históricos. La inspección de metadatos requiere confirmación adicional. Las operaciones siguen bloqueadas: guardar un borrador no autoriza ejecutar movimientos.
+
+Para una copia preparada distinta de la demo, detén el servidor, crea un workspace nuevo con `docrefactor init audit-workspace` y configura las raíces autorizadas en su TOML. Alternativamente, el modo serve-setup selecciona únicamente las rutas absolutas autorizadas al arrancar (README.md). No reutilices el token de setup para auditoría. Verifica permisos OS, espacio y estado fuera de las raíces antes de escanear; no elimines el estado para eludir restricciones.
+
+## 4. Evaluación del operador
+
+Registra versiones de Python y SO, commit/paquete, tiempos aproximados, pasos que funcionaron, etiquetas/confusiones, barreras de teclado o lector de pantalla, incidencias y abstenciones. No registres datos reales, tokens, nombres de archivo privados ni rutas. Comprueba que se distingue entre observación, revisión, propuesta y autorización, que los resultados parciales se entienden y que ninguna acción de análisis o borrador modifica la fuente. Anota cualquier defecto reproducible con una demo ficticia.
+
+La guía no sustituye una evaluación independiente ni certifica accesibilidad. No utilices modelos, conectores reales, exportación de corpus, recuperación activa o borrado. Consulta PRODUCT_ACCEPTANCE_REVIEW.md para las carencias y README.md para los comandos exactos.
