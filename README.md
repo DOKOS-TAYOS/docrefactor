@@ -4,6 +4,8 @@ Local-first, human-supervised document inventory and refactoring for existing en
 
 **Development preview (0.1.0a1).** The current model-free preview includes CLI and optional browser auditing of explicitly selected, trusted, read-only copies. Native permission inspection and bounded local TXT/Markdown/Office analysis (optional Linux PDF) require explicit confirmation; saved evidence, conservative human sensitivity review with independent tags and correction history, dependency pages and metadata-only version designation are also available. No cloud requests, source writes, deletion or model inference is implemented. Versioned organization notes and finite model-free inventory queries are available. Duplicate and text analyses read file bytes locally within bounded limits. Do not run against production stores. See [development status](docs/DEVELOPMENT_STATUS.md) and [security](SECURITY.md).
 
+C2b adds an internal synthetic-only finite tool loop: two fixed fixture tools, three response steps, 4096 bytes per response, strict request/round binding, cooperative five-second monotonic deadline and cancellation, and sanitized failures. No model, workspace data, persistence or additional authority; not exposed through CLI or API. Exact-head acceptance is pending.
+
 ## Quick start
 
 Python 3.11 or 3.12 on Windows or Linux (CI targets; see status for actual evidence). From a checkout:

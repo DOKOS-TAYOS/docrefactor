@@ -1,4 +1,4 @@
-"""C2a: closed synthetic local-inference contract, not an inference provider.
+"""C2: closed synthetic local-inference contracts, not an inference provider.
 
 Only fixed fictional scenarios enter this module. No source/workspace access,
 prompts, model loading, network, persistent state or model-defined tools.
@@ -9,6 +9,9 @@ import hashlib
 import json
 from dataclasses import dataclass
 from enum import Enum
+from collections.abc import Callable
+from threading import Event
+from time import monotonic
 
 from .core import AuditError
 
@@ -151,3 +154,161 @@ def run_mock(request: SyntheticRequest) -> SyntheticSuggestion:
         "outcome": outcome.value,
         "reason": reason.value,
     }))
+
+# C2b: the tool protocol is internal, synthetic-only and separate from C2a.
+MAX_TOOL_CALLS = 2
+MAX_LOOP_STEPS = MAX_TOOL_CALLS + 1
+MAX_LOOP_SECONDS = 5.0
+
+
+class SyntheticTool(str, Enum):
+    SIGNAL = "fixture_signal"
+    CONTEXT = "fixture_context"
+
+
+class FixtureValue(str, Enum):
+    PRESENT = "present"
+    ABSENT = "absent"
+    UNKNOWN = "unknown"
+    CONSISTENT = "consistent"
+    AMBIGUOUS = "ambiguous"
+
+
+@dataclass(frozen=True)
+class ToolObservation:
+    request_id: str
+    round_number: int
+    tool: SyntheticTool
+    value: FixtureValue
+
+
+@dataclass(frozen=True)
+class SyntheticLoopResult:
+    suggestion: SyntheticSuggestion
+    tool_calls: int
+    steps: int
+
+
+StepAdapter = Callable[[SyntheticRequest, int, tuple[ToolObservation, ...]], bytes]
+
+
+def _fixture_value(scenario: Scenario, tool: SyntheticTool) -> FixtureValue:
+    if tool is SyntheticTool.SIGNAL:
+        return {
+            Scenario.CREDENTIAL_SIGNAL: FixtureValue.PRESENT,
+            Scenario.AMBIGUOUS: FixtureValue.UNKNOWN,
+            Scenario.NO_SIGNAL: FixtureValue.ABSENT,
+        }[scenario]
+    if tool is SyntheticTool.CONTEXT:
+        return (FixtureValue.AMBIGUOUS if scenario is Scenario.AMBIGUOUS
+                else FixtureValue.CONSISTENT)
+    raise AuditError("invalid_synthetic_step")
+
+
+def _mock_step(request: SyntheticRequest, round_number: int,
+               observations: tuple[ToolObservation, ...]) -> bytes:
+    envelope: dict[str, object] = {
+        "contract_version": CONTRACT_VERSION,
+        "request_id": request.request_id,
+        "round": round_number,
+    }
+    observed = {item.tool: item.value for item in observations}
+    for tool in SyntheticTool:
+        if tool not in observed:
+            return _canonical({**envelope, "kind": "tool", "tool": tool.value})
+    if observed[SyntheticTool.CONTEXT] is FixtureValue.AMBIGUOUS:
+        outcome, reason = Outcome.ABSTAIN, Reason.INSUFFICIENT_EVIDENCE
+    elif observed[SyntheticTool.SIGNAL] is FixtureValue.PRESENT:
+        outcome, reason = Outcome.REVIEW_REQUIRED, Reason.SIGNAL_PRESENT
+    elif observed[SyntheticTool.SIGNAL] is FixtureValue.ABSENT:
+        outcome, reason = Outcome.NO_SIGNAL, Reason.NO_OBSERVED_SIGNAL
+    else:
+        outcome, reason = Outcome.ABSTAIN, Reason.INSUFFICIENT_EVIDENCE
+    return _canonical({**envelope, "kind": "result",
+                       "outcome": outcome.value, "reason": reason.value})
+
+
+def _decode_step(request: SyntheticRequest, round_number: int,
+                 raw: bytes) -> dict[str, object]:
+    if type(raw) is not bytes or not 1 <= len(raw) <= MAX_RESPONSE_BYTES:
+        raise AuditError("invalid_synthetic_step_size")
+    try:
+        value = json.loads(raw.decode("utf-8", errors="strict"),
+                           object_pairs_hook=_unique_object,
+                           parse_constant=_reject_constant)
+        if (type(value) is not dict
+                or type(value.get("contract_version")) is not int
+                or value["contract_version"] != CONTRACT_VERSION
+                or type(value.get("request_id")) is not str
+                or value["request_id"] != request.request_id
+                or type(value.get("round")) is not int
+                or value["round"] != round_number
+                or type(value.get("kind")) is not str):
+            raise ValueError("invalid_step")
+        common = {"contract_version", "request_id", "round", "kind"}
+        if value["kind"] == "tool":
+            if set(value) != common | {"tool"} or type(value["tool"]) is not str:
+                raise ValueError("invalid_step")
+            SyntheticTool(value["tool"])
+        elif value["kind"] == "result":
+            if (set(value) != common | {"outcome", "reason"}
+                    or type(value["outcome"]) is not str
+                    or type(value["reason"]) is not str):
+                raise ValueError("invalid_step")
+        else:
+            raise ValueError("invalid_step")
+    except (ValueError, UnicodeError, RecursionError):
+        raise AuditError("invalid_synthetic_step") from None
+    return value
+
+
+def _run_tool_loop(request: SyntheticRequest, *, adapter: StepAdapter,
+                   cancelled: Callable[[], bool],
+                   clock: Callable[[], float]) -> SyntheticLoopResult:
+    """Trusted test-double injection only; not a sandbox or transport."""
+    _check_request(request)
+    deadline = clock() + MAX_LOOP_SECONDS
+    observations: tuple[ToolObservation, ...] = ()
+
+    def guard() -> None:
+        if cancelled():
+            raise AuditError("synthetic_loop_cancelled")
+        if clock() >= deadline:
+            raise AuditError("synthetic_loop_deadline")
+
+    for round_number in range(1, MAX_LOOP_STEPS + 1):
+        guard()
+        try:
+            raw = adapter(request, round_number, observations)
+        except Exception:
+            # Do not expose exception messages or arbitrary response data.
+            raise AuditError("synthetic_adapter_failed") from None
+        guard()
+        step = _decode_step(request, round_number, raw)
+        guard()
+        if step["kind"] == "tool":
+            tool = SyntheticTool(step["tool"])
+            if (len(observations) >= MAX_TOOL_CALLS
+                    or any(item.tool is tool for item in observations)):
+                raise AuditError("synthetic_tool_limit")
+            observation = ToolObservation(request.request_id, round_number, tool,
+                                          _fixture_value(request.scenario, tool))
+            guard()
+            observations += (observation,)
+            continue
+        if len(observations) != MAX_TOOL_CALLS:
+            raise AuditError("synthetic_evidence_incomplete")
+        suggestion = validate_result(request, _canonical({
+            key: step[key] for key in ("contract_version", "request_id", "outcome", "reason")
+        }))
+        guard()
+        return SyntheticLoopResult(suggestion, len(observations), round_number)
+    raise AuditError("synthetic_loop_limit")
+
+
+def run_mock_tool_loop(request: SyntheticRequest, *,
+                       cancellation: Event | None = None) -> SyntheticLoopResult:
+    """Execute the fixed fixture-only mock, never a real model or workspace."""
+    return _run_tool_loop(request, adapter=_mock_step,
+                          cancelled=cancellation.is_set if cancellation is not None else lambda: False,
+                          clock=monotonic)
