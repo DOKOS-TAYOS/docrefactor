@@ -621,3 +621,7 @@ docrefactor --version
 ```
 
 For the optional server profile, build/acquire the wheel closure with `python -m pip wheel --only-binary=:all: --wheel-dir wheelhouse ".[server]"` and after installing the base wheel, run `python -m pip install --no-index --only-binary=:all: --find-links wheelhouse "docrefactor[server]==0.1.0a1"` (substitute the actual installed version). The focused Distribution and scale CI workflow verifies fresh wheel installation, CLI, packaged browser assets and the 100k synthetic scale profile on Windows/Linux. Four distribution jobs passed at c519d34e612fcae929f341ec71951f637832ec58; see [measured acceptance](docs/DISTRIBUTION_ACCEPTANCE.md). No trusted deployment artifact or release is published. Offline installation does not establish wheel authenticity.
+
+### Isolated local model research (not a product feature)
+
+The explicitly authorized fixed synthetic CPU experiment compares the existing text/Markdown gold corpus baseline against one pinned llama.cpp/Qwen GGUF candidate in a network-isolated container. See [evaluation contract](docs/LOCAL_MODEL_EVALUATION.md). Results pending. No user-data inference, model dependency in the product, automatic clearance or release authorization.
