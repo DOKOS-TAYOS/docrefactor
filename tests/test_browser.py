@@ -132,6 +132,35 @@ pattern=".secret"
         page.get_by_role("button", name="Sign in").click()
         expect(page.locator("#workspace")).to_be_visible()
 
+    def test_inventory_locale_switch_preserves_loaded_rows(self) -> None:
+        with self.browser_case(active=False) as (page, token, dialogs, outside, _):
+            self.login(page, token)
+            page.locator("#term").fill("notes.md")
+            page.get_by_role("button", name="Search", exact=True).click()
+            row = page.locator("#entries tr").filter(has_text="notes.md")
+            expect(row.get_by_role("button", name="Analyze text", exact=True)).to_be_visible()
+            row.evaluate("(node) => { node.dataset.localeProbe = 'retained'; }")
+            page.locator("#lang").select_option("es")
+            expect(row).to_have_attribute("data-locale-probe", "retained")
+            expect(row.get_by_role("button", name="Analizar texto", exact=True)).to_be_visible()
+            expect(row.get_by_role("button", name="Evidencia guardada", exact=True)).to_be_visible()
+            expect(row.get_by_role("button", name="Dependencias", exact=True)).to_be_visible()
+            expect(row.get_by_role("button", name="Versiones", exact=True)).to_be_visible()
+            expect(row.locator("td").nth(1)).to_have_text("Archivo")
+            expect(page.locator("#path")).to_have_text("Buscar: notes.md")
+            page.locator("#lang").select_option("en")
+            expect(row).to_have_attribute("data-locale-probe", "retained")
+            expect(row.get_by_role("button", name="Saved evidence", exact=True)).to_be_visible()
+            expect(row.locator("td").nth(1)).to_have_text("File")
+            expect(page.locator("#path")).to_have_text("Search: notes.md")
+            page.locator("#term").fill("nonexistent-fictional-name")
+            page.get_by_role("button", name="Search", exact=True).click()
+            expect(page.locator("#entries")).to_have_text("No items in this view")
+            page.locator("#lang").select_option("es")
+            expect(page.locator("#entries")).to_have_text("No hay elementos en esta vista")
+            self.assertEqual(dialogs, [])
+            self.assertEqual(outside, [])
+
     def test_bilingual_audit_and_session_cleanup(self) -> None:
         # Keep the cross-feature acceptance journey: policy changes and logout
         # must clear all views, including the ones loaded by other controllers.
