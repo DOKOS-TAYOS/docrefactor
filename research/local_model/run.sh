@@ -20,7 +20,9 @@ download "https://raw.githubusercontent.com/ggml-org/llama.cpp/b12867/LICENSE" "
 download "$model_base/LICENSE" "$context/model.LICENSE"
 grep -q 'MIT License' "$context/runtime.LICENSE"
 grep -q 'Apache License' "$context/model.LICENSE"
-sha256sum "$context/"*.LICENSE
+printf '%s  %s\n' \
+  832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e "$context/model.LICENSE" \
+  94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d "$context/runtime.LICENSE" | sha256sum --check
 wc -c "$context/runtime.tar.gz" "$context/model.gguf"
 docker pull python:3.12-trixie
 base="$(docker image inspect --format '{{index .RepoDigests 0}}' python:3.12-trixie)"

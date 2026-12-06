@@ -148,7 +148,12 @@ def evaluate() -> dict:
     # Use the existing baseline and independently labeled fixtures.
     baseline = baseline_run(Path("/tmp/synthetic-gold"))
     if not baseline["contract_matches"] or not baseline["source_bytes_verified_after_analysis"]:
+        print(json.dumps({"baseline_contract_matches": baseline["contract_matches"],
+                          "source_bytes_verified": baseline["source_bytes_verified_after_analysis"],
+                          "mismatch_count": sum(not row["contract_matches"] for row in baseline["cases"]),
+                          "status_counts": baseline["status_counts"]}, sort_keys=True), flush=True)
         raise RuntimeError("baseline_contract_failed")
+    print("baseline_contract_verified", flush=True)
     fixtures = {case.name: case for case in cases(CORPUS_VERSION)}
     baseline_rows = [row for row in baseline["cases"] if row["format"] in {".txt", ".md"}]
     servers = [path for path in Path("/opt/llama").rglob("llama-server") if path.is_file()]
@@ -245,5 +250,12 @@ if __name__ == "__main__":
             print(json.dumps(evaluate(), sort_keys=True, allow_nan=False))
         except (OSError, ValueError, RuntimeError, http.client.HTTPException) as exc:
             # No raw runtime response, prompt, source content or host path.
-            print(json.dumps({"status": "error", "category": type(exc).__name__}), file=sys.stderr)
+            known = {"root_runtime_forbidden", "non_loopback_interface", "unexpected_credentials",
+                     "model_hash_mismatch", "baseline_contract_failed", "unexpected_runtime_layout",
+                     "runtime_exited_before_ready", "runtime_startup_timeout",
+                     "unexpected_fixture_template_marker", "incomplete_evaluation",
+                     "local_runtime_http_status", "oversized_runtime_response",
+                     "invalid_runtime_response"}
+            category = str(exc) if str(exc) in known else type(exc).__name__
+            print(json.dumps({"status": "error", "category": category}), file=sys.stderr)
             raise SystemExit(1)
