@@ -555,3 +555,12 @@ docrefactor plan-current CONFIG
 Saving records an immutable blocked draft, not a plan approval. Subsequent revisions require `--previous-id` matching the current draft. All candidate operations remain blocked, including unknown storage, dependencies, rights and recovery. Current stale drafts suppress historical candidate paths. Schema v14 adds local private state; back up using the previous compatible binary before upgrading through a normal scan. No source writes. Full dry-run validation and editor remain subsequent increments.
 
 Use the web **Reorganization draft** panel after loading/approving a taxonomy. Enter category-to-directory mappings, preview the paired affected paths, optionally keep individual files in place, preview again, and save the exact blocked draft. CLI supports repeated `--exclude ITEM_ID` in preview/save. Save records a revision, not authorization. The existing 4 KiB HTTP request guard remains; use CLI for larger selections within the service bounds. This is a bounded affected-path comparison, not a complete proposed tree or live dry run.
+
+## Reversible local rehearsal (synthetic only)
+
+```text
+docrefactor local-rehearsal NEW_WORKSPACE
+docrefactor local-rehearsal NEW_WORKSPACE --scenario-digest DIGEST --confirm
+```
+
+The first command returns a fixed fictional scenario and does not create files. The second requires a fresh workspace and exact digest, creates its own synthetic audit and execution trees, saves the blocked historical plan, moves one fictional file without overwrite in the independently generated replica, and verifies rollback. A verified backup and fsynced journal remain. Existing directories are rejected; there is no real source/config input. This demonstrates the local workflow, not authorization or production safety. See the [placement contract](docs/PLACEMENT_CONTRACT.md).
