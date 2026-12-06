@@ -55,3 +55,5 @@ For current follow-on priorities and handoff, see [DEVELOPMENT_PLAN.md](DEVELOPM
 C2a exact-head synthetic contract CI: 01f1dd18f56f34f7b59dd8f5309844cc459591f6, push 47588189527 and PR 47588192431, 36/36 jobs. C2b finite tool loop is internal and synthetic-only; exact-head CI pending. No new operational capability, phase exit, model or integration authorization.
 
 C2b verified at 4401ec5962b3fcaff2dd64f61704ca6a76d4c52f (push 47588984855, PR 47588986620, 36/36 jobs; four matrix logs confirm 296 discovered tests and all nine C2b regressions). Synthetic comparator implementation follows; exact-head report acceptance pending. No new operational capability or phase exit.
+
+Synthetic comparator validated at ae49df54261fb99965c4b3d3e4c0692dcd807ae9 (push 47589505017, PR 47589509212; 36/36 jobs). All four core logs report 299 discovered tests and three benchmark tests passing. Both methods agree on 3/3 exact outcomes/reasons, one abstention, zero unsafe authority reports, zero model calls. C2c prototype is fictional only; no actual authority or projection of stored evidence. Exact-head C2c CI pending.

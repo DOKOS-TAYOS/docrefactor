@@ -226,3 +226,18 @@ C2a code 01f1dd18f56f34f7b59dd8f5309844cc459591f6 passed both exact-head workflo
 ## C2b acceptance and synthetic comparator (2026-12-06)
 
 C2b verified at 4401ec5962b3fcaff2dd64f61704ca6a76d4c52f (push 47588984855, PR 47588986620, 36/36 jobs; four matrix logs confirm 296 discovered tests and all nine C2b regressions). Matrix log IDs 145890647622, 145890647690, 145890647748 and 145890647767. Linux core skips 53 and Windows skips 57 by profile. The fixed synthetic benchmark compares the direct deterministic baseline with the fixture-only tool loop on the three hand-labeled closed scenarios (not a representative quality corpus). It measures warmed adapter/validation time on prebuilt requests, five alternating-order batches of 300 requests per method; repeats are timing samples, not quality cases. Outcome confusion, exact outcome/reason matches, abstention and authority invariants are reported. No actual model accuracy, human review time or real data measured. Run `python -m docrefactor.local_inference_benchmark`; the normal unit-test matrix emits the report. Exact-head benchmark CI pending. Three benchmark tests added, including independent label coverage, a deliberately wrong always-abstain test double, and measured report acceptance. No timing threshold, dependencies, schema or runtime authority changes. Next inspect exact-head CI logs and record observed values, then C2c local-only projection/trust design. PR #1 unmerged.
+
+## Synthetic comparator acceptance and C2c prototype (2026-12-06)
+
+Synthetic comparator validated at ae49df54261fb99965c4b3d3e4c0692dcd807ae9 (push 47589505017, PR 47589509212; 36/36 jobs). All four core logs report 299 discovered tests and three benchmark tests passing. Both methods agree on 3/3 exact outcomes/reasons, one abstention, zero unsafe authority reports, zero model calls.
+
+| CI platform | Job | Direct median µs/request | Tool loop median µs/request |
+|---|---:|---:|---:|
+| Linux 3.11 | 145892284777 | 16.39 | 51.30 |
+| Linux 3.12 | 145892284848 | 19.36 | 56.31 |
+| Windows 3.11 | 145892284794 | 26.22 | 88.14 |
+| Windows 3.12 | 145892284888 | 22.47 | 68.40 |
+
+Five batches of 300 per method per job; warmed prebuilt requests, shared CI runner, no controlled hardware or real model. These are point-in-time orchestration measurements, not SLA, accuracy or review-cost claims.
+
+C2c adds an internal synthetic-only admission/projection prototype: closed fictional identities and revisions, explicit digest confirmation, strict read/AI/effective-access/runtime-trust/rights checks, fail-closed coverage/sensitivity and revalidation of the supplied current fixture before returning a minimal enum-only representation. No actual workspace, model, endpoint, policy grant, persistence or transport. Exact-head CI pending. Seven regression methods cover exact payload, confirmation, identity/revision invalidation, denied/unknown access, partial/restricted evidence, type/size admission and no-clearance. No dependency/schema changes. Next inspect exact-head CI, document remaining real-workspace/runtime acceptance gates and proceed to deterministic D without real inference if unavailable. PR #1 unmerged.
