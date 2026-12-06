@@ -1,7 +1,7 @@
 name: Local model research
 on:
   push:
-    branches: [development/local-model-evaluation]
+    branches: [development/local-model-credential]
     paths:
       - 'research/local_model/**'
       - '.github/workflows/local-model-research.yml'
@@ -22,4 +22,4 @@ jobs:
       - name: Validate closed result contract
         run: PYTHONPATH=src python -B research/local_model/experiment.py --self-test
       - name: Run isolated CPU experiment
-        run: bash research/local_model/run.sh
+        run: bash research/local_model/run.sh --credential-only
