@@ -175,7 +175,9 @@ Object.assign(words.en,{
   plan_check_occupied:"Occupied",plan_check_unverified:"Unverified",
   planProcessAccess:"Process access (not move authority)",planSourceRead:"Read source",planSourceParent:"Write/search source directory",planTargetParent:"Write/search target directory",planStickyParent:"Sticky directory: move semantics unresolved",
   planSourceDelete:"DELETE on source",planSourceDeleteChild:"DELETE_CHILD on source directory",planSourceTraverse:"Traverse source directory",planTargetAddFile:"ADD_FILE on destination directory",planTargetTraverse:"Traverse destination directory",
-  plan_access_observed:"Observed",plan_access_observed_allowed:"Access observed",plan_access_not_confirmed:"Not confirmed",plan_access_unsupported:"Unsupported platform",plan_access_privileged_process:"Privileged process; not evaluated",plan_access_restricted:"Restricted parent",plan_access_unavailable_or_changed:"Unavailable or changed",plan_access_not_evaluated:"Not evaluated"
+  plan_access_observed:"Observed",plan_access_observed_allowed:"Access observed",plan_access_not_confirmed:"Not confirmed",plan_access_unsupported:"Unsupported platform",plan_access_privileged_process:"Privileged process; not evaluated",plan_access_restricted:"Restricted parent",plan_access_unavailable_or_changed:"Unavailable or changed",plan_access_not_evaluated:"Not evaluated",
+  planDependencyImpact:"Historical reference impact",plan_dep_partial:"Partial historical edges only",plan_dep_limit:"Observation limit reached",plan_dep_unavailable:"Unavailable",plan_dep_not_evaluated:"Not evaluated",
+  planIncomingEdges:"Incoming resolved edges",planIncomingChanges:"Incoming relation changes",planOutgoingEdges:"Outgoing resolved edges",planOutgoingChanges:"Outgoing relation changes",planUnresolvedEdges:"Outgoing unresolved edges",planNoOutgoingObservation:"No saved outgoing observation"
 });
 Object.assign(words.es,{
   planTreeOpen:"Comparar árboles guardados",planTreeHint:"Árboles históricos sincronizados, incluidos elementos sin cambios y conflictos. El árbol propuesto es hipotético.",
@@ -187,7 +189,9 @@ Object.assign(words.es,{
   plan_check_occupied:"Ocupado",plan_check_unverified:"Sin verificar",
   planProcessAccess:"Acceso del proceso (no autoriza mover)",planSourceRead:"Lectura del origen",planSourceParent:"Escritura/búsqueda en directorio de origen",planTargetParent:"Escritura/búsqueda en directorio de destino",planStickyParent:"Directorio sticky: semántica de movimiento sin resolver",
   planSourceDelete:"DELETE en origen",planSourceDeleteChild:"DELETE_CHILD en directorio de origen",planSourceTraverse:"Recorrido del directorio de origen",planTargetAddFile:"ADD_FILE en directorio de destino",planTargetTraverse:"Recorrido del directorio de destino",
-  plan_access_observed:"Observado",plan_access_observed_allowed:"Acceso observado",plan_access_not_confirmed:"Sin confirmar",plan_access_unsupported:"Plataforma no compatible",plan_access_privileged_process:"Proceso privilegiado; sin evaluar",plan_access_restricted:"Directorio padre restringido",plan_access_unavailable_or_changed:"No disponible o modificado",plan_access_not_evaluated:"Sin evaluar"
+  plan_access_observed:"Observado",plan_access_observed_allowed:"Acceso observado",plan_access_not_confirmed:"Sin confirmar",plan_access_unsupported:"Plataforma no compatible",plan_access_privileged_process:"Proceso privilegiado; sin evaluar",plan_access_restricted:"Directorio padre restringido",plan_access_unavailable_or_changed:"No disponible o modificado",plan_access_not_evaluated:"Sin evaluar",
+  planDependencyImpact:"Impacto en referencias históricas",plan_dep_partial:"Solo referencias históricas parciales",plan_dep_limit:"Límite de observación alcanzado",plan_dep_unavailable:"No disponible",plan_dep_not_evaluated:"Sin evaluar",
+  planIncomingEdges:"Referencias entrantes resueltas",planIncomingChanges:"Relaciones entrantes modificadas",planOutgoingEdges:"Referencias salientes resueltas",planOutgoingChanges:"Relaciones salientes modificadas",planUnresolvedEdges:"Referencias salientes sin resolver",planNoOutgoingObservation:"Sin observación saliente guardada"
 });
 words.en.workspaceSections="Workspace sections";
 words.es.workspaceSections="Secciones del espacio de trabajo";

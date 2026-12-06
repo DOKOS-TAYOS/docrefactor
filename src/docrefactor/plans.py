@@ -7,10 +7,12 @@ from __future__ import annotations
 
 import json
 import os
+import posixpath
 import re
 import sqlite3
 import stat
 import sys
+import time
 from collections import Counter
 from pathlib import PurePosixPath
 
@@ -26,6 +28,8 @@ VERSION = 1
 MAX_REVISIONS = 32
 MAX_TOTAL_REVISIONS = 128
 MAX_PAYLOAD_BYTES = 512 * 1024
+MAX_DEPENDENCY_EDGES = 128  # Per direction and selected item.
+DEPENDENCY_SECONDS = 5
 DIGEST = re.compile(r"[0-9a-f]{64}", re.ASCII)
 
 
@@ -376,6 +380,94 @@ def _process_access(db: sqlite3.Connection, config: Config, root_index: int,
             "sticky_parent_observed": any(info.st_mode & stat.S_ISVTX for info in stats[1:])}
 
 
+def _dependency_impact(db: sqlite3.Connection, config: Config, root_index: int,
+                       scan_id: str, source: str, candidate: dict, proposed: dict[str, str]) -> dict:
+    """Compare normalized relative relations of latest historical edges.
+
+    This is not a link resolver, a patch preview or proof of preservation.
+    Report only counts, never additional endpoint names or raw references.
+    """
+    item_id = candidate["item_id"]
+    result = {
+        "status": "partial", "outgoing_observed": db.execute(
+            "SELECT 1 FROM document_evidence WHERE scan_id=? AND source_id=? AND item_id=? LIMIT 1",
+            (scan_id, source, item_id),
+        ).fetchone() is not None,
+        "incoming_edges": 0, "incoming_relation_changes": 0,
+        "outgoing_resolved_edges": 0, "outgoing_relation_changes": 0,
+        "outgoing_unresolved_edges": 0,
+    }
+    for direction, condition in (("incoming", "r.target_item_id=?"), ("outgoing", "e.item_id=?")):
+        rows = db.execute(
+            "SELECT e.item_id AS from_id,r.target_item_id AS to_id,r.status,"
+            "src.relative_path AS from_path,src.kind AS from_kind,src.size AS from_size,"
+            "dst.relative_path AS to_path,dst.kind AS to_kind,dst.size AS to_size "
+            "FROM reference_edges r JOIN document_evidence e ON e.id=r.evidence_id "
+            "LEFT JOIN entries src ON src.scan_id=e.scan_id AND src.source_id=e.source_id AND src.item_id=e.item_id "
+            "LEFT JOIN entries dst ON dst.scan_id=e.scan_id AND dst.source_id=e.source_id AND dst.item_id=r.target_item_id "
+            "WHERE e.scan_id=? AND e.source_id=? AND " + condition +
+            " AND e.id=(SELECT MAX(n.id) FROM document_evidence n "
+            "WHERE n.scan_id=e.scan_id AND n.source_id=e.source_id AND n.item_id=e.item_id) "
+            "ORDER BY r.evidence_id,r.ordinal LIMIT ?",
+            (scan_id, source, item_id, MAX_DEPENDENCY_EDGES + 1),
+        ).fetchall()
+        if len(rows) > MAX_DEPENDENCY_EDGES:
+            return {"status": "limit"}
+        for row in rows:
+            if (row["from_path"] is None or row["from_kind"] != "file"
+                    or not placement._visible(config, root_index, row["from_path"],
+                                              row["from_kind"], row["from_size"])):
+                return {"status": "unavailable"}
+            if row["to_id"] is None and row["status"] != "observed_target" and direction == "outgoing":
+                result["outgoing_unresolved_edges"] += 1
+                continue
+            if (row["to_path"] is None or row["status"] != "observed_target"
+                    or not placement._visible(config, root_index, row["to_path"],
+                                              row["to_kind"], row["to_size"])):
+                return {"status": "unavailable"}
+            # Both endpoints use the exact selected draft's projection;
+            # exclusions and basename edits have already been applied.
+            old_from, old_to = row["from_path"], row["to_path"]
+            new_from = proposed.get(row["from_id"], old_from)
+            new_to = proposed.get(row["to_id"], old_to)
+            changed = posixpath.relpath(old_to, posixpath.dirname(old_from) or ".") != (
+                posixpath.relpath(new_to, posixpath.dirname(new_from) or "."))
+            if direction == "incoming":
+                result["incoming_edges"] += 1
+                result["incoming_relation_changes"] += int(changed)
+            else:
+                result["outgoing_resolved_edges"] += 1
+                result["outgoing_relation_changes"] += int(changed)
+    return result
+
+
+def _dependency_impacts(db: sqlite3.Connection, config: Config, root_index: int,
+                        scan_id: str, source: str, selected: list[dict]) -> dict[str, dict]:
+    proposed = {candidate["item_id"]: candidate["target_path"] for candidate in selected}
+    deadline = time.monotonic() + DEPENDENCY_SECONDS
+    results = {}
+    # Bound SQL work cooperatively across all selected operations. This is
+    # not a hard disk I/O deadline. No partial counts are published on limits.
+    db.set_progress_handler(lambda: int(time.monotonic() >= deadline), 1000)
+    try:
+        for candidate in selected:
+            if "explicit_operation_denial" in candidate["blockers"]:
+                impact = {"status": "not_evaluated"}
+            elif time.monotonic() >= deadline:
+                impact = {"status": "limit"}
+            else:
+                try:
+                    impact = _dependency_impact(db, config, root_index, scan_id, source, candidate, proposed)
+                except sqlite3.OperationalError as exc:
+                    if exc.sqlite_errorcode != sqlite3.SQLITE_INTERRUPT:
+                        raise
+                    impact = {"status": "limit"}
+            results[candidate["item_id"]] = impact
+    finally:
+        db.set_progress_handler(None, 0)
+    return results
+
+
 def preflight(config: Config, revision_digest: str, *, root_index: int = 0,
               confirmed: bool = False) -> dict:
     """Explicit read-only metadata preflight of selected historical operations.
@@ -395,7 +487,9 @@ def preflight(config: Config, revision_digest: str, *, root_index: int = 0,
         scan_id = revision["scan_id"]
         results = []
         attempted = False
-        for candidate in _selected(revision):
+        selected = _selected(revision)
+        impacts = _dependency_impacts(db, config, root_index, scan_id, source, selected)
+        for candidate in selected:
             original, destination = candidate["source_path"], candidate["target_path"]
             row = db.execute(
                 "SELECT * FROM entries WHERE scan_id=? AND source_id=? AND item_id=?",
@@ -440,14 +534,22 @@ def preflight(config: Config, revision_digest: str, *, root_index: int = 0,
             if (source_state == "matches_observation" and target_state == "not_observed"
                     and "explicit_operation_denial" not in blockers):
                 process_access = _process_access(db, config, root_index, scan_id, source, row, destination)
+            impact = impacts[candidate["item_id"]]
+            if impact["status"] == "partial":
+                if impact["incoming_relation_changes"] or impact["outgoing_relation_changes"]:
+                    blockers.append("historical_reference_relation_changed")
+                if impact["outgoing_unresolved_edges"]:
+                    blockers.append("historical_outgoing_reference_unresolved")
             results.append({"item_id": candidate["item_id"], "source_path": original,
                             "target_path": destination, "source_state": source_state,
                             "target_state": target_state, "process_access": process_access,
+                            "dependency_impact": impact,
                             "status": "blocked", "blockers": blockers})
         report = {**_binding(revision), "status": "blocked", "live_metadata_read": attempted,
                   "selected_count": len(results), "actionable_count": 0, "operations": results,
                   "selected_logical_bytes": revision["validation"]["selected_logical_bytes"],
                   "effective_rights_verified": False, "complete_dependencies_verified": False,
+                  "dependency_coverage": "latest_historical_edges_only",
                   "storage_verified": False, "recovery_verified": False,
                   "live_identity_verified": False, "dry_run_complete": False}
         report["inspection_digest"] = placement._digest(report)

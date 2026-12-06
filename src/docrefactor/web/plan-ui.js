@@ -87,7 +87,7 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
     if(inspection){
       out.append(make("p",t("planPreflightCaution"),"sub"));
       const table=document.createElement("table"),head=document.createElement("thead"),header=document.createElement("tr"),body=document.createElement("tbody");
-      for(const key of ["planBefore","planAfter","planSourceCheck","planTargetCheck","planProcessAccess"]){const th=make("th",t(key));th.scope="col";header.append(th);}
+      for(const key of ["planBefore","planAfter","planSourceCheck","planTargetCheck","planProcessAccess","planDependencyImpact"]){const th=make("th",t(key));th.scope="col";header.append(th);}
       head.append(header);table.append(head,body);
       for(const item of inspection.operations){
         const tr=document.createElement("tr");
@@ -102,7 +102,14 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
             cell.append(make("div",t(key)+": "+t("plan_access_"+value),"context-text"));
           if(access.sticky_parent_observed)cell.append(make("div",t("planStickyParent"),"context-text"));
         }
-        tr.append(cell);body.append(tr);
+        const impact=item.dependency_impact||{status:"not_evaluated"},dep=document.createElement("td");
+        dep.append(make("p",t("plan_dep_"+impact.status),"context-text"));
+        if(impact.status==="partial"){
+          for(const [key,value] of [["planIncomingEdges",impact.incoming_edges],["planIncomingChanges",impact.incoming_relation_changes],["planOutgoingEdges",impact.outgoing_resolved_edges],["planOutgoingChanges",impact.outgoing_relation_changes],["planUnresolvedEdges",impact.outgoing_unresolved_edges]])
+            dep.append(make("div",t(key)+": "+value,"context-text"));
+          if(!impact.outgoing_observed)dep.append(make("div",t("planNoOutgoingObservation"),"context-text"));
+        }
+        tr.append(cell,dep);body.append(tr);
       }
       out.append(table);
     }
