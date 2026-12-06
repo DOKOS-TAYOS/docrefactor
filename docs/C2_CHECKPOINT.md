@@ -26,3 +26,5 @@ C2d remains blocked by absence of a separately authorized suitable environment a
 ## Development sequence
 
 Continue D deterministically: first scoped taxonomy assessment, then separately approved durable versioned taxonomy/naming context, explicit scoped re-entry and reapproval, authenticated bounded tools/results and browser acceptance. Free-form notes remain inert and never effective policy. E1 model-free immutable plan preview follows; no source writes. C2 real-model evaluation can resume only after the above acceptance gates and explicit resource authorization. No automatic integration of PR #1.
+
+Package 3 has begun the separate offline gateway rehearsal, with actual serialized fictional payload, exact synthetic consent, reservation/settlement and cache isolation. See HYBRID_GATEWAY_CONTRACT.md. No change to real-workspace/runtime acceptance gates.
