@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -99,6 +99,7 @@ class AskRequest(BaseModel):
     root: int = Field(default=0, ge=0)
     question: str = Field(min_length=1, max_length=300)
     scan_id: str | None = Field(default=None, max_length=36)
+    format: Literal["table", "chart", "graph", "markdown"] | None = None
 
 
 class EvidenceRequest(BaseModel):

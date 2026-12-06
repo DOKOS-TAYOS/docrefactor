@@ -1,7 +1,7 @@
 # Pre-alpha development baseline acceptance
 
 Candidate code: `5241f226a3107a3f090ecfcc1e65fbb2443cd62c`, branch `development/foundation`, PR #1.
-Status: review candidate; not an integration authorization, production acceptance, release, or change to FR-01–22.
+Status: historical baseline review candidate, subsequently integrated through PR #1. See DEVELOPMENT_PLAN.md and DEVELOPMENT_STATUS.md for the current checkpoint; no production acceptance, release, or change to FR-01–22.
 
 ## Intended use and non-goals
 
@@ -50,7 +50,7 @@ If integration approval is not yet provided, retain the review candidate unmerge
 
 Code SHA `5241f226a3107a3f090ecfcc1e65fbb2443cd62c` passed both ten-job workflows: [push 47549980065](https://github.com/DOKOS-TAYOS/docrefactor/actions/runs/47549980065) and [PR 47549984469](https://github.com/DOKOS-TAYOS/docrefactor/actions/runs/47549984469). 165 distinct tests, including six Chromium journeys. No new dependencies or schema changes. Exact-head documentation checks and maintainer review/authorization are still required; no integration decision made on the maintainer's behalf.
 
-For current follow-on priorities and handoff, see [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md), revision 2.6, and [C1_CHECKPOINT.md](C1_CHECKPOINT.md). This candidate review retains its historical exact-SHA evidence; newer implementation and CI are recorded in DEVELOPMENT_STATUS.md. Integration still requires explicit maintainer authorization and actual current-head review.
+For current follow-on priorities and handoff, see [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md), (current revision), and [C1_CHECKPOINT.md](C1_CHECKPOINT.md). This candidate review retains its historical exact-SHA evidence; newer implementation and CI are recorded in DEVELOPMENT_STATUS.md. Integration still requires explicit maintainer authorization and actual current-head review.
 
 C2a exact-head synthetic contract CI: 01f1dd18f56f34f7b59dd8f5309844cc459591f6, push 47588189527 and PR 47588192431, 36/36 jobs. C2b finite tool loop is internal and synthetic-only; exact-head CI pending. No new operational capability, phase exit, model or integration authorization.
 
@@ -88,3 +88,7 @@ D5a validated at 5eb2a6e05a4475f36c9bdbe76fb7bae5ed331941 (push 47640602911, PR 
 D5b validated at 475b41271af6b626f712f95a40e95352695388c3 (push 47641280079, PR 47641282819; 36/36 jobs). All four matrix logs 146056027643, 146056027661, 146056027724 and 146056027747 report 339 discovered tests and both new API regressions passing in each 31-test optional server profile. Both browser jobs 146056027430 and 146056036915 ran all 13 tests, including the context re-entry lifecycle. PR #5 merged at 77666d87df4d83e4122bc332ca98fe1aa180b6a8 with exact verified head and no unresolved review findings. Post-merge main CI 47641904425 was queued at D6 start.
 
 D6a adds an optional finite structured presentation to existing model-free ask (raw default unchanged). Trusted scoped analytics remain the only retrieval; one query is projected into literal tables, bounded bar chart counts, top-level folder grouping graph (not dependency/placement), or fixed numeric English summary Markdown. Unsupported intent/format and presentation bounds abstain without payload, retaining evidence status. Explicit scan/scope/root, context/coverage, row limit/omissions/truncation and false authority flags remain attached. Exact integer byte values are decimal strings in tables; chart counts are bounded integers, pattern counts overlap, and graphs use local ordinal IDs, no inferred edges. No arbitrary markup, URLs, scripts, SQL, model output or caller-supplied graph configuration. Exact deterministic validator compares candidate shape and values against trusted answer, rejects extra fields, boolean/integer confusion and tampering; not an external evidence admission gate. Seven synthetic regression methods, no dependencies/schema changes. Authenticated API/browser presentation follows after CI.
+
+D6a validated at d2af5e2e6a57a9d95331cd57f6f9051b4ad7dd21 (push 47642298177, PR 47642303196; 36/36 jobs). All four push matrix logs 146059211037, 146059211076, 146059211078 and 146059211215 report 346 discovered tests and seven new structured-result regressions passing. Post-D5 main workflows 47641904425 and 47642024124 also passed all 18 jobs each.
+
+D6b exposes the finite presentations through the existing authenticated CSRF/origin-protected /api/ask with optional strict format enum; raw default unchanged. The inventory report now exposes its scope digest. Browser binds query responses to current scope/root/scan and unchanged question/format, checks bounded presentation shape and safety flags, renders literal tables, native meter count bars, a fixed grouping tree with no dependency inference, or fixed English Markdown as literal text. Query edits, source/scope/session change and scan start clear results; stale responses discarded. Coverage, row/result limits, omitted rows and unsupported presentations remain explicit. Adds one API and one browser regression; no schema/dependency changes. Exact-head CI pending.

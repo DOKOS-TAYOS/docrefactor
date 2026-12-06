@@ -90,7 +90,7 @@ def report(config: Config, scan_id: str | None = None) -> dict[str, object]:
         ).fetchone()[0]
         efficiency = db.execute("SELECT * FROM scan_efficiency WHERE scan_id=?", (row["id"],)).fetchone()
         return {
-            "scan_id": row["id"], "status": row["status"],
+            "scan_id": row["id"], "status": row["status"], "scope_digest": row["scope_digest"],
             "started_at": row["started_at"], "finished_at": row["finished_at"],
             "configured_roots": row["root_count"], "counts": counts,
             "logical_file_bytes": total_bytes, "issues": issues,

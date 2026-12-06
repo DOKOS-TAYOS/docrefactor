@@ -1,7 +1,7 @@
 // Scoped organization and query controller; shared session/operation gate is injected.
-export function createOrganizationUI({$, t, make, metric, api, analysis, run, renderJob, getOperation, getJob, getScanId, getLanguage}) {
+export function createOrganizationUI({$, t, make, metric, api, analysis, run, renderJob, getOperation, getJob, getScanId, getScopeDigest, getLanguage}) {
   let organizationData=null,organizationEdit=null,organizationHistory=null,organizationEpoch=0,answerData=null;
-  let reentry=null,reentryBody=null,reentryEpoch=0;
+  let reentry=null,reentryBody=null,reentryEpoch=0,answerEpoch=0;
   function clearReentry(){
     reentryEpoch++;reentry=null;reentryBody=null;
     $("context-reentry-panel").hidden=true;
@@ -32,7 +32,7 @@ export function createOrganizationUI({$, t, make, metric, api, analysis, run, re
     $("context-panel").hidden=true;$("context-scope").textContent="";$("context-entries").replaceChildren();
     $("interview-topic").replaceChildren();$("interview-prompt").textContent="";
     $("context-history-key").value="";$("context-history-results").replaceChildren();$("context-history-more").hidden=true;
-    resetOrganizationEditor();$("ask-question").value="";renderAnswer();
+    resetOrganizationEditor();$("ask-question").value="";$("ask-format").value="raw";clearAnswer();
   }
   function contextCard(entry,editable=false){
     const node=make("div","","group");
@@ -179,12 +179,103 @@ export function createOrganizationUI({$, t, make, metric, api, analysis, run, re
       organizationHistory={...result,key};renderOrganization();
     });
   }
+  function clearAnswer(){
+    answerEpoch++;answerData=null;renderAnswer();
+  }
+  function structuredLabel(code){
+    const labels={files:"files",directories:"folders",logical_bytes:"bytes",metric:"status",value:"structuredValue",
+      entry_key:"contextKey",category:"contextCategory",statement:"contextStatement",provenance:"contextProvenance",
+      relative_path:"name",kind:"kind",size_bytes:"size",folder:"askFolder",count:"askCount",bytes:"bytes",
+      extension:"askExtension",pattern:"askPattern"};
+    return t(labels[code]||code);
+  }
+  function validPresentation(data,format){
+    if(data.presentation_version!==1||data.requested_format!==format||
+       data.source_content_read!==false||data.source_writes!==false||data.egress_authorized!==false||
+       data.effective_acl_evaluated!==false||data.placement_authorized!==false||data.effective_policy!==false||
+       data.model_calls!==0)return false;
+    if(data.presentation_status==="abstained")return data.presentation===null&&["unsupported_intent_format","presentation_limit"].includes(data.reason);
+    if(data.presentation_status!=="renderable"||data.reason!==null||!data.presentation)return false;
+    const p=data.presentation, text=value=>typeof value==="string"&&value.length<=8192,
+      count=value=>Number.isSafeInteger(value)&&value>=0&&value<=25000;
+    if(format==="table"){
+      const columns={summary:["metric","value"],context:["entry_key","category","statement","provenance"],
+        largest:["relative_path","kind","size_bytes"],search:["relative_path","kind","size_bytes"],
+        folders:["folder","count","bytes"],extensions:["extension","count"],patterns:["pattern","count"]}[data.intent];
+      return !!columns&&p.kind==="table"&&p.cell_encoding==="literal_text_or_null"&&
+        Array.isArray(p.columns)&&p.columns.length===columns.length&&columns.every((key,i)=>p.columns[i]===key)&&
+        Array.isArray(p.rows)&&p.rows.length<=(data.intent==="context"?100:20)&&p.rows.every(row=>
+          Array.isArray(row)&&row.length===columns.length&&row.every(cell=>cell===null||text(cell)));
+    }
+    if(format==="chart")return ["summary","extensions","folders","patterns"].includes(data.intent)&&p.kind==="bar_chart"&&
+      p.unit===(data.intent==="summary"?"entries":"files")&&p.overlapping===(data.intent==="patterns")&&p.exhaustive===false&&
+      Array.isArray(p.points)&&p.points.length<=20&&p.points.every(point=>point&&text(point.label)&&count(point.value));
+    if(format==="graph")return data.intent==="folders"&&p.kind==="graph"&&p.semantics==="top_level_file_grouping_only"&&
+      p.dependency_graph===false&&p.placement_plan===false&&Array.isArray(p.nodes)&&p.nodes.length>=1&&p.nodes.length<=21&&
+      p.nodes.every((node,i)=>node&&(i===0?node.id==="root"&&node.kind==="selected_source"&&node.label==="selected_source"&&node.count===null:
+        node.id==="bucket_"+(i-1)&&node.kind==="top_level_bucket"&&text(node.label)&&count(node.count)))&&
+      Array.isArray(p.edges)&&p.edges.length===p.nodes.length-1&&p.edges.every((edge,i)=>edge&&edge.source==="root"&&
+        edge.target===p.nodes[i+1].id&&edge.kind==="observed_grouping");
+    return format==="markdown"&&data.intent==="summary"&&p.kind==="markdown"&&p.template==="historical_summary_v1"&&
+      p.language==="en"&&p.arbitrary_markup===false&&text(p.text);
+  }
+  function renderStructured(data){
+    const out=$("ask-results"),p=data.presentation;
+    out.append(make("p",t("contextScope")+": "+data.scope_digest+" · "+t("source")+" #"+(data.root_index+1)+" · "+data.scan_id,"path"));
+    if(data.examined!==null)$("ask-metrics").append(metric("askExamined",data.examined),metric("askOmitted",data.omitted));
+    if(data.presentation_status==="abstained"){
+      out.append(make("p",t("structuredAbstained")+": "+t("structured_"+data.reason)));
+      return;
+    }
+    if(p.kind==="table"){
+      if(!p.rows.length){out.append(make("p",t("askNoResults")));return;}
+      const table=document.createElement("table"),head=document.createElement("thead"),header=document.createElement("tr"),body=document.createElement("tbody");
+      for(const column of p.columns){const th=make("th",structuredLabel(column));th.scope="col";header.append(th);}
+      head.append(header);table.append(head,body);
+      for(const row of p.rows){
+        const tr=document.createElement("tr");
+        row.forEach((value,i)=>{
+          const key=p.columns[i];
+          const label=value===null?"—":key==="metric"?structuredLabel(value):key==="pattern"?t("pattern_"+value):
+            key==="category"?t("context_"+value):key==="kind"?t(value):value;
+          tr.append(make("td",label,"context-text"));
+        });
+        body.append(tr);
+      }
+      out.append(table);
+    }else if(p.kind==="bar_chart"){
+      if(!p.points.length){out.append(make("p",t("askNoResults")));return;}
+      const chart=make("div","","structured-chart");
+      const max=Math.max(1,...p.points.map(point=>point.value));
+      for(const point of p.points){
+        const row=make("div","","structured-bar");
+        const label=data.intent==="patterns"?t("pattern_"+point.label):data.intent==="summary"?structuredLabel(point.label):point.label;
+        const meter=document.createElement("meter");meter.min=0;meter.max=max;meter.value=point.value;
+        meter.setAttribute("aria-label",label);meter.textContent=String(point.value);
+        row.append(make("span",label,"context-text"),meter,make("strong",point.value.toLocaleString(getLanguage())));
+        chart.append(row);
+      }
+      out.append(make("p",t("structuredChartScale")+": 0–"+max.toLocaleString(getLanguage())+" "+t(p.unit==="files"?"files":"structuredEntries"),"sub"),chart);
+      if(p.overlapping)out.append(make("p",t("patternOverlap"),"sub"));
+    }else if(p.kind==="graph"){
+      const graph=make("ul","","structured-graph"),root=document.createElement("li"),children=document.createElement("ul");
+      root.append(make("strong",t("structuredSelectedSource")));
+      for(const node of p.nodes.slice(1))children.append(make("li",node.label+" · "+node.count.toLocaleString(getLanguage())+" "+t("files"),"context-text"));
+      if(p.nodes.length>1)root.append(children);
+      else root.append(make("p",t("askNoResults")));
+      graph.append(root);out.append(graph,make("p",t("structuredGraphHint"),"sub"));
+    }else{
+      out.append(make("p",t("structuredMarkdownHint"),"sub"),make("pre",p.text,"structured-markdown"));
+    }
+    out.append(make("p",t(data.context_only?"contextHint":"structuredCoverage"),"sub"));
+  }
   function renderAnswer(){
     $("ask-answer").hidden=!answerData;$("ask-status").textContent="";$("ask-metrics").replaceChildren();$("ask-results").replaceChildren();
     if(!answerData)return;
     const data=answerData;
     $("ask-status").textContent=t(data.context_only?"askContextOnly":"askHistorical")+" · "+t(data.status)+(data.row_limit_hit||data.results_truncated?" · "+t("askTruncated"):"");
     $("ask-metrics").append(metric("askModelCalls",data.model_calls));
+    if(data.presentation_version!==undefined){renderStructured(data);return;}
     if(data.context_only){
       $("ask-results").replaceChildren(...(data.entries.length?data.entries.map(e=>contextCard(e)):[make("p",t("contextEmpty"))]));return;
     }
@@ -205,11 +296,18 @@ export function createOrganizationUI({$, t, make, metric, api, analysis, run, re
   }
   async function askInventory(){
     if(getOperation()!==null||getJob()?.state==="active"||!getScanId())return;
-    const root=Number($("root").value),stamp=organizationEpoch,snapshot=getScanId(),question=$("ask-question").value;
-    answerData=null;renderAnswer();
+    const root=Number($("root").value),stamp=organizationEpoch,snapshot=getScanId(),scope=getScopeDigest(),question=$("ask-question").value,format=$("ask-format").value;
+    clearAnswer();const queryStamp=answerEpoch;
+    const body={root,scan_id:snapshot,question};
+    if(format!=="raw")body.format=format;
     await analysis(async()=>{
-      const result=await api("/api/ask",{root,scan_id:snapshot,question});
-      if(stamp!==organizationEpoch||snapshot!==getScanId()||root!==Number($("root").value))return;
+      const result=await api("/api/ask",body);
+      if(stamp!==organizationEpoch||queryStamp!==answerEpoch||snapshot!==getScanId()||scope!==getScopeDigest()||
+        root!==Number($("root").value)||question!==$("ask-question").value||format!==$("ask-format").value)return;
+      if(result.root_index!==root||result.scan_id!==snapshot||result.scope_digest!==scope||
+        (format==="raw"?result.presentation_version!==undefined:!validPresentation(result,format))){
+        clearAnswer();throw new Error("stale_or_invalid_query_result");
+      }
       answerData=result;renderAnswer();
     });
   }
@@ -222,6 +320,7 @@ export function createOrganizationUI({$, t, make, metric, api, analysis, run, re
   $("context-withdraw").addEventListener("click",()=>run(()=>saveOrganization(true)));
   $("context-history-form").addEventListener("submit",event=>{event.preventDefault();run(()=>loadOrganizationHistory(false));});
   $("context-history-more").addEventListener("click",()=>run(()=>loadOrganizationHistory(true)));
+  $("ask-form").addEventListener("input",clearAnswer);
   $("ask-form").addEventListener("submit",event=>{event.preventDefault();run(askInventory);});
   document.querySelectorAll(".ask-example").forEach(button=>button.addEventListener("click",()=>{$("ask-question").value=button.dataset.query;run(askInventory);}));
   

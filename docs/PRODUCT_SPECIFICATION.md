@@ -48,4 +48,4 @@ Synthetic ground truth includes sibling/cross-folder equality, alias/permission 
 
 ## Current delivery review
 
-The functional requirements and safety gates above remain authoritative. See [ROADMAP_REVIEW.md](ROADMAP_REVIEW.md) for the actual phase-exit assessment and corrected delivery priorities. Read-only plan preview does not require paid cloud; deterministic gateway and budget gates remain mandatory before any external inference. No relaxation of scope, privacy, authorization or recovery requirements.
+The functional requirements and safety gates above remain authoritative. See [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md) for the current phase-exit assessment and delivery priorities; [ROADMAP_REVIEW.md](ROADMAP_REVIEW.md) preserves the initial review and benchmark evidence. Read-only plan preview does not require paid cloud; deterministic gateway and budget gates remain mandatory before any external inference. No relaxation of scope, privacy, authorization or recovery requirements.

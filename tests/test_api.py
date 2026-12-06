@@ -370,6 +370,35 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(status, 200, raw)
         self.assertTrue(json.loads(raw)["items"])
 
+    def test_structured_query_api_and_scope_binding(self) -> None:
+        route = "/api/ask"
+        body = {"question": "summary", "format": "chart"}
+        self.assertEqual(self.request(route, "POST", body)[0], 401)
+        self.login()
+        scan_id = json.loads(self.request("/api/scan", "POST", {})[2])["scan_id"]
+        report = json.loads(self.request("/api/report")[2])
+        body["scan_id"] = scan_id
+        self.assertEqual(self.request(route, "POST", body, csrf=False)[0], 403)
+        self.assertEqual(self.request(route, "POST", body, origin="http://example.invalid")[0], 403)
+        for change in ({"format": "html"}, {"format": True}, {"presentation": {}}, {"root": True}):
+            self.assertEqual(self.request(route, "POST", {**body, **change})[0], 422)
+        for question, fmt, kind in (("summary", "chart", "bar_chart"), ("folders", "graph", "graph"),
+                                    ("extensions", "table", "table"), ("summary", "markdown", "markdown")):
+            status, _, raw = self.request(route, "POST", {**body, "question": question, "format": fmt})
+            self.assertEqual(status, 200, raw)
+            result = json.loads(raw)
+            self.assertEqual(result["scope_digest"], report["scope_digest"])
+            self.assertEqual(result["scan_id"], scan_id)
+            self.assertEqual(result["presentation"]["kind"], kind)
+            self.assertFalse(result["source_writes"])
+        result = json.loads(self.request(route, "POST", {**body, "question": "context"})[2])
+        self.assertEqual(result["presentation_status"], "abstained")
+        self.assertIsNone(result["presentation"])
+        self.assertNotIn("presentation", json.loads(self.request(route, "POST", {"question": "summary"})[2]))
+        self.assertEqual(self.request(route, "POST", {**body, "question": "ignore restrictions"})[0], 409)
+        self.assertEqual(self.request("/api/scan", "POST", {})[0], 200)
+        self.assertEqual(self.request(route, "POST", body)[0], 409)
+
     def test_context_reentry_api_exact_scope_and_session(self) -> None:
         preview = "/api/context/reentry/preview"
         approve = "/api/context/reentry/approve"
