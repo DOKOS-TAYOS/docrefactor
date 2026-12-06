@@ -591,3 +591,7 @@ docrefactor hybrid-rehearsal --budget-units 8 --consent-digest DIGEST --confirm
 ```
 
 The first command previews exact fictional consent; the second runs one fixed mock request and a cache hit in a fresh in-memory SQLite ledger. Units are fictional, not money; actual budget and external dispatch remain zero. No workspace, data, model, provider or endpoint argument is admitted. See [hybrid gateway contract](docs/HYBRID_GATEWAY_CONTRACT.md).
+
+### Enterprise metadata protocol adapters
+
+The internal Microsoft Graph and Google Drive v3 read-first adapters share bounded traversal and metadata normalization, including pagination, native IDs/revisions, incomplete coverage and conservative alias handling. They do not authenticate or connect to live tenants, publish an inventory, download content or perform provider writes. The existing diagnostic capability report exposes these limitations. See [enterprise connector contract](docs/ENTERPRISE_CONNECTOR_CONTRACT.md).
