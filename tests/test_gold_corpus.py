@@ -35,7 +35,9 @@ class GoldCorpusTests(unittest.TestCase):
             self.assertFalse(result["clearance_authorized"])
             self.assertEqual(result["model_calls"], 0)
             self.assertGreaterEqual(result["metrics"]["credential_assignment"]["fp"], 2)
-            self.assertGreaterEqual(result["metrics"]["credential_assignment"]["fn"], 2)
+            rows = {row["name"]: row for row in result["cases"]}
+            self.assertIn("credential_assignment", rows["es-separated.txt"]["detected"])
+            self.assertIn("credential_assignment", rows["en-placeholder.txt"]["detected"])
             self.assertGreaterEqual(result["metrics"]["credential_assignment"]["abstained_positive"], 1)
             self.assertGreater(result["status_counts"]["partial"], 0)
             self.assertGreater(result["status_counts"]["rejected"], 0)
@@ -78,6 +80,25 @@ class GoldCorpusTests(unittest.TestCase):
                            result["baseline_by_split"]["holdout"][label]["tp"])
         self.assertEqual(result["candidate_by_split"]["holdout"][label]["fp"],
                          result["baseline_by_split"]["holdout"][label]["fp"])
+
+    def test_expanded_text_detector_matches_researched_candidate(self) -> None:
+        from docrefactor.text_worker import analyze_bytes
+        from docrefactor.detector_comparison import ADDITIONAL
+
+        for case in cases(3):
+            if Path(case.name).suffix not in {".txt", ".md"} or case.expected_status != "completed":
+                continue
+            with self.subTest(case=case.name):
+                old = analyze_bytes(case.raw, case.name.endswith(".md"), legacy=True)
+                new = analyze_bytes(case.raw, case.name.endswith(".md"))
+                self.assertNotIn("error", old)
+                expected_positive = bool(old["signals"]["credential_assignment"] or
+                                         ADDITIONAL.search(case.raw.decode("utf-8-sig")))
+                self.assertEqual(bool(new["signals"]["credential_assignment"]), expected_positive)
+                self.assertGreaterEqual(new["signals"]["credential_assignment"],
+                                        old["signals"]["credential_assignment"])
+                new["signals"]["credential_assignment"] = old["signals"]["credential_assignment"]
+                self.assertEqual(new, old)
 
     def test_v3_extended_coverage_and_unsupported_pii(self) -> None:
         with tempfile.TemporaryDirectory() as temp:

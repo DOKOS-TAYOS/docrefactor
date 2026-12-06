@@ -55,6 +55,31 @@ class ExtractionTests(unittest.TestCase):
             self.assertNotIn(secret, encoded)
         self.assertEqual(target.read_text(encoding="utf-8"), text)
 
+    def test_expanded_credentials_are_local_bounded_and_additive(self) -> None:
+        text = ("Clave de acceso: ficticia-42\n"
+                "Passphrase: fictional-long phrase\n"
+                "La contraseña es ficticia-42.\n"
+                "password=legacy-fictional\n"
+                "La clave de acceso es " + "x" * 129 + "-42\n"
+                "passphrase" + " " * 129 + "= fictional\n"
+                "The passphrase is discussed in the documentation.\n")
+        target = self.root / "engineering/project-a/notes.md"
+        target.write_text(text, encoding="utf-8")
+        scan(self.cfg)
+        result = extract(self.cfg, self.item("notes.md"), confirm_read=True)
+        self.assertEqual(result["adapter"], "markdown_utf8_v2")
+        self.assertEqual(result["signals"]["credential_assignment"], 4)
+        self.assertEqual(result["sensitivity"], "unclassified")
+        self.assertTrue(result["requires_human_review"])
+        self.assertFalse(result["egress_authorized"])
+        self.assertFalse(result["eligible_for_removal"])
+        self.assertNotIn("ficticia-42", json.dumps(result))
+        self.assertEqual(target.read_text(encoding="utf-8"), text)
+        self.assertEqual(analyze_bytes(text.encode(), True, legacy=True)["signals"]["credential_assignment"], 1)
+        # Complex format workers call analyze_text directly and stay at v1.
+        from docrefactor.text_worker import analyze_text
+        self.assertEqual(analyze_text(text, False)["signals"]["credential_assignment"], 1)
+
     def test_read_restricted_before_open(self) -> None:
         self.path.write_text(CONFIG + '\n[[deny]]\noperation="read"\nkind="extension"\npattern=".md"\n')
         cfg = load_config(self.path)

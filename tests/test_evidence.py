@@ -83,6 +83,26 @@ class EvidenceTests(unittest.TestCase):
             review(self.cfg, self.item, first["evidence_digest"], "S3", confirmed=True)
         self.assertEqual(len(dependencies(self.cfg, self.target)["items"]), 2)
 
+    def test_adapter_upgrade_keeps_historical_evidence_and_requires_new_observation(self) -> None:
+        from docrefactor.extraction import extract_in_snapshot
+        def historical(*args, **kwargs):
+            result = extract_in_snapshot(*args, **kwargs)
+            return {**result, "adapter": "markdown_utf8_v1"}
+
+        with patch("docrefactor.evidence.extract_in_snapshot", side_effect=historical):
+            first = record(self.cfg, self.item, confirmed=True)
+        self.assertEqual(get_evidence(self.cfg, self.item), first)
+        with self.assertRaisesRegex(AuditError, "evidence_revision_changed"):
+            review(self.cfg, self.item, first["evidence_digest"], "S3", confirmed=True)
+        second = record(self.cfg, self.item, confirmed=True)
+        self.assertEqual(second["observation"]["adapter"], "markdown_utf8_v2")
+        self.assertNotEqual(first["evidence_digest"], second["evidence_digest"])
+        self.assertIsNone(second["review"])
+        with closing(sqlite3.connect(self.cfg.state / "inventory.sqlite3")) as db:
+            prior = db.execute("SELECT payload_json FROM document_evidence WHERE id=?",
+                               (first["evidence_id"],)).fetchone()
+        self.assertEqual(json.loads(prior[0]), first["observation"])
+
     def test_changed_bytes_with_same_metadata_block_review(self) -> None:
         first = record(self.cfg, self.item, confirmed=True)
         info = self.file.stat()

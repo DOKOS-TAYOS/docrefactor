@@ -317,7 +317,7 @@ def extract_in_snapshot(db: sqlite3.Connection, config: Config, item_id: str, *,
         "status": "partial" if complex_format else "completed",
         "scan_id": scan_id, "root_index": root_index,
         "item_id": item_id, "observed_at": now(),
-        "adapter": adapter + ("_partial_v1" if complex_format else "_utf8_v1"),
+        "adapter": adapter + ("_partial_v1" if complex_format else "_utf8_v2"),
         **coverage,
         **({"extraction_isolation": config.extraction_isolation}
            if config.extraction_isolation is not None else {}),
