@@ -465,3 +465,5 @@ The combined opt-in extraction_isolation = "linux_x86_64_formats_v1" dispatches 
 The isolated research-phone profile evaluates phonenumbers 9.0.45 (single exact wheel from the observed Presidio closure) against lexical phone recognition. Synthetic exact spans and gold v3 document metrics; no inferred region, identity, model, production dependency or clearance.
 
 Run python -m docrefactor.entity_field_benchmark for research-only explicit name/address field recognition against independently annotated fictional fields, narrative misses and technical/project distractors. No general NER, geocoding, identity validation or production adoption.
+
+Current delivery plan: [revision 2.5](docs/DEVELOPMENT_PLAN.md), [C1 checkpoint and deferred acceptance ledger](docs/C1_CHECKPOINT.md), and [initial C2 synthetic local-inference contract](docs/LOCAL_INFERENCE_CONTRACT.md). C1 is complete only for continued restricted-preview engineering. Model-free remains the default; no real inference, model download, endpoint, workspace AI access or source operation is enabled by the synthetic mock contract.
