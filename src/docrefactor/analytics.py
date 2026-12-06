@@ -1,0 +1,241 @@
+"""Finite model-free conversational tools over scoped metadata only."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import sqlite3
+from collections import Counter
+from contextlib import nullcontext
+from pathlib import PurePosixPath
+
+from .core import AuditError, Config
+from .inventory import select_scan, source_id
+from .organization import current_entries
+from .storage import database
+from .versions import name_key
+
+MAX_ROWS = 25_000
+MAX_RESULTS = 20
+INTENTS = ("summary", "extensions", "largest", "search", "context", "folders", "patterns")
+TAXONOMY_VERSION = 1
+MAX_TAXONOMY_RULES = 16
+EXTENSION = re.compile(r"(?:\.[a-z0-9]{1,12}|none)", re.ASCII)
+CATEGORY = re.compile(r"[a-z][a-z0-9_-]{0,31}", re.ASCII)
+
+
+def parse_question(question: str) -> tuple[str, str | None]:
+    if (not isinstance(question, str) or not 1 <= len(question) <= 300
+            or any(ord(c) < 32 for c in question)):
+        raise AuditError("invalid_analytics_question")
+    value = question.strip()
+    normalized = value.casefold()
+    aliases = {
+        "summary": "summary", "resumen": "summary",
+        "extensions": "extensions", "extensiones": "extensions",
+        "largest files": "largest", "archivos más grandes": "largest",
+        "context": "context", "contexto": "context",
+        "folders": "folders", "carpetas": "folders",
+        "naming patterns": "patterns", "patrones de nombres": "patterns",
+    }
+    if normalized in aliases:
+        return aliases[normalized], None
+    for prefix in ("search: ", "buscar: "):
+        if normalized.startswith(prefix) and value[len(prefix):].strip():
+            return "search", value[len(prefix):].strip()
+    raise AuditError("unsupported_question_use_listed_commands")
+
+
+def ask(config: Config, question: str, *, root_index: int = 0,
+        scan_id: str | None = None) -> dict[str, object]:
+    if type(root_index) is not int or not 0 <= root_index < len(config.roots):
+        raise AuditError("invalid_analytics_root")
+    intent, term = parse_question(question)
+    return _query(config, intent, term, root_index=root_index, scan_id=scan_id)
+
+
+def _taxonomy_rules(rules: list[str]) -> dict[str, str]:
+    if type(rules) is not list or not 1 <= len(rules) <= MAX_TAXONOMY_RULES:
+        raise AuditError("invalid_taxonomy_rules")
+    mapping: dict[str, str] = {}
+    for rule in rules:
+        if type(rule) is not str or len(rule) > 46:
+            raise AuditError("invalid_taxonomy_rules")
+        extension, separator, category = rule.partition("=")
+        if (not separator or EXTENSION.fullmatch(extension) is None
+                or CATEGORY.fullmatch(category) is None
+                or category == "unclassified" or extension in mapping):
+            raise AuditError("invalid_taxonomy_rules")
+        mapping[extension] = category
+    return dict(sorted(mapping.items()))
+
+
+def taxonomy_preview(config: Config, rules: list[str], *, root_index: int = 0,
+                     scan_id: str | None = None) -> dict[str, object]:
+    """Evaluate explicit extension-to-category rules, never infer a taxonomy."""
+    return _taxonomy_preview(config, _taxonomy_rules(rules),
+                             root_index=root_index, scan_id=scan_id)
+
+
+def _taxonomy_preview(config: Config, mapping: dict[str, str], *,
+                      root_index: int, scan_id: str | None,
+                      connection: sqlite3.Connection | None = None) -> dict[str, object]:
+    result = _query(config, "taxonomy", None, root_index=root_index,
+                    scan_id=scan_id, taxonomy=mapping, connection=connection)
+    result.update(taxonomy_version=TAXONOMY_VERSION, rules=mapping,
+                  taxonomy_inferred=False, taxonomy_persisted=False,
+                  report_confirmed=False, placement_authorized=False,
+                  context_used=False)
+    canonical = json.dumps(result, sort_keys=True, ensure_ascii=True,
+                           separators=(",", ":"), allow_nan=False).encode("ascii")
+    result["preview_digest"] = hashlib.sha256(canonical).hexdigest()
+    return result
+
+
+def taxonomy_confirm(config: Config, rules: list[str], expected_digest: str, *,
+                     root_index: int = 0, scan_id: str | None = None,
+                     confirmed: bool = False) -> dict[str, object]:
+    """Acknowledge this exact read-only report; no grant or saved approval."""
+    if confirmed is not True:
+        raise AuditError("explicit_taxonomy_confirmation_required")
+    if type(expected_digest) is not str or re.fullmatch(r"[0-9a-f]{64}", expected_digest) is None:
+        raise AuditError("stale_taxonomy_preview")
+    result = taxonomy_preview(config, rules, root_index=root_index, scan_id=scan_id)
+    if result["preview_digest"] != expected_digest:
+        raise AuditError("stale_taxonomy_preview")
+    result["report_confirmed"] = True
+    return result
+
+
+def _query(config: Config, intent: str, term: str | None, *,
+           root_index: int, scan_id: str | None,
+           taxonomy: dict[str, str] | None = None,
+           connection: sqlite3.Connection | None = None) -> dict[str, object]:
+    if type(root_index) is not int or not 0 <= root_index < len(config.roots):
+        raise AuditError("invalid_analytics_root")
+    source = source_id(config.roots[root_index])
+    # The optional connection is internal: taxonomy approval holds its own
+    # write transaction and policy check through preview and insert.
+    access = database(config.state, create=False, config=config) if connection is None else nullcontext(connection)
+    with access as db:
+        # Only the latest finalized inventory under the exact current scope.
+        snapshot = select_scan(db, config)
+        if scan_id is not None and scan_id != snapshot["id"]:
+            raise AuditError("stale_analytics_scan")
+        result = {
+            "intent": intent, "scan_id": snapshot["id"], "root_index": root_index,
+            "scope_digest": config.scope_digest, "inventory_status": snapshot["status"],
+            "model_calls": 0, "source_content_read": False, "source_writes": False,
+            "egress_authorized": False, "effective_acl_evaluated": False,
+            "freshness": "historical_inventory", "answer_language": "structured",
+        }
+        if intent == "context":
+            result.update(status="completed", entries=current_entries(db, config, source),
+                          context_only=True, coverage="operator_declared_context")
+            return result
+        kinds: Counter[str] = Counter()
+        extensions: Counter[str] = Counter()
+        folder_counts: Counter[str] = Counter()
+        folder_bytes: Counter[str] = Counter()
+        pattern_counts: Counter[str] = Counter()
+        taxonomy_counts: Counter[str] = Counter()
+        taxonomy_bytes: Counter[str] = Counter()
+        logical_bytes = 0
+        examined = 0
+        omitted = 0
+        matched = 0
+        items: list[dict[str, object]] = []
+        order = "size DESC,relative_path" if intent == "largest" else "relative_path"
+        # The order is selected solely from a closed internal enum.
+        rows = db.execute(
+            "SELECT item_id,relative_path,kind,size FROM entries WHERE scan_id=? AND source_id=? "
+            "ORDER BY " + order + " LIMIT ?", (snapshot["id"], source, MAX_ROWS + 1),
+        )
+        truncated = False
+        for row in rows:
+            if examined >= MAX_ROWS:
+                truncated = True
+                break
+            examined += 1
+            path = row["relative_path"]
+            directory = row["kind"] == "directory"
+            # Model-free chat still honors explicit AI-deny metadata rules.
+            # Do not enable the unsupported AI operation in Config.allows.
+            denied_ai = any(rule.operation == "ai" and rule.matches(root_index, path, directory=directory,
+                                                               size=row["size"])
+                            for rule in config.policies)
+            if (row["kind"] not in {"file", "directory"}
+                    or not config.allows("read", root_index, path, directory=directory, size=row["size"])
+                    or denied_ai):
+                omitted += 1
+                continue
+            kinds[row["kind"]] += 1
+            logical_bytes += row["size"] or 0
+            if row["kind"] == "file":
+                ext = PurePosixPath(path).suffix.casefold()
+                extensions[ext or "(none)"] += 1
+                if taxonomy is not None:
+                    category = taxonomy.get(ext or "none", "unclassified")
+                    taxonomy_counts[category] += 1
+                    taxonomy_bytes[category] += row["size"] or 0
+                if intent == "folders":
+                    top = path.split("/", 1)[0] if "/" in path else "."
+                    folder_counts[top] += 1
+                    folder_bytes[top] += row["size"] or 0
+                if intent == "patterns":
+                    filename = PurePosixPath(path).name
+                    stem = PurePosixPath(path).stem
+                    _, _, marked = name_key(path)
+                    pattern_counts["files_observed"] += 1
+                    if marked:
+                        pattern_counts["explicit_version_marker"] += 1
+                    if not ext:
+                        pattern_counts["no_extension"] += 1
+                    if any(c.isspace() for c in stem):
+                        pattern_counts["whitespace"] += 1
+                    if "_" in stem:
+                        pattern_counts["underscore"] += 1
+                    if "-" in stem:
+                        pattern_counts["hyphen"] += 1
+                    if filename.startswith("."):
+                        pattern_counts["leading_dot"] += 1
+            if ((intent == "largest" and row["kind"] == "file") or
+                    (intent == "search" and term.casefold() in path.casefold())):
+                matched += 1
+                if len(items) < MAX_RESULTS:
+                    items.append(dict(row))
+        result.update(
+            status="partial" if truncated or omitted or snapshot["status"] != "completed" else "completed",
+            coverage="permitted_observed_metadata_only", examined=examined,
+            omitted=omitted, row_limit_hit=truncated, counts=dict(kinds), logical_bytes=logical_bytes,
+        )
+        if intent == "taxonomy" and taxonomy is not None:
+            result["items"] = [
+                {"category": category, "count": taxonomy_counts[category],
+                 "bytes": taxonomy_bytes[category]}
+                for category in sorted(set(taxonomy.values()))
+            ]
+            result["unclassified"] = {"count": taxonomy_counts["unclassified"],
+                                      "bytes": taxonomy_bytes["unclassified"]}
+            result["grouping"] = "explicit_extension_rules"
+            result["results_truncated"] = False
+        elif intent == "extensions":
+            ordered = sorted(extensions.items(), key=lambda pair: (-pair[1], pair[0]))
+            result["items"] = [{"extension": ext, "count": count} for ext, count in ordered[:MAX_RESULTS]]
+            result["results_truncated"] = len(ordered) > MAX_RESULTS
+        elif intent == "folders":
+            ordered = sorted(folder_counts.items(), key=lambda pair: (-pair[1], pair[0]))
+            result["items"] = [{"folder": name, "count": count, "bytes": folder_bytes[name]}
+                               for name, count in ordered[:MAX_RESULTS]]
+            result["results_truncated"] = len(ordered) > MAX_RESULTS
+            result["grouping"] = "top_level_path_component_of_permitted_files"
+        elif intent == "patterns":
+            codes = ("files_observed", "explicit_version_marker", "no_extension",
+                     "whitespace", "underscore", "hyphen", "leading_dot")
+            result["items"] = [{"pattern": code, "count": pattern_counts[code]} for code in codes]
+            result["patterns_overlap"] = True
+            result["taxonomy_inferred"] = False
+        elif intent in {"search", "largest"}:
+            result.update(items=items, matched=matched, results_truncated=matched > MAX_RESULTS)
+        return result

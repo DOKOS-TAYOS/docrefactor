@@ -1,0 +1,262 @@
+name: CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ['3.11', '3.12']
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install .
+      - run: python -m unittest discover -s tests -v
+      - run: python -m docrefactor.detector_comparison
+      - run: python -m docrefactor.family_benchmark
+      - run: python -m docrefactor.pii_benchmark
+      - run: python -m docrefactor.entity_field_benchmark
+      - run: docrefactor demo synthetic-demo
+      - run: docrefactor check synthetic-demo/docrefactor.toml
+      - run: docrefactor scan synthetic-demo/docrefactor.toml
+      - run: docrefactor report synthetic-demo/docrefactor.toml
+      - run: docrefactor tree synthetic-demo/docrefactor.toml --limit 2
+      - run: docrefactor duplicates synthetic-demo/docrefactor.toml --confirm-read
+      - if: matrix.python == '3.12'
+        run: python -m docrefactor.benchmark synthetic-scale --files 1000 --modified 100
+      - if: matrix.python == '3.12'
+        run: python -m docrefactor.benchmark synthetic-demo-scale --files 10000 --modified 1000 --varied
+      - run: python -m pip install ".[server]"
+      - run: python -m pip check
+      - run: python -m unittest discover -s tests -p test_api.py -v
+      - run: python -m unittest discover -s tests -p test_http_security.py -v
+      - if: runner.os == 'Linux'
+        run: python -m pip install ".[pdf]"
+      - if: runner.os == 'Linux'
+        run: python -m pip check
+      - if: runner.os == 'Linux'
+        run: python -m unittest discover -s tests -p test_formats.py -v
+      - if: runner.os == 'Linux'
+        run: python -m docrefactor.corpus_benchmark synthetic-gold-pdf --version 3
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install ".[server,browser-test]"
+      - run: python -m pip check
+      - run: python -m playwright install --with-deps chromium
+      - run: python -m unittest discover -s tests -p test_browser.py -v
+
+  dependency-inventory:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - name: Verify installed profiles in isolated virtual environment
+        shell: bash
+        run: |
+          python -m venv .dependency-venv
+          if [ "$RUNNER_OS" = Windows ]; then
+            PY=.dependency-venv/Scripts/python.exe
+          else
+            PY=.dependency-venv/bin/python
+          fi
+          "$PY" -m pip install .
+          "$PY" -m pip check
+          "$PY" scripts/dependency_inventory.py
+          "$PY" -m pip install ".[server]"
+          "$PY" -m pip check
+          "$PY" scripts/dependency_inventory.py --profiles server
+          if [ "$RUNNER_OS" = Linux ]; then
+            "$PY" -m pip install ".[pdf]"
+            "$PY" -m pip check
+            "$PY" scripts/dependency_inventory.py --profiles server pdf
+            "$PY" -m pip install ".[browser-test]"
+            "$PY" -m pip check
+            "$PY" scripts/dependency_inventory.py --profiles server pdf browser-test
+          fi
+
+  historical-migration:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: 6874fc20e63bed34b6595fc82a0e416e26554895
+          path: .historical-v10
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: 76760bd1ee6274727c07344dce958359143aadb3
+          path: .historical-v11
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: eb0d0954c5178b08e84263a69222d6ca91a8d529
+          path: .historical-v12
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install .
+      - name: Generate synthetic database with actual v10 code
+        shell: bash
+        run: PYTHONPATH=.historical-v10/src python scripts/historical_rehearsal.py create historical-fixture
+      - name: Rehearse migration with installed current code
+        run: python scripts/historical_rehearsal.py check historical-fixture
+      - name: Generate synthetic database with actual v11 code
+        shell: bash
+        run: PYTHONPATH=.historical-v11/src python scripts/historical_rehearsal.py create historical-v11-fixture --historical-schema 11
+      - name: Rehearse v11 migration with installed current code
+        run: python scripts/historical_rehearsal.py check historical-v11-fixture --historical-schema 11
+      - name: Generate synthetic database with actual v12 code
+        shell: bash
+        run: PYTHONPATH=.historical-v12/src python scripts/historical_rehearsal.py create historical-v12-fixture --historical-schema 12
+      - name: Rehearse v12 migration with installed current code
+        run: python scripts/historical_rehearsal.py check historical-v12-fixture --historical-schema 12
+
+  advisory-check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - name: Query public dependency versions against OSV
+        run: python scripts/dependency_advisories.py
+
+  research-xlsx:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - name: Hash-locked isolated synthetic XLSX candidate evaluation
+        run: bash research/xlsx/run.sh
+
+  research-family:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - name: Hash-locked isolated RapidFuzz comparison
+        run: bash research/family/run.sh
+
+  research-pdf:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - name: Hash-locked isolated complementary PDF evaluation
+        run: bash research/pdf/run.sh
+
+  research-dependency-review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [markitdown, presidio]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - name: Verify observed wheel closure and public advisory evidence (no candidate execution)
+        run: bash research/dependency_review/run.sh ${{ matrix.profile }}
+
+  linux-text-isolation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install .
+      - name: Mandatory Linux kernel isolation probes
+        env:
+          DOCREFACTOR_TEST_LINUX_ISOLATION: '1'
+        run: python -m unittest discover -s tests -p test_linux_text_isolation.py -v
+
+  linux-pdf-isolation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install '.[pdf]'
+      - name: Mandatory Linux PDF isolation probes
+        env:
+          DOCREFACTOR_TEST_LINUX_PDF_ISOLATION: '1'
+        run: python -m unittest discover -s tests -p test_linux_pdf_isolation.py -v
+
+  research-phone:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - name: Hash-locked isolated phone recognition comparison
+        run: bash research/phone/run.sh

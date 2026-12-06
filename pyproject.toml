@@ -1,0 +1,50 @@
+[build-system]
+requires = ["setuptools==84.1.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "docrefactor"
+version = "0.1.0a1"
+description = "Local-first document inventory and refactoring"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+readme = "README.md"
+dependencies = []
+
+[project.optional-dependencies]
+pdf = ["pypdf==7.2.0; sys_platform == 'linux'"]
+
+server = [
+    "fastapi==0.165.1",
+    "starlette==1.10.0",
+    "pydantic==2.13.5",
+    "pydantic-core==2.46.5",
+    "uvicorn==0.55.0",
+    "anyio==4.14.2",
+    "typing-extensions==4.16.0",
+    "typing-inspection==0.4.4",
+    "annotated-types==0.8.0",
+    "annotated-doc==0.0.4",
+    "opentelemetry-api==1.45.2",
+    "idna==3.17",
+    "click==8.1.8",
+    "h11==0.16.0",
+    "colorama==0.4.6; sys_platform == 'win32'",
+]
+
+browser-test = [
+    "playwright==1.57.0",
+    "pyee==13.0.1",
+    "greenlet==3.5.1",
+    "typing-extensions==4.16.0",
+]
+
+[project.scripts]
+docrefactor = "docrefactor.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+docrefactor = ["web/*.html", "web/*.js", "web/*.css"]

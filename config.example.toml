@@ -1,0 +1,36 @@
+schema_version = 1
+# Paths are relative to this config's directory or absolute.
+# Select trusted read-only COPIES, not live stores.
+roots = ["./copy"]
+max_depth = 64
+max_entries = 100000
+# Disabled capabilities are intentionally not configurable in this increment.
+cloud_enabled = false
+source_writes_enabled = false
+
+# Optional scan exclusions. Exact and subtree patterns use source-relative slash paths.
+# [[exclude]]
+# kind = "subtree"
+# pattern = "private"
+# [[exclude]]
+# kind = "extension"
+# pattern = ".tmp"
+
+# Deny-only operation rules. Omit root_index for all roots (zero-based otherwise).
+# [[deny]]
+# operation = "read"
+# kind = "subtree"
+# pattern = "confidential"
+# root_index = 0
+#
+# Bounded regex: ASCII full path, one variable quantifier; literal TOML string.
+# [[deny]]
+# operation = "read"
+# kind = "regex"
+# pattern = 'engineering/project-[a-z]/.*\.txt'
+
+# File-size denial, inclusive bytes (regular files only):
+# [[deny]]
+# operation = "read"
+# kind = "metadata"
+# pattern = "size>=1048576"

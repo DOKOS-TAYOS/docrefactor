@@ -2,4 +2,500 @@
 
 Local-first, human-supervised document inventory and refactoring for existing enterprise file stores.
 
-Development is in progress. Do not use on production data. Initial releases are read-only and model-free; cloud inference, source mutations and permanent deletion are not enabled.
+**Development preview (0.1.0a1).** The current model-free preview includes CLI and optional browser auditing of explicitly selected, trusted, read-only copies. Native permission inspection and bounded local TXT/Markdown/Office analysis (optional Linux PDF) require explicit confirmation; saved evidence, conservative human sensitivity review with independent tags and correction history, dependency pages and metadata-only version designation are also available. No cloud requests, source writes, deletion or model inference is implemented. Versioned organization notes and finite model-free inventory queries are available. Duplicate and text analyses read file bytes locally within bounded limits. Do not run against production stores. See [development status](docs/DEVELOPMENT_STATUS.md) and [security](SECURITY.md).
+
+C2b adds an internal synthetic-only finite tool loop: two fixed fixture tools, three response steps, 4096 bytes per response, strict request/round binding, cooperative five-second monotonic deadline and cancellation, and sanitized failures. No model, workspace data, persistence or additional authority; not exposed through CLI or API. C2b exact-head CI passed.
+
+The fixed synthetic benchmark compares the direct deterministic baseline with the fixture-only tool loop on the three hand-labeled closed scenarios (not a representative quality corpus). It measures warmed adapter/validation time on prebuilt requests, five alternating-order batches of 300 requests per method; repeats are timing samples, not quality cases. Outcome confusion, exact outcome/reason matches, abstention and authority invariants are reported. No actual model accuracy, human review time or real data measured. Run `python -m docrefactor.local_inference_benchmark`; the normal unit-test matrix emits the report. Exact-head benchmark CI passed.
+
+C2c synthetic projection CI passed; no actual workspace inference or authorization is enabled.
+
+D1 starts with operator-supplied extension-to-category taxonomy assessment through CLI. It reuses the latest scoped inventory and read/AI-deny filtering, reports counts/bytes by category and unclassified, and supports exact preview digest confirmation without persisting an approval or conferring placement authority. No content read, model, source write, schema or dependency change. Exact-head CI pending.
+
+## Quick start
+
+Python 3.11 or 3.12 on Windows or Linux (CI targets; see status for actual evidence). From a checkout:
+
+```sh
+python -m venv .venv
+# Activate the virtual environment for your shell.
+python -m pip install .
+docrefactor demo ./synthetic-demo
+docrefactor check ./synthetic-demo/docrefactor.toml
+docrefactor scan ./synthetic-demo/docrefactor.toml
+docrefactor report ./synthetic-demo/docrefactor.toml
+```
+
+The demo creates a new directory only, with fictional files and a ground-truth manifest. For an explicitly prepared copy, create a new workspace with `docrefactor init ./audit-workspace`, edit its TOML roots, and run check, scan and report. The state directory must be on trusted local storage outside every source root. Do not share workspace files or commit them.
+
+Exit codes: 0 success, 1 operational/configuration failure, 2 command usage error (argparse), 3 partial scan. Output is JSON; errors contain category codes, not source paths. Repeated scans preserve prior observations in SQLite. Path-based identity does not establish rename continuity. No model or external service is needed.
+
+## Development
+
+```sh
+python -m pip install .
+python -m unittest discover -s tests -v
+```
+
+Architecture and constraints: [ADR](docs/ARCHITECTURE.md). Licensed under MIT.
+
+## Scoped inventory navigation
+
+Configure optional `[[exclude]]` tables with `kind` and `pattern`: exact, subtree, extension, substring, glob or bounded regex. Exact/subtree and glob are case-sensitive on POSIX and conservatively case-insensitive on Windows; extension and substring are case-insensitive. A matched directory is pruned, and legacy exclusions also deny content reads. Operation-specific deny rules are described below; arbitrary regular expressions are not implemented; see the bounded regex contract below. Excluded items are reported as coverage issues, not as absent files.
+
+```sh
+docrefactor tree synthetic-demo/docrefactor.toml --root 0 --parent engineering --limit 50
+docrefactor search synthetic-demo/docrefactor.toml report --root 0
+```
+
+Root indices start at zero. Pass `next_after` as `--after` and the response's `scan_id` as `--scan-id` for consistent subsequent pages. Tree/search output contains sensitive relative paths and must remain local. Changing roots, restrictions or scan limits requires a new scan; older-scope results are not returned by the CLI. Schema v1 upgrades on the next scan and preserves old observations, but those old observations are not queryable by the new scoped interface.
+
+## Exact sibling equality
+
+```sh
+docrefactor duplicates synthetic-demo/docrefactor.toml --confirm-read
+```
+
+This optional command reads bytes only from matching-size files in the same immediate directory of the current inventory, checks observed metadata and directory identity, hashes using SHA-256, then confirms byte equality. Limits cap per-file size, total reserved read bytes and examined sibling-size groups. Hardlinks, changed revisions and inaccessible items are not silently accepted. No content is sent or saved. The report lists equality evidence only, never permission to remove files: ACL and dependency checks are not implemented. Run only on a trusted static copy under OS-level read-only access.
+
+## Local browser interface (optional)
+
+```sh
+python -m pip install ".[server]"
+docrefactor serve synthetic-demo/docrefactor.toml
+```
+
+Set a strong random ASCII access token of 32–256 characters in the `DOCREFACTOR_UI_TOKEN` environment variable or enter it in the interactive startup prompt. Do not commit the token, put it in a URL, or share it in logs. Open http://127.0.0.1:8765 in a local browser. Sign in, select English or Spanish, scan the configured copy, browse/search the tree and explicitly request sibling equality. The server is loopback-only, one operator, no remote access or reverse proxy. It uses ephemeral sessions and a CSRF token. Configure source roots and exclusions in TOML; the UI selects among configured roots, not arbitrary filesystem paths. Analysis requests are synchronous and serialized in this preview. Synthetic Chromium end-to-end smoke is tested in CI; broader browser and security review are still required.
+
+Target requirements and future invariants: [product specification](docs/PRODUCT_SPECIFICATION.md), [future privacy and recovery contracts](docs/FUTURE_SECURITY_CONTRACTS.md). These are not claims of currently implemented features.
+
+## Resumable metadata scans
+
+```sh
+docrefactor scan-start synthetic-demo/docrefactor.toml
+docrefactor scan-jobs synthetic-demo/docrefactor.toml
+docrefactor scan-step synthetic-demo/docrefactor.toml SCAN_ID --batch-size 100
+docrefactor scan-status synthetic-demo/docrefactor.toml SCAN_ID
+```
+
+Replace SCAN_ID with the returned identifier. Repeat step until state is finished;
+each invocation opens the database again and commits its own checkpoint.
+A stopped or interrupted process can resume the same ID; the synchronous scan
+command uses the same checkpoints. Only finalized inventories are queryable.
+Cancel permanently using scan-cancel with the same config and ID. Cancellation
+waits for the current transaction or returns a database-busy error; retry later.
+One active job per configuration scope. Keep the source copy static and the
+configuration unchanged until completion; changing either can invalidate the
+observation. A directory is expanded atomically, so batch size limits dequeued
+items rather than maximum filesystem calls or wall-clock time. No background
+worker, time-based progress estimate or live-source consistency guarantee.
+Schema v3 upgrades on the next scan/start/step, retaining previous observations.
+
+## Comparing finished scans
+
+```sh
+docrefactor history synthetic-demo/docrefactor.toml
+docrefactor compare synthetic-demo/docrefactor.toml BASE_SCAN_ID TARGET_SCAN_ID --root 0
+```
+
+Choose two different completed scans of the same configuration. Comparison is
+directional (base to target), per root, and reports added paths, missing paths
+and changed observed metadata. Use --limit and --after for pages. A partial
+or unfinished inventory is rejected rather than interpreting omissions as
+missing files. Equal metadata is not proof of equal bytes; renames and physical
+deletions are not inferred. This is snapshot reconciliation after a full
+metadata rescan, not an IO-optimized incremental connector.
+
+The local browser now uses durable checkpoints for scans. A paused or
+disconnected client stops scheduling new checkpoints; a request already
+accepted by the server may finish. Sign in again or reload to find the active
+job and resume or cancel it explicitly. Progress shows counts, not a percent
+of an unknown tree. The prior finalized inventory remains queryable. The
+authenticated API also exposes job history and completed-snapshot comparison;
+the browser history panel compares finalized complete snapshots with counts and pages.
+
+## Operation restrictions (deny only)
+
+Use optional `[[deny]]` tables with `operation`, `kind`, `pattern` and an
+optional zero-based `root_index`. Legacy `[[exclude]]` remains a scan/read
+restriction. A scan denial prunes the inventory and blocks content reads;
+a read denial keeps the metadata visible but blocks local duplicate reads.
+Matched directories protect descendants. Rules never grant access. AI,
+cloud, export and source mutations are unavailable regardless of rules.
+Windows matches are conservatively case-insensitive. Policy changes change
+the configuration scope and invalidate old scan/job access; stop active jobs
+before editing the trusted configuration, then rescan.
+
+```sh
+docrefactor policies synthetic-demo/docrefactor.toml
+docrefactor policy-preview synthetic-demo/docrefactor.toml read subtree engineering/project-a
+```
+
+Preview uses at most 100,000 observed metadata entries and up to 20 examples;
+partial inventory or truncation marks the result partial. It emits a TOML
+snippet for manual administrator review and application, not an automatic
+policy change. The authenticated API exposes the same preview. Rules are
+path-based, not native ACLs or an authorization to access the source.
+
+Managed deny rules can also be explicitly approved via the local authenticated browser editor or API. They are appended to SQLite schema v4 (not to TOML), bound to the exact preview digest, ordered source roots, scan ID, prior scope and local operator approval timestamp. Approval rejects active scans and stale previews. Rules cannot be removed through this interface. A new scan is required. Older cached config objects are rejected by scoped DB operations. Manual TOML edits must be made while the application is stopped; do not delete the workspace DB to change policy. Back up the DB privately. Changing managed source roots is blocked pending a future explicit migration flow.
+
+In the browser, open Operation restrictions, select operation/source/match, enter a pattern, preview impact and approve the displayed digest explicitly. The current view is cleared after approval and requires a fresh scan. The history panel only offers complete scans in the current scope. All paths, rules and results remain local; a previously displayed result cannot be retroactively unseen in another session.
+
+## Native permission observations
+
+```sh
+docrefactor permissions synthetic-demo/docrefactor.toml --confirm-inspect --root 0 --limit 20
+```
+
+This separate read-only audit inspects a page of entries from a finalized
+inventory of the current policy scope, with explicit confirmation and a
+maximum of 50 entries. Use the returned scan_id and next_after for subsequent
+pages. Native security metadata is observed at inspection time, not stored
+as part of the scan. Linux reports UID, GID, mode and available POSIX access
+and directory default ACL xattrs; Windows reports owner/group/DACL SDDL
+through native Win32 APIs. Unsupported, missing, inaccessible and changed
+observations are distinguished; no effective-access, share ACL, SACL, SMB
+server-policy or account/group-membership evaluation. Read-denied entries
+are not inspected. No removal or ACL equivalence claim is made. The API
+POST /api/permissions requires session authentication, CSRF and confirmation.
+Keep these sensitive reports local.
+
+## Preliminary local text analysis
+
+Use the item_id from the inventory search/tree and explicitly approve a
+single-file read:
+
+```sh
+docrefactor search synthetic-demo/docrefactor.toml notes.md
+docrefactor extract synthetic-demo/docrefactor.toml ITEM_ID --confirm-read
+```
+
+The base text adapter accepts inventoried .txt, .md and .markdown files
+with strict UTF-8 (optional BOM), at most 1 MiB. It uses revision-verified
+read-only access, passes bytes to a trusted separate Python process with a
+10-second parser deadline and returns counts, a SHA-256 digest, limited inline
+Markdown reference observations and heuristic counts of email patterns,
+credential assignments and private-key markers. It does not expose extracted
+text or raw reference destinations, store content, fetch links, classify
+sensitivity, grant egress or evaluate whether a file can be removed. The
+parser is not a full Markdown or DLP implementation and is not an OS sandbox.
+Read-denied files/targets, unknown inventory entries, hardlinks, oversized
+files and unsupported encodings/formats are rejected or marked unresolved.
+The authenticated POST /api/extract endpoint requires CSRF and confirmation.
+
+The bilingual browser now exposes permission pages for the selected source and a per-file Analyze text button in the inventory tree/search for supported extensions. Each action requires explicit confirmation. Results are rendered as text, cleared on logout, source changes, completed rescans and managed policy approval, and are not persisted by these inspection endpoints.
+
+## Persistent derived evidence and sensitivity review
+
+After a scan, select an item ID and explicitly record a new local text
+analysis. This stores only derived evidence (including hash, metadata
+revision, bounded signal counts and reference statuses/target IDs), not
+document text, secret values or raw reference destinations.
+
+```sh
+docrefactor evidence-record synthetic-demo/docrefactor.toml ITEM_ID --confirm
+docrefactor evidence synthetic-demo/docrefactor.toml ITEM_ID
+docrefactor dependencies synthetic-demo/docrefactor.toml ITEM_ID --direction incoming
+docrefactor sensitivity-review synthetic-demo/docrefactor.toml ITEM_ID EVIDENCE_DIGEST S3 --confirm
+```
+
+The current scope and latest finalized scan are required. A rescan or
+policy change does not transfer historical reviews to the new inventory.
+An explicit new observation supersedes the previous observation in
+queries; earlier evidence remains stored privately. Human review is bound
+to the exact evidence digest and re-reads the document to verify its hash
+and analysis result. Corrections append a review revision on the same observation after fresh verification; earlier reviews are retained. Labels S2 (indeterminate), S3 (confidential), S4 (restricted)
+are available; S0/S1 are blocked while coverage is insufficient. Neither
+review nor an empty graph grants egress, access or removal. Historical
+evidence is not a live revalidation. No raw reference destination or
+dependency rewrite capability is stored. The authenticated API provides
+the same scoped operations. The state database contains sensitive derived
+evidence and must remain private; retention and deletion management are
+not yet implemented.
+
+The browser includes separate Saved evidence and Dependencies actions. Open an existing observation without re-reading the file, explicitly record a new observation, review the exact digest and inspect incoming/outgoing edges. These are historical partial observations, not live access checks; the browser clears them after a rescan, scope/source change or logout. The local operator is the only supported reviewer identity.
+
+## Preliminary version families
+
+```sh
+docrefactor versions synthetic-demo/docrefactor.toml ITEM_ID
+docrefactor version-designate synthetic-demo/docrefactor.toml ITEM_ID SELECTED_ITEM_ID APPROVAL_DIGEST --confirm
+```
+
+This first candidate method groups same-directory, same-extension names
+with explicit trailing version markers (v1, revision 2, draft, final,
+borrador, definitivo), optionally including an unmarked base name. It
+does not infer lineage, semantic similarity, byte equality or the current
+version from dates. At most 1,000 sibling files and 32 members are
+considered; incomplete inventory, bounded or read-denied sibling coverage
+blocks designation. The local operator explicitly chooses a member
+against the exact candidate preview digest. Every candidate's observed
+identity/metadata is checked again; content and owner authority are not
+verified. Designations are append-only and scoped to the latest finalized
+scan and policy; a newer scan requires a new decision. This is a
+metadata-only human designation, not an authorization to archive,
+rename, move, retire or delete any other member. Native history, content
+similarity, verified owner roles and archive plans are future work.
+
+The browser Versions action opens the candidate family for a selected file and permits a deliberate selection, never a preselected newest file. The panel shows observed modification times, the current designation and exact approval digest. Decisions are cleared from the browser when the scan, scope or session changes.
+
+## Partial Office and optional PDF analysis
+
+The existing extract/evidence-record commands accept .docx, .xlsx and .pptx
+(UTF-8 transitional OOXML parts), and .pdf on Linux after explicit installation
+of the optional PDF profile:
+
+```sh
+python -m pip install ".[pdf]"
+```
+
+All formats retain the 1 MiB source input limit and 10-second worker deadline.
+Office checks archive entry count (256), per-part expanded size (2 MiB),
+aggregate declared expanded size (8 MiB), compression ratio (200), path
+and case collisions, encryption and active/embedded content; selected XML
+is streamed without DTD/entities or external resource resolution and with
+depth/node limits. No ZIP extraction to disk. DOCX selected text parts,
+XLSX shared strings/cell values/formulas, PPTX slide/notes text are sampled
+from recognized names/namespaces; external relationships are counted, not
+followed or resolved. PDF is strict text extraction of at most 100 pages,
+with a per-page decoded stream limit and encrypted-file rejection. Images,
+OCR, embedded objects, hidden/unselected data, rich format semantics,
+attachments, annotation/form content and full references are NOT covered.
+A successful complex-format observation is always partial, with explicit
+coverage gaps and no clearance, even when no signals are found.
+
+On Linux, workers also set address-space (512 MiB), CPU (8 s), file size,
+descriptor and core-dump limits; Python audit hooks block common network,
+process-launch and filesystem write operations on both platforms. This is
+defense in depth, not an OS sandbox, and Windows lacks the Linux hard
+resource caps. PDF is unavailable on Windows in this preview. Use trusted
+static copies only; adversarial parsing requires stronger isolation.
+
+The browser inventory lists installed supported formats, with the PDF availability reason if applicable. Analyze document and Saved evidence show explicit format coverage, counts and known gaps for Office/PDF; no reference discovery is implied by an empty reference list. The check command and authenticated configuration endpoint expose the same adapter availability, including missing/mismatched PDF extra and platform limitation.
+
+## Orthogonal review tags and corrections
+
+Schema v7 adds explicit suspected/present tags for personal and special-category data, commercial/technical confidentiality, credentials, security, contractual restrictions, IP, third-party rights, lifecycle and quality. Unlisted tags remain unknown, never absent or cleared. Detector counts and operator findings remain separate. Use `docrefactor sensitivity-review CONFIG ITEM_ID EVIDENCE_DIGEST S3 --tag credentials=present --confirm`. To correct a saved review, pass `--previous-review-id ID` (the current review ID). Tags are preserved if omitted, or replaced by the explicitly supplied set; `--clear-tags` returns tags to unknown, not clearance. Corrections append a new revision, require a fresh matching read and reject stale previous IDs. `docrefactor review-history CONFIG ITEM_ID` lists bounded current-observation review history. Legacy reviews migrate with unknown tags. No S0/S1, rights grant, native label write, automatic classification or egress is authorized.
+
+The browser review editor offers the fixed independent tags as unknown/suspected/present, and a separate explicit correction action preserves previous review revisions. Review history is paginated and scoped to the current evidence. No automatic findings or rights claims are implied by an empty tag set.
+
+## Checkpoint-local metadata I/O optimization
+
+Each scan still freshly observes every reachable item and enumerates each directory; unchanged directory timestamps are never used to skip descendants or infer unchanged content. Within a checkpoint, sibling visits reuse a validated ancestor chain. All cached chains are revalidated before the checkpoint commits; a changed/unavailable chain rolls back the speculative batch and retries with the original per-item ancestor checks. SQLite v8 persists validation/cache/revalidation/fallback counters in the report. These count chain checks, not OS syscalls or elapsed-time speedup. Counters include discarded speculative work. No cache crosses a checkpoint or scan. This optimization targets repeated ancestor I/O, not provider change journals or delta-only inventory; trusted static copies remain required.
+
+## Fresh version-pair content evidence
+
+`docrefactor version-compare CONFIG ITEM_ID OTHER_ITEM_ID FAMILY_DIGEST --confirm` reads two distinct, permitted members of the complete current candidate family, at most 1 MiB per file. It verifies both file revisions using open handles, reports SHA-256 and exact byte equality, and for UTF-8 TXT/Markdown optionally reports intersection and union of casefolded word-trigram sets (Jaccard similarity). Short, invalid or excessively tokenized texts abstain. Lexical similarity is not semantic similarity or proof of common lineage. Results contain no original text, are not persisted, and never select the current version or authorize archiving/removal. The exact current family digest is required; the authenticated API exposes the same operation.
+
+The browser Versions panel can explicitly compare the opened candidate with a second member before separately designating a current version. It shows actual byte equality, bounded lexical similarity or the abstention reason, bytes read and both hashes; no source text or automatic choice. Inventory reports display ancestor-chain efficiency counters, not a benchmark. Both views clear on relevant scope/session changes.
+
+## Organization context and model-free conversational queries
+
+Use `docrefactor context CONFIG --root 0` to obtain the exact scope digest and current entries. `docrefactor context-revise CONFIG KEY fact STATEMENT PROVENANCE --expected-scope DIGEST --confirm` explicitly records an operator-declared fact; the other categories are preference, policy_note and hypothesis. Subsequent revisions require `--previous-id ID`; category is immutable and withdrawal requires an empty statement and `--withdrawn`. History remains private and available within the same scope using `context-history CONFIG KEY`. Notes never alter operational policies. A changed scope hides prior context rather than silently migrating it. Context works before a scan; query tools need a finalized inventory. `docrefactor ask CONFIG 'summary'` supports exactly summary/resumen, extensions/extensiones, largest files/archivos más grandes, search: TERM/buscar: TERM, context/contexto. No language model or arbitrary command/SQL; the structured result distinguishes historical, permitted metadata and partial coverage, bounded to 25,000 inspected rows and 20 search/group results. Read and AI deny rules apply to chat metadata. No document text, live ACL evaluation or authorization, and no automatic use of organization notes as instructions. Authenticated API provides the same functions. This is a finite command grammar, not unrestricted natural language understanding.
+
+The bilingual browser adds an explicit organization context editor and model-free query console for the selected source. Load context, record/correct/withdraw entries, inspect revision history, and ask supported questions. Context statements and query results render as literal text. The console displays bounded tables and coverage, not arbitrary Markdown/HTML execution. Source/scope/session changes clear rendered context and answers; scans also clear the UI (stored context remains within the same scope).
+
+The organization editor also offers a seven-topic guided interview (business, departments, projects, historical conventions, desired structure, constraints, goals). Prompts suggest keys/categories, never generate facts or save automatically. `ask 'folders'` / `carpetas` groups allowed file counts and bytes by top-level path; `ask 'naming patterns'` / `patrones de nombres` counts overlapping observed naming features. Neither infers organizational taxonomy or proposes source mutations. Both retain read/AI restrictions and row/result bounds.
+
+## Materialized inventory differences
+
+`docrefactor compare-materialize CONFIG BASE_SCAN_ID TARGET_SCAN_ID --confirm` explicitly stores a directional metadata-only delta for two completed inventories of the same current scope and root. Subsequent `compare` calls reuse indexed delta rows; ordinary comparison remains read-only and computes on demand when no materialization exists. Identical requests are idempotent. Local state is bounded to 32 pairs, 100,000 changed paths and 32 MiB of UTF-8 path bytes in total; excess requests fail atomically without changing existing observations. There is no automatic eviction or retention deletion. The API provides the same explicitly confirmed operation. No source bytes are read or changed. This does not implement delta-only source scanning or infer unchanged bytes, renames or deletion authorization.
+
+## Synthetic scale verification
+
+Run `python -m docrefactor.benchmark NEW_WORKSPACE --files 1000 --modified 100` (new path only, 10–10,000 files). The fixed-seed generator builds a synthetic tree, validates the entire paginated inventory against the manifest, verifies source paths/bytes before and after analysis, checks unchanged and changed rescans, verifies exact dynamic and materialized comparison results, and reports measured phase timings, DB size and traversal counters. It deliberately changes only its own synthetic fixture between scans. Linux and Windows Python 3.12 CI run the 1,000-file integration case. Each observation is one sample on a CI runner, with uncontrolled OS cache and no peak-memory measurement; not a production benchmark or delta-only traversal speedup. Larger 100,000/1,000,000-item benchmarks remain pending.
+
+For actual phase acceptance and revised development priorities, see [roadmap review](docs/ROADMAP_REVIEW.md). The current build is a synthetic/trusted-copy audit preview, not a complete AI refactoring product or production release.
+
+## Private state backup and recovery staging
+
+Stop other DocRefactor processes and use a trusted private workspace. Backups contain sensitive metadata, policy revisions, evidence and context, not source documents. Use a new direct child directory named `backup-NAME` in the configuration directory (never a source or state directory):
+
+```sh
+docrefactor state-backup workspace/docrefactor.toml workspace/backup-before-upgrade --confirm
+docrefactor state-verify workspace/docrefactor.toml workspace/backup-before-upgrade
+docrefactor state-stage workspace/docrefactor.toml workspace/backup-before-upgrade workspace/recovery-before-upgrade MANIFEST_SHA256 --confirm
+```
+
+The SQLite online backup API captures a consistent committed snapshot, including pending jobs; the standalone copy passes quick_check and foreign-key validation. A SHA-256 manifest is written last. Verification checks the exact file bytes, schema, policy revision and root binding. Staging requires the manifest digest, creates a new `recovery-NAME` directory, verifies copied bytes and does not activate the recovered database or replace `.docrefactor`. Old backups cannot prove policy freshness. No automatic restore-in-place, retention deletion, encryption, or offsite transfer. Backups are capped at 512 MiB with cooperative 60-second phase budgets (not a hard OS I/O deadline). POSIX backup directories are private; Windows inherits the workspace ACL. Use only a private, trusted, non-synchronized local workspace. Hashes detect corruption, not malicious tampering. An incomplete directory after failure is not a valid backup; do not retry into it. State backup is not a substitute for source-byte/native ACL backup.
+
+## Committed scan diagnostics
+
+`docrefactor scan-events CONFIG SCAN_ID --limit 50` returns a bounded paginated window of committed start, checkpoint, finish and cancel events, with elapsed milliseconds, counts and conservative fallback indicator. The authenticated read-only API exposes `/api/jobs/{scan_id}/events`. SQLite v11 retains at most 128 recent events per job; older diagnostic events are pruned transactionally (inventory, policies and evidence are never pruned by this mechanism). Earlier-schema jobs may have incomplete diagnostic history. Failed or interrupted transactions do not fabricate committed events. No source path, raw exception, file content or model prompt is stored in this event table. Timings include transaction setup and work but not the final database commit, and are not an end-to-end SLA. Version 10 state backups remain verifiable/stageable without automatic migration or activation.
+
+The local HTTP boundary/session implementation and strict request contracts now live in separate modules, `http_security.py` and `api_models.py`; the public server routes and security configuration are unchanged. Independent tests cover expiry, CSRF, login throttling, strict typing and duplicate Host rejection.
+
+See [state recovery and retention contract](docs/STATE_RECOVERY_AND_RETENTION.md) for what backups preserve, how to verify/stage them, and the still-blocked activation and retention requirements.
+
+Development CI also inventories installed dependency profiles in isolated virtual environments with exact version/closure checks, pip check and installed license/notice/RECORD evidence. See [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md). No runtime dependency or external service added.
+
+Frontend is split into native translation, organization, evidence and version modules with a central session and operation gate. Independent browser fixtures verify resumed scans and scoped context withdrawal as well as the full cross-feature cleanup journey. No change to deployment or supported operations.
+
+`docrefactor state-rehearse CONFIG BACKUP_DIR NEW_RECOVERY_DIR MANIFEST_SHA256 --confirm` verifies and copies a supported v10/v11/v12 backup, rehearses the current migration and compares every preexisting table's column metadata and row multiset digest. No active-state replacement, policy downgrade or checkpoint authorization. A final manifest marks success; incomplete outputs are invalid. CI separately generates synthetic v10 and v11 databases using actual pinned historical source commits and rehearses migration to v12 on Linux and Windows. This is not a general legacy-version or production recovery acceptance.
+
+`docrefactor state-retention-preview CONFIG SCAN_ID` assesses known related state rows for one scan in the current scope: inventory, jobs/events, approved policies, document evidence/reviews/references, extraction batches/items, version decisions and shared materialized deltas. It exposes counts and conservative blockers, never source paths or content. The digest identifies the assessment only; eligible IDs are empty and no approval/deletion endpoint exists. Holds, recovery and dependency completeness remain unverified. It does not assess organization history or backup-directory retention.
+
+The [pre-alpha acceptance review](docs/PRE_ALPHA_ACCEPTANCE.md) distinguishes the restricted development baseline from future feature and production gates. Passing CI does not authorize deployment, real-data analysis, backup activation or source mutation.
+
+## Explicit new source selection
+
+Use `docrefactor source-preview ABSOLUTE_NEW_WORKSPACE --root ABSOLUTE_COPY_ROOT` (repeat `--root` for multiple roots), then `docrefactor source-create ABSOLUTE_NEW_WORKSPACE --root ABSOLUTE_COPY_ROOT --selection-digest DIGEST --confirm` with the exact same root order and limits. It creates a new configuration only after path/overlap/identity checks and explicit digest confirmation. No directory listing or document read is performed by selection; no existing workspace, rules or state are changed or imported. This is a CLI selector, not an OS folder dialog or a permission grant. Use only prepared trusted read-only copies; effective permissions, mounted filesystem type, alias completeness and read-only status are not verified. Windows UNC/device paths are rejected by this selector; mapped/mounted paths are not certified local. Failed creation can leave a new incomplete workspace; never overwrite it automatically. Do not use a new workspace to circumvent existing restrictions.
+
+The synthetic benchmark also supports `--files 10000 --modified 1000 --varied`: Unicode names, 5 size classes (64–16,384 bytes), varied text extensions and wide directories. CI runs both the original 1,000-file and new 10,000-file cases on Linux/Windows Python 3.12. This tests metadata and bytes, not real Office/PDF formats, SMB, peak memory or production throughput.
+
+`docrefactor source-status CONFIG [--scan-id ID]` and authenticated GET `/api/sources/status` report observed root identity relative to a finalized current-scope scan (default latest). They do not expose absolute paths or native device/inode values. Missing baseline, changed identity and unavailable root are distinct states. Historical comparison/materialization now requires matching nonzero recorded root inode and device for both scans; unknown legacy or replaced roots fail closed, including reuse of cached deltas. Matching identity observations are not proof of continuity or verified effective access. No change token or content revalidation implied.
+
+The varied 10,000-file synthetic case has passed on Linux and Windows in both workflows; see [measured acceptance](docs/ROADMAP_REVIEW.md). This is not a production or SMB benchmark. The CLI source status requires successful configuration loading; inaccessible configured paths may fail configuration validation before a status result is produced.
+
+## Targeted change observations
+
+`docrefactor inspect-changes CONFIG BASELINE_SCAN_ID --item relative/path.txt --item other.txt --confirm` inspects metadata for up to 128 explicitly supplied paths against the latest complete current-scope inventory. It checks read/scan restrictions before inspecting, requires matching root identity and observed parents, and distinguishes missing, unlisted, changed, matching metadata and unknown results. New/replaced parent directories, unstable observations and unsupported paths abstain. No directory enumeration or content reads, no inventory publication or database writes. Coverage is always partial: a normal full scan remains necessary for a complete inventory. This is not a provider journal, a deletion/rename decision or a proof of unchanged bytes. Trusted static-copy assumption remains.
+
+**Continuing development:** [current development plan (revision 2.1)](docs/DEVELOPMENT_PLAN.md) is the authoritative delivery sequence and new-conversation checkpoint. [Development status](docs/DEVELOPMENT_STATUS.md) records exact implementation and CI evidence. Product requirements and security gates remain unchanged.
+
+## Graphical setup (separate local process)
+
+With the optional server extra installed, run `docrefactor serve-setup ABSOLUTE_NEW_WORKSPACE --root ABSOLUTE_COPY_ROOT --root ANOTHER_COPY_ROOT` and open `http://127.0.0.1:8766`. Provide a distinct setup token at the terminal (or via `DOCREFACTOR_SETUP_TOKEN`). Choose among the launch-authorized directories in their launch order, review the exact digest and explicitly confirm. Only a new configuration is created, once per setup process. Stop setup and explicitly start `docrefactor serve NEW_WORKSPACE/docrefactor.toml` with a separate audit token. Setup has a distinct cookie and no audit API, arbitrary filesystem browser, policy import, or automatic login transition. Root and workspace-parent identities are rechecked. This is not a native OS folder dialog or proof of effective access; use prepared trusted copies only. Never create a workspace to bypass an existing restriction.
+
+The audit interface can explicitly load source identity status, recorded issue details for the selected directory (or root for search), and paginated committed job events. `docrefactor issues CONFIG --root 0 --parent . --scan-id ID --limit 50` and authenticated GET `/api/issues` provide the same historical issue view. Scan-restricted paths are redacted; drill-down requires an observed visible directory. These reports do not establish live access, and an empty issue list does not prove complete inventory coverage. Diagnostics clear when the source/view/session changes.
+
+## Native path and permission capability boundaries
+
+See [native path, identity and ACL capability contract](docs/NATIVE_PATH_AND_ACL_CAPABILITIES.md) for the B2 capability and synthetic acceptance matrix. A foreign-device regular file is recorded as partial coverage; explicit content reads refuse recorded foreign-device leaves and ancestors. This does not detect same-device aliases or certify effective access or locality. No source mutation or new dependency.
+
+The native path test matrix now includes distinct case and Unicode names, long paths, Windows junctions and alternate-case hints, cross-root hardlinks, injected inaccessible metadata and interrupted enumeration. Platform-dependent creation tests report skips when unavailable. This is synthetic evidence, not a live network or filesystem certification.
+
+
+## Bounded regular-expression denials
+
+Use kind = "regex" with ASCII patterns of at most 256 characters. Matching is against the entire slash-separated relative path (no implicit substring search); dot matches any code point including slash/newline. Supported atoms are literals, dot, escaped metacharacters and positive ASCII letter/digit/underscore classes with same-alphabet ranges. One atom per pattern may use *, + or ?. Groups, alternation, anchors, backreferences, lookaround, negated classes, counted repetitions and multiple quantifiers are rejected. Windows casefolds pattern and path before evaluation. Any path exceeding 4096 code points before or after folding is conservatively denied by a regex rule. Directory matches protect descendants; read/scan scope and explicit approval are unchanged.
+
+Example TOML literal string:
+
+```toml
+[[deny]]
+operation = "read"
+kind = "regex"
+pattern = 'engineering/project-[a-z]/.*\.txt'
+```
+
+Use the existing CLI/API preview and browser editor to inspect impact before approval. The evaluator does not call a general regex engine: a fixed prefix/suffix determines the repeated span, so one match is linear in pattern and path length with a fixed maximum input size. No latency SLA across all rules, ancestors and inventory rows. Unsupported syntax fails configuration or preview validation, never falls back to glob or a permissive rule. No source writes or new dependencies.
+
+
+## File-size metadata denials
+
+The metadata restriction accepts only `size>=N` or `size<=N`, inclusive, with an unsigned canonical decimal byte count from 0 to 9223372036854775807. For example:
+
+```toml
+[[deny]]
+operation = "read"
+kind = "metadata"
+pattern = "size>=1048576"
+```
+
+Scan rules evaluate freshly observed regular-file sizes before inventory insertion; directories are not matched by file-size rules and are not pruned by these rules. Read and AI-deny metadata checks use the scoped historical inventory. Any explicit source read must still match the recorded file revision, including size. Unknown non-directory size denies conservatively; no content is opened to learn size. Targeted change hints abstain before leaf inspection if an applicable scan/read size rule cannot be evaluated without new metadata. Historical issue paths with unknown size are redacted; known observed directories can still be selected. Preview reports historical size evidence and unknown-size denials; approval is digest-bound and requires a rescan. Existing exact/path/regex rules remain unchanged.
+
+MIME determined from bytes, ACL-derived decisions, tags and dependencies are not supported restriction types yet. Filename extensions are not verified MIME. They must not be used to grant access, and no content may be read to evaluate a rule that has not already permitted that read. See [policy evidence contract](docs/POLICY_EVIDENCE_CONTRACT.md).
+
+
+## Scoped historical reports and issue filters
+
+```sh
+docrefactor scoped-report synthetic-demo/docrefactor.toml --root 0 --parent engineering
+docrefactor issues synthetic-demo/docrefactor.toml --root 0 --parent engineering --category restricted
+```
+
+The authenticated browser directory report and corresponding API use a selected source and observed directory (or root), include the directory itself and its recorded descendants, and count only observed metadata and recorded issues. A partial inventory remains partial even if the selected subtree has no recorded issues. In search mode these controls cover the selected source, not a search-result subset. Issue category is an optional exact lowercase ASCII code; unknown valid codes return an empty page, not proof of absence. Reuse the same scan, source, parent and category with the issue pagination cursor. Restricted/unknown issue paths remain redacted; arbitrary unobserved directories are rejected. No export or live access verification.
+
+## Refresh strategy
+
+```sh
+docrefactor change-status synthetic-demo/docrefactor.toml
+```
+
+The CLI (partial result, exit 3), authenticated API and browser report whether a scoped finalized baseline exists, root identity observations and whether a scan is active. Native journal support is explicitly unavailable. Full scan is required for complete inventory; operator hints can only inspect selected paths, never publish an incremental inventory. No scan is started by this status check. See [change-source contract](docs/CHANGE_SOURCE_CONTRACT.md).
+
+Targeted change inspection requires an idle same-scope scan job state. Resume or cancel a running job first. A refresh status check refuses disappeared managed-policy state when a previously loaded configuration carries an approval revision. A full scan remains the only publishing refresh path; interrupted or changed trees may require a separate fresh scan. No provider token is accepted.
+
+## Opt-in scale benchmark
+
+```sh
+python -m docrefactor.scale_benchmark synthetic-100k --files 100000 --modify-every 100
+python -m docrefactor.scale_benchmark synthetic-1m --files 1000000 --modify-every 100
+```
+
+Separate offline synthetic benchmark for two complete scans, bounded fixture validation, exact manifest hashes, phase times, process peak memory, process I/O counters and database size. Requires a new workspace and sufficient estimated free space. Large profiles are not run by default and have not yet been measured. See [scale benchmark contract](docs/SCALE_BENCHMARK.md).
+
+## Synthetic gold corpus evaluation
+
+```sh
+python -m docrefactor.corpus_benchmark synthetic-gold-v1
+```
+
+Creates only a new fictional workspace and evaluates the existing extraction pipeline against independent document-level labels, status/reference expectations and source byte hashes. Reports precision, observed/all-positive recall, abstention and per-format/locale metrics. See [gold corpus and candidate evaluation contract](docs/GOLD_CORPUS.md). No third-party candidate is enabled or approved.
+
+Corpus v2 is the default (39 cases); select the historical v1 baseline with --version 1. Run python -m docrefactor.detector_comparison for a research-only comparison of additive lexical detection on the generated text/Markdown subset. It does not change production extraction or authorize clearance.
+
+## Resumable extraction batches (CLI)
+
+Select at most 128 observed item IDs from the latest finalized same-scope scan. Use extraction-batch-preview, then extraction-batch-start with its exact approval digest and --confirm. Each extraction-batch-step requires --confirm and commits one item and its derived evidence atomically; extraction-batch-status and extraction-batch-cancel expose committed progress. No background scheduler, source writes or full-coverage/clearance inference. SQLite v12 adds batch state; see [extraction batch contract](docs/EXTRACTION_BATCH_CONTRACT.md).
+
+Extraction batches are now available in the authenticated local browser and API. Browser/API selections are limited to 96 IDs to preserve the existing 4096-byte request boundary (CLI remains 128); every step binds the expected pending ordinal and requires explicit confirmation. Load saved batches after reconnecting, and use graph-coverage CONFIG --root 0 for bounded historical reference coverage, never proof of absence.
+
+The separate Linux research XLSX profile (bash research/xlsx/run.sh) evaluates hash-locked openpyxl against the existing adapter on generated fixtures inside a restricted offline runtime container. No production dependency or external document input; review results and license notices before any adoption. See docs/GOLD_CORPUS.md.
+
+The trusted parser subprocess now drains input/output concurrently and enforces the 2 MiB output cap during receipt, rather than after buffering an unrestricted response. A direct-child deadline and cleanup, strict JSON duplicate-key/nonfinite rejection and existing worker-side resource guards provide defense in depth. This is not OS sandboxing or permission to analyze untrusted documents.
+
+Corpus v3 (55 cases) adds explicitly unsupported PII categories, PDF annotation/metadata gaps and page limits, and more Office hidden-part and active-content fixtures. Select historical versions using --version 1 or --version 2. Unsupported PII is reported as not evaluated, never as a clean negative or a detector failure. The lexical comparison remains fixed to v2.
+
+Run python -m docrefactor.family_benchmark for the fictional 24-document/276-pair family evaluation. It compares current explicit version-marker name hints, an additive standard-library fuzzy name candidate, and word-trigram similarity at predeclared thresholds. Unknown lineage and content abstention remain distinct; no threshold is adopted or current version inferred.
+
+Run python -m docrefactor.pii_benchmark for the research-only comparison of shape and contextual identifier recognition on 20 exact-span fictional fixtures and the 55-document gold v3 corpus. Person names and postal addresses remain unsupported; no actual identifier validity or clearance is inferred.
+
+The Linux research-family profile (bash research/family/run.sh) compares hash-locked RapidFuzz with the standard-library name candidate on identical fictional pairs in a restricted offline runtime. No production dependency or selected threshold.
+
+The Linux research PDF profile (bash research/pdf/run.sh) compares the current text-layer adapter with an additive bounded metadata/annotation candidate on fixed synthetic PDFs and a generated encrypted fixture. Same pinned pypdf, no production adapter change or clearance.
+
+The research dependency-review workflow resolves wheel-only MarkItDown and Presidio profiles and inspects static wheel metadata, license notices and SHA-256 digests without installing or executing candidates. Generated locks are proposed, not approved for execution. See docs/GOLD_CORPUS.md.
+
+The observed MarkItDown and Presidio wheel closures are retained as unapproved acquisition snapshots and hash locks. CI reacquires those exact artifacts, broadens static notice discovery and queries OSV for the public package/version lists. Findings or missing notices are review evidence, never automatic execution approval.
+
+An experimental internal Linux x86-64 TXT/Markdown worker uses Landlock plus a default-deny seccomp syscall allowlist (system libseccomp.so.2), before consuming input. A dedicated mandatory synthetic CI profile exercises real kernel denials. Default extraction is unchanged; no public policy route or untrusted Office/PDF admission yet.
+
+Opt-in extraction policy: add extraction_isolation = "linux_x86_64_text_v1" at the top level of docrefactor.toml, then perform a new inventory scan. This restricts extraction/evidence/batches to the Linux kernel-confined TXT/Markdown profile; unavailable setup rejects before source open on the empty-input preflight, and the actual worker independently confines itself without fallback. Other content-read operations are not covered. The setting is not a GUI-managed policy and does not establish general untrusted-input safety.
+
+Experimental additional opt-in: extraction_isolation = "linux_x86_64_office_v1". A separate scope-bound profile admits TXT/Markdown and DOCX/XLSX/PPTX only, with the same Landlock/seccomp restrictions and fixed in-memory ZIP/XML self-tests before source input. It never falls back to the ordinary parser; PDF remains excluded and Office observations remain partial. Exact-head kernel CI is required before claiming validation.
+
+Experimental separate opt-in: extraction_isolation = "linux_x86_64_pdf_v1". Admits TXT/Markdown/PDF only, requires the existing pinned optional pypdf installation and Linux x86-64 kernel isolation, and runs fixed visible/blank/FlateDecode PDF self-tests under confinement before document input. It does not admit Office and never falls back; PDF coverage remains text-layer-only and partial. Dedicated CI must pass before validation is claimed.
+
+The combined opt-in extraction_isolation = "linux_x86_64_formats_v1" dispatches each admitted format to the corresponding existing text, Office or PDF kernel-confined worker. One inventory scope can contain mixed documents. The optional pinned PDF package is required only for PDF in this combined profile; absent PDF support rejects PDF rather than selecting any unconfined worker. Evidence records both the configured policy and actual fixed worker profile. Default extraction is unchanged.
+
+The isolated research-phone profile evaluates phonenumbers 9.0.45 (single exact wheel from the observed Presidio closure) against lexical phone recognition. Synthetic exact spans and gold v3 document metrics; no inferred region, identity, model, production dependency or clearance.
+
+Run python -m docrefactor.entity_field_benchmark for research-only explicit name/address field recognition against independently annotated fictional fields, narrative misses and technical/project distractors. No general NER, geocoding, identity validation or production adoption.
+
+Current delivery plan: [revision 2.5](docs/DEVELOPMENT_PLAN.md), [C1 checkpoint and deferred acceptance ledger](docs/C1_CHECKPOINT.md), and [initial C2 synthetic local-inference contract](docs/LOCAL_INFERENCE_CONTRACT.md). C1 is complete only for continued restricted-preview engineering. Model-free remains the default; no real inference, model download, endpoint, workspace AI access or source operation is enabled by the synthetic mock contract.
+
+## Explicit taxonomy assessment (D1)
+
+```sh
+docrefactor taxonomy-preview CONFIG --root 0 --rule .txt=records --rule .md=notes
+docrefactor taxonomy-confirm CONFIG --root 0 --rule .txt=records --rule .md=notes --preview-digest DIGEST --confirm
+```
+
+Use the preview digest from the first report. Rules are explicit lowercase ASCII extensions or `none` for extensionless files, mapped to bounded category codes. Maximum 16 unique extension rules; multiple extensions can share a category. Counts and bytes are historical permitted metadata, not content classification. Denied/unknown/limited coverage remains partial; no paths returned and no taxonomy inferred from notes. Confirmation acknowledges this report only: no persistence, scope migration, placement, move, rename or approval for source operations. See [taxonomy contract](docs/TAXONOMY_CONTRACT.md).
+
+## Versioned taxonomy state (D2 internal foundation)
+
+D2 introduces SQLite schema v13 and an internal append-only taxonomy revision service with typed naming preferences, exact approval digest, transactional recomputation, scope/source/scan/predecessor binding, withdrawal and bounded history. No CLI/API/browser exposure yet. No source writes, model, egress, access-policy or placement authority. Recovery supports v10–v13, with actual pinned v12 migration rehearsal added and retention dependency counts. Exact-head CI pending. See [taxonomy contract](docs/TAXONOMY_CONTRACT.md) and [state recovery contract](docs/STATE_RECOVERY_AND_RETENTION.md). Before upgrading an existing workspace, create a verified backup with the previous compatible binary. Read-only access requires the current schema; a normal scan upgrades the trusted local state transactionally. No automatic restore activation.
+
+### Taxonomy revisions (CLI)
+
+```sh
+docrefactor taxonomy-revision-preview CONFIG --rule .txt=records --naming no_whitespace
+docrefactor taxonomy-revision-approve CONFIG --rule .txt=records --naming no_whitespace --approval-digest DIGEST --confirm
+docrefactor taxonomy-current CONFIG
+docrefactor taxonomy-history CONFIG
+```
+
+To withdraw a revision, preview with `--withdrawn` and no rules/naming, then repeat with the new approval digest and `--confirm` using the approve command. All reports remain local and historical; a new scan makes the previous approval stale for the current inventory, and a changed scope requires re-entry. No source operation is authorized. Pre-integration review: normalize the configuration parent only after checking original path components (reject links before resolution), then compare canonical state/source paths; add regressions for parent traversal/state overlap and link traversal. The existing checkpoint scanner already budgets unsupported filename encodings before queueing, and now has a native invalid-byte filename regression. No new dependencies or schema changes. Exact-head CI pending.

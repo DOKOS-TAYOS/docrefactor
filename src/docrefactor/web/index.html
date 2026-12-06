@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DocRefactor</title>
+  <link rel="stylesheet" href="/assets/style.css">
+  <script type="module" src="/assets/app.js"></script>
+</head>
+<body>
+  <header>
+    <div><h1>DocRefactor</h1><span class="sub" data-t="preview">Local audit preview</span></div>
+    <label class="locale"><span data-t="language">Language</span>
+      <select id="lang"><option value="en">English</option><option value="es">Español</option></select>
+    </label>
+  </header>
+  <main>
+    <section id="login" class="panel narrow">
+      <h2 data-t="login">Workspace access</h2>
+      <p data-t="tokenhelp">Enter the access token set when starting the local server.</p>
+      <form id="login-form">
+        <label for="token" data-t="token">Access token</label>
+        <input id="token" type="password" maxlength="256" required disabled autocomplete="current-password">
+        <button id="login-submit" data-t="enter" disabled>Sign in</button>
+      </form>
+    </section>
+    <div id="workspace" hidden>
+      <div class="toolbar">
+        <div class="safe" data-t="safe">Read-only source · no cloud · no deletion</div>
+        <button id="logout" class="secondary" data-t="logout">Sign out</button>
+      </div>
+      <section class="panel">
+        <div class="heading">
+          <h2 data-t="overview">Inventory overview</h2>
+          <div class="actions">
+            <button id="scan" data-t="scan">Run scan</button>
+            <button id="duplicates" class="secondary" data-t="duplicates">Check sibling equality</button>
+          </div>
+        </div>
+        <div id="job-panel" class="job-panel" hidden>
+          <div class="heading">
+            <h3 data-t="jobTitle">Scan checkpoint</h3>
+            <div class="actions">
+              <button id="pause" class="secondary" data-t="pause" hidden>Pause after checkpoint</button>
+              <button id="resume" data-t="resume" hidden>Resume scan</button>
+              <button id="cancel" class="secondary" data-t="cancel" hidden>Cancel scan</button>
+            </div>
+          </div>
+          <p id="job-progress" role="status" aria-live="polite"></p>
+          <p class="sub" data-t="lastFinished">The inventory below is the last finalized scan.</p>
+        </div>
+        <div id="metrics" class="metrics"></div>
+        <p id="coverage" class="sub"></p>
+        <p id="metadata-efficiency" class="sub" hidden></p>
+        <p id="issues" class="sub"></p>
+        <div class="actions"><button id="job-events-load" class="secondary" data-t="jobEvents">Load job events</button></div>
+        <p id="job-event-coverage" class="sub"></p>
+        <div class="table-wrap"><table><thead><tr><th data-t="event">Event</th><th data-t="checkpoints">Checkpoint</th><th data-t="attempted">Attempted</th><th data-t="pending">Pending</th><th data-t="elapsedMs">Elapsed (ms)</th><th data-t="fallback">Fallback</th></tr></thead><tbody id="job-event-results"></tbody></table></div>
+        <button id="job-event-more" class="secondary" data-t="more" hidden>Load more</button>
+      </section>
+      <section class="panel">
+        <div class="heading"><h2 data-t="explore">Explore</h2>
+          <label><span data-t="source">Source</span> <select id="root"></select></label>
+        </div>
+        <div class="toolbar">
+          <button id="up" class="secondary" data-t="up">Up</button>
+          <button id="permissions" class="secondary" data-t="inspectPermissions">Inspect permissions</button>
+          <span id="path" class="path">.</span>
+          <form id="search-form">
+            <input id="term" maxlength="256" type="search" aria-label="Search">
+            <button data-t="search">Search</button>
+            <button id="clear" type="button" class="secondary" data-t="clear">Clear</button>
+          </form>
+        </div>
+        <div class="actions"><button id="source-status-load" class="secondary" data-t="loadSourceStatus">Check source identity</button><button id="scoped-report-load" class="secondary" data-t="loadScopedReport">Load directory report</button></div>
+        <p id="scoped-report-result" class="sub" role="status"></p>
+        <p id="scoped-report-note" class="sub" data-t="scopedReportHint" hidden>Historical subtree totals include the selected directory; status describes the whole inventory. ACL and content not scanned. In search mode, totals cover the selected source.</p>
+        <div class="actions"><label><span data-t="issueCategoryFilter">Issue category (optional code)</span> <input id="issue-category" maxlength="64" placeholder="restricted"></label><button id="issue-load" class="secondary" data-t="loadIssues">Load directory issues</button></div>
+        <p id="source-status-result" class="sub" role="status"></p>
+        <button id="change-status-load" class="secondary" data-t="loadChangeStatus">Check refresh strategy</button>
+        <p id="change-status-result" class="sub" role="status"></p>
+        <p id="issue-location" class="path"></p><p id="issue-empty" class="sub" data-t="noRecordedIssues" hidden>No recorded issues in this directory.</p>
+        <div class="table-wrap"><table><thead><tr><th data-t="name">Name</th><th data-t="issueCategory">Issue</th></tr></thead><tbody id="issue-results"></tbody></table></div>
+        <button id="issue-more" class="secondary" data-t="more" hidden>Load more</button>
+        <p id="format-capabilities" class="sub"></p>
+        <div class="table-wrap">
+          <table><thead><tr><th data-t="name">Name</th><th data-t="kind">Type</th><th data-t="size">Bytes</th><th data-t="analysisAction">Analysis</th></tr></thead>
+          <tbody id="entries"></tbody></table>
+        </div>
+        <button id="more" class="secondary" data-t="more" hidden>Load more</button>
+      </section>
+      <section class="panel" id="batch-panel">
+        <h2 data-t="batchTitle">Extraction batches</h2>
+        <p class="sub" data-t="batchHint">Select files from the current source. Preview does not read contents. Each confirmed step reads one approved file and records historical evidence. No automatic processing or clearance.</p>
+        <p id="batch-selection-count" role="status"></p>
+        <ul id="batch-selection"></ul>
+        <div class="actions">
+          <button id="batch-clear" class="secondary" data-t="clearBatchSelection">Clear selection</button>
+          <button id="batch-preview" data-t="batchPreview">Preview batch</button>
+          <button id="batch-start" data-t="batchStart" disabled>Approve exact batch</button>
+        </div>
+        <p id="batch-preview-result" class="sub" role="status"></p>
+        <p id="batch-digest" class="path"></p>
+        <div class="actions">
+          <button id="batch-list-load" class="secondary" data-t="batchLoad">Load saved batches</button>
+          <label><span data-t="batchSaved">Saved batch</span> <select id="batch-list"></select></label>
+          <button id="batch-status-load" class="secondary" data-t="batchStatusLoad">Load batch status</button>
+        </div>
+        <p id="batch-progress" role="status"></p>
+        <div class="actions">
+          <button id="batch-step" data-t="batchStep" disabled>Process next approved file</button>
+          <button id="batch-cancel" class="secondary" data-t="batchCancel" disabled>Cancel batch</button>
+        </div>
+        <div class="table-wrap"><table><thead><tr><th data-t="batchOrdinal">Item</th><th data-t="status">Status</th><th data-t="issueCategory">Issue</th></tr></thead><tbody id="batch-items"></tbody></table></div>
+        <h3 data-t="graphCoverageTitle">Reference graph coverage</h3>
+        <p class="sub" data-t="graphCoverageHint">Counts describe a bounded historical observation, not a complete graph. Missing edges do not prove absence of dependencies.</p>
+        <button id="graph-coverage-load" class="secondary" data-t="graphCoverageLoad">Load graph coverage</button>
+        <p id="graph-coverage-result" class="sub" role="status"></p>
+      </section>
+      <section class="panel">
+        <div class="heading"><h2 data-t="organizationTitle">Organization context</h2>
+          <button id="context-load" class="secondary" data-t="loadContext">Load context</button></div>
+        <p class="sub" data-t="contextHint">Local operator declarations for the selected source. Facts are not independently verified; policy notes never change effective policies.</p>
+        <div id="context-panel" hidden>
+          <p id="context-scope" class="path"></p>
+          <div id="context-entries"></div>
+          <label><span data-t="interviewTopic">Guided interview topic</span><select id="interview-topic"><option value="" data-t="interviewChoose">Choose a topic</option></select></label>
+          <p id="interview-prompt" class="sub"></p>
+          <form id="context-form" class="context-form">
+            <label><span data-t="contextKey">Entry key</span><input id="context-key" required maxlength="64" pattern="[a-z][a-z0-9_\-]{0,63}"></label>
+            <label><span data-t="contextCategory">Category</span><select id="context-category">
+              <option value="fact" data-t="context_fact">Declared fact</option>
+              <option value="preference" data-t="context_preference">Preference</option>
+              <option value="policy_note" data-t="context_policy_note">Policy note</option>
+              <option value="hypothesis" data-t="context_hypothesis">Hypothesis</option>
+            </select></label>
+            <label class="context-wide"><span data-t="contextStatement">Statement</span><textarea id="context-statement" rows="3" maxlength="1000" required></textarea></label>
+            <label class="context-wide"><span data-t="contextProvenance">Provenance</span><input id="context-provenance" maxlength="300" required></label>
+            <div class="context-wide actions"><button id="context-save" data-t="saveContext">Record revision</button>
+              <button id="context-reset" type="button" class="secondary" data-t="newContext">New entry</button>
+              <button id="context-withdraw" type="button" class="secondary" data-t="withdrawContext" hidden>Withdraw entry</button></div>
+          </form>
+          <form id="context-history-form" class="rule-form">
+            <label><span data-t="contextKey">Entry key</span><input id="context-history-key" maxlength="64" required></label>
+            <button id="context-history-load" data-t="contextHistory">Revision history</button>
+          </form>
+          <div id="context-history-results"></div>
+          <button id="context-history-more" class="secondary" data-t="more" hidden>Load more</button>
+        </div>
+      </section>
+      <section class="panel">
+        <h2 data-t="askTitle">Model-free query console</h2>
+        <p class="sub" data-t="askHint">Use supported commands: summary, extensions, largest files, folders, naming patterns, search: TERM, context. No model or document content read. Results are historical, scoped metadata, not live access verification.</p>
+        <form id="ask-form" class="rule-form">
+          <label><span data-t="askQuestion">Question</span><input id="ask-question" maxlength="300" required autocomplete="off"></label>
+          <button id="ask-submit" data-t="askSubmit">Ask</button>
+        </form>
+        <div class="actions">
+          <button type="button" class="secondary ask-example" data-query="summary" data-t="askSummary">Summary</button>
+          <button type="button" class="secondary ask-example" data-query="extensions" data-t="askExtensions">Extensions</button>
+          <button type="button" class="secondary ask-example" data-query="largest files" data-t="askLargest">Largest files</button>
+          <button type="button" class="secondary ask-example" data-query="context" data-t="askContext">Context</button>
+          <button type="button" class="secondary ask-example" data-query="folders" data-t="askFolders">Folders</button>
+          <button type="button" class="secondary ask-example" data-query="naming patterns" data-t="askPatterns">Naming patterns</button>
+        </div>
+        <div id="ask-answer" hidden>
+          <p id="ask-status" role="status"></p><div id="ask-metrics" class="metrics"></div>
+          <div id="ask-results"></div>
+        </div>
+      </section>
+      <section class="panel" id="permissions-panel" hidden>
+        <div class="heading"><h2 data-t="permissionsTitle">Native permission observations</h2>
+          <button id="permissions-close" class="secondary" data-t="closeEvidence">Close</button></div>
+        <p class="sub" data-t="permissionsHint">Current native metadata only. Effective access, share permissions and SACL are not evaluated. This is not authorization.</p>
+        <p id="permissions-summary" role="status" aria-live="polite"></p>
+        <div id="permissions-results"></div>
+        <button id="permissions-more" class="secondary" data-t="nextEvidencePage" hidden>Next page</button>
+      </section>
+      <section class="panel" id="extraction-panel" hidden>
+        <div class="heading"><h2 data-t="localDocumentAnalysis">Local document analysis</h2>
+          <button id="extraction-close" class="secondary" data-t="closeEvidence">Close</button></div>
+        <p id="extraction-name" class="path"></p>
+        <p class="sub" data-t="extractionHint">Heuristic signals and limited references only. Sensitivity remains unclassified. No egress or removal is authorized.</p>
+        <div id="extraction-metrics" class="metrics"></div>
+        <p id="extraction-digest" class="path"></p>
+        <div id="extraction-format-details" class="format-details" hidden></div>
+        <h3 data-t="referencesTitle">Reference observations</h3>
+        <p id="extraction-coverage" class="sub"></p>
+        <div class="table-wrap"><table><thead><tr><th data-t="line">Line</th><th data-t="status">Status</th><th data-t="targetItem">Target item ID</th></tr></thead>
+          <tbody id="extraction-references"></tbody></table></div>
+      </section>
+      <section class="panel" id="saved-evidence-panel" hidden>
+        <div class="heading"><h2 data-t="savedEvidenceTitle">Saved document evidence</h2>
+          <button id="saved-close" class="secondary" data-t="closeEvidence">Close</button></div>
+        <p id="saved-name" class="path"></p>
+        <p class="sub" data-t="savedEvidenceHint">Historical observations, not live verification. Recording reads the file again and stores derived evidence locally, not document text.</p>
+        <p id="saved-status" role="status" aria-live="polite"></p>
+        <div class="actions"><button id="saved-record" data-t="recordEvidence">Record new observation</button></div>
+        <div id="saved-observation" hidden>
+          <div class="metrics" id="saved-metrics"></div>
+          <p id="saved-content-hash" class="path"></p>
+          <p id="saved-digest" class="path"></p>
+          <div id="saved-format-details" class="format-details" hidden></div>
+          <p id="saved-review" role="status"></p>
+          <p id="review-tags-summary" class="sub"></p>
+          <div class="actions"><button id="review-correct" class="secondary" data-t="correctReview" hidden>Correct review</button>
+            <button id="review-history" class="secondary" data-t="reviewHistory" hidden>Review history</button></div>
+          <form id="review-form" class="review-editor" hidden>
+            <label><span data-t="reviewLabel">Human review</span><select id="review-label">
+              <option value="S2" data-t="label_S2">S2 - Indeterminate</option>
+              <option value="S3" data-t="label_S3">S3 - Confidential</option>
+              <option value="S4" data-t="label_S4">S4 - Restricted</option>
+            </select></label>
+            <fieldset>
+              <legend data-t="orthogonalTags">Independent review tags</legend>
+              <p class="sub" data-t="tagsHint">Unlisted tags remain unknown, not absent or cleared. Findings are not permissions or rights grants.</p>
+              <div id="review-tags" class="review-tags-grid"></div>
+            </fieldset>
+            <div class="actions"><button id="review-submit" data-t="reviewEvidence">Review exact evidence</button>
+              <button id="review-cancel" class="secondary" type="button" data-t="cancelReview" hidden>Cancel correction</button></div>
+          </form>
+          <div id="review-history-panel" hidden>
+            <h3 data-t="reviewHistory">Review history</h3>
+            <div id="review-history-items"></div>
+            <button id="review-history-more" class="secondary" data-t="nextEvidencePage" hidden>Next page</button>
+          </div>
+          <p class="sub" data-t="reviewHint">S0/S1 are unavailable with limited coverage. A review is bound to the exact observation and verifies the content again. No egress or removal is authorized.</p>
+        </div>
+      </section>
+      <section class="panel" id="dependencies-panel" hidden>
+        <div class="heading"><h2 data-t="dependenciesTitle">Observed dependencies</h2>
+          <button id="dependencies-close" class="secondary" data-t="closeEvidence">Close</button></div>
+        <p id="dependencies-name" class="path"></p>
+        <p class="sub" data-t="dependenciesHint">Partial historical observations only. An empty result does not prove that dependencies are absent.</p>
+        <label><span data-t="direction">Direction</span>
+          <select id="dependencies-direction"><option value="incoming" data-t="incoming">Incoming</option><option value="outgoing" data-t="outgoing">Outgoing</option></select>
+        </label>
+        <div class="table-wrap"><table><thead><tr><th data-t="sourceItem">Source item ID</th><th data-t="line">Line</th><th data-t="status">Status</th><th data-t="targetItem">Target item ID</th></tr></thead>
+          <tbody id="dependencies-entries"></tbody></table></div>
+        <button id="dependencies-more" class="secondary" data-t="nextEvidencePage" hidden>Next page</button>
+      </section>
+      <section class="panel" id="versions-panel" hidden>
+        <div class="heading"><h2 data-t="versionsTitle">Candidate version family</h2>
+          <button id="versions-close" class="secondary" data-t="closeEvidence">Close</button></div>
+        <p id="versions-name" class="path"></p>
+        <p class="sub" data-t="versionsHint">Filename hints only, not verified lineage or content. Choose the current version explicitly, even if older. No source changes or archive authorization.</p>
+        <p id="versions-status" role="status" aria-live="polite"></p>
+        <div class="table-wrap"><table><thead><tr><th data-t="name">Name</th><th data-t="size">Bytes</th><th data-t="observedModified">Observed modification time</th></tr></thead>
+          <tbody id="versions-entries"></tbody></table></div>
+        <form id="version-comparison-form" class="rule-form" hidden>
+          <label><span data-t="compareMember">Compare with selected candidate</span><select id="version-comparison-select" required></select></label>
+          <button id="version-comparison-submit" data-t="compareVersionContent">Compare content</button>
+        </form>
+        <div id="version-comparison-result" class="format-details" hidden>
+          <p class="sub" data-t="versionComparisonHint">Fresh pair evidence, not proof of lineage or semantic similarity. No current version, archive or removal is authorized by this comparison.</p>
+          <div class="metrics" id="version-comparison-metrics"></div>
+          <div id="version-comparison-hashes"></div>
+        </div>
+        <p id="versions-current" role="status"></p>
+        <p id="versions-digest" class="path"></p>
+        <form id="versions-form" class="rule-form" hidden>
+          <label><span data-t="chooseCurrent">Choose current version</span><select id="versions-select" required></select></label>
+          <button id="versions-designate" data-t="designateCurrent">Designate current</button>
+        </form>
+        <p class="sub" data-t="versionReviewHint">The local operator records a metadata-only decision. Owner identity and content are not verified; no other member is retired.</p>
+      </section>
+      <section class="panel">
+        <h2 data-t="historyTitle">Inventory history</h2>
+        <p class="sub" data-t="historyHint">Compare completed scans of the same scope. Missing paths do not prove physical deletion.</p>
+        <form id="compare-form" class="rule-form">
+          <label><span data-t="baseScan">Base scan</span><select id="compare-base" required></select></label>
+          <label><span data-t="targetScan">Target scan</span><select id="compare-target" required></select></label>
+          <label><span data-t="source">Source</span><select id="compare-root"></select></label>
+          <button id="compare" data-t="compare">Compare</button>
+        </form>
+        <div id="compare-results" hidden>
+          <div id="compare-counts" class="metrics"></div>
+          <div class="table-wrap">
+            <table><thead><tr><th data-t="name">Name</th><th data-t="change">Change</th><th data-t="beforeBytes">Before (bytes)</th><th data-t="afterBytes">After (bytes)</th></tr></thead><tbody id="compare-entries"></tbody></table>
+          </div>
+          <button id="compare-more" class="secondary" data-t="more" hidden>Load more</button>
+        </div>
+      </section>
+      <section class="panel">
+        <h2 data-t="policiesTitle">Operation restrictions</h2>
+        <p class="sub" data-t="policiesHint">Deny-only rules. Scan denials hide metadata and block reads; read denials retain metadata. Other operations remain unavailable.</p>
+        <p id="policy-revision" class="sub"></p>
+        <div class="table-wrap">
+          <table><thead><tr><th data-t="operation">Operation</th><th data-t="source">Source</th><th data-t="ruleKind">Match</th><th data-t="pattern">Pattern</th></tr></thead><tbody id="policy-rules"></tbody></table>
+        </div>
+        <h3 data-t="newRule">Add denial</h3>
+        <form id="policy-form" class="rule-form">
+          <label><span data-t="operation">Operation</span>
+            <select id="policy-operation">
+              <option value="scan" data-t="op_scan">Scan</option>
+              <option value="read" data-t="op_read">Read</option>
+              <option value="ai" data-t="op_ai">AI (unavailable)</option>
+              <option value="cloud" data-t="op_cloud">Cloud (unavailable)</option>
+              <option value="export" data-t="op_export">Export (unavailable)</option>
+              <option value="move" data-t="op_move">Move (unavailable)</option>
+              <option value="rename" data-t="op_rename">Rename (unavailable)</option>
+              <option value="modify" data-t="op_modify">Modify (unavailable)</option>
+              <option value="delete" data-t="op_delete">Delete (unavailable)</option>
+            </select>
+          </label>
+          <label><span data-t="source">Source</span><select id="policy-root"></select></label>
+          <label><span data-t="ruleKind">Match</span>
+            <select id="policy-kind">
+              <option value="exact" data-t="rule_exact">Exact path</option>
+              <option value="subtree" data-t="rule_subtree">Subtree</option>
+              <option value="extension" data-t="rule_extension">Extension</option>
+              <option value="substring" data-t="rule_substring">Name substring</option>
+              <option value="glob" data-t="rule_glob">Glob</option>
+              <option value="regex" data-t="rule_regex">Bounded regex</option>
+              <option value="metadata" data-t="rule_metadata">File size (bytes)</option>
+            </select>
+          </label>
+          <label><span data-t="pattern">Pattern</span><input id="policy-pattern" maxlength="256" required placeholder="engineering/project-a"></label>
+          <p class="sub" data-t="sizeRuleHint">File size syntax: size&gt;=1048576 or size&lt;=1024. Unknown size denies access.</p>
+          <button id="policy-preview" data-t="previewRule">Preview impact</button>
+        </form>
+        <div id="policy-impact" class="job-panel" hidden>
+          <p id="policy-counts" role="status" aria-live="polite"></p>
+          <p class="sub" data-t="previewHint">Matches are based on observed metadata, not all possible documents. At most 20 examples are shown.</p>
+          <ul id="policy-examples"></ul>
+          <p class="sub"><span data-t="approvalDigest">Approval digest</span>: <code id="policy-digest"></code></p>
+          <p class="sub" data-t="approvalHint">Approval adds a persistent denial and invalidates the previous inventory. Removal is not available in this preview.</p>
+          <button id="policy-approve" data-t="approveRule" disabled>Approve denial</button>
+        </div>
+      </section>
+      <section class="panel" id="duplicate-panel" hidden>
+        <h2 data-t="equality">Sibling equality evidence</h2>
+        <p data-t="warning">Equality is not permission to remove anything. ACL and dependencies are not evaluated.</p>
+        <div id="duplicate-results"></div>
+      </section>
+    </div>
+    <p id="message" role="status" aria-live="polite"></p>
+  </main>
+  <footer data-t="footer">Development preview. Use only a trusted static copy, never production documents.</footer>
+</body>
+</html>

@@ -1,0 +1,592 @@
+"""HTTP/ASGI boundary tests; skipped in the intentionally dependency-free install."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from docrefactor.demo import initialize
+
+try:
+    from docrefactor.server import create_app
+except ModuleNotFoundError as error:
+    if error.name not in {"fastapi", "pydantic", "starlette"}:
+        raise
+    create_app = None
+
+
+@unittest.skipIf(create_app is None, "optional server dependencies not installed")
+class ApiTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        workspace = Path(temp.name).resolve() / "workspace"
+        initialize(workspace, synthetic=True)
+        self.workspace = workspace
+        self.token = "synthetic-only-test-token-" + "x" * 24
+        self.app = create_app(workspace / "docrefactor.toml", self.token)
+        self.cookie = ""
+        self.csrf = ""
+
+    def request(
+        self, path: str, method: str = "GET", data: object = None,
+        *, authenticated: bool = True, origin: str = "http://127.0.0.1:8765",
+        host: str = "127.0.0.1:8765", csrf: bool = True,
+        client: str = "127.0.0.1",
+    ) -> tuple[int, dict[str, str], bytes]:
+        body = json.dumps(data).encode() if data is not None else b""
+        headers = [(b"host", host.encode())]
+        if method == "POST":
+            headers.extend([
+                (b"origin", origin.encode()), (b"content-length", str(len(body)).encode()),
+                (b"content-type", b"application/json"),
+            ])
+        if authenticated and self.cookie:
+            headers.append((b"cookie", self.cookie.encode()))
+        if authenticated and csrf and self.csrf:
+            headers.append((b"x-csrf-token", self.csrf.encode()))
+        route, _, query = path.partition("?")
+        scope = {
+            "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1",
+            "method": method, "scheme": "http", "path": route, "root_path": "",
+            "raw_path": route.encode(), "query_string": query.encode(), "headers": headers,
+            "client": (client, 12345), "server": ("127.0.0.1", 8765),
+        }
+        messages = []
+        sent = False
+
+        async def receive() -> dict:
+            nonlocal sent
+            if not sent:
+                sent = True
+                return {"type": "http.request", "body": body, "more_body": False}
+            return {"type": "http.disconnect"}
+
+        async def send(message: dict) -> None:
+            messages.append(message)
+
+        asyncio.run(self.app(scope, receive, send))
+        first = messages[0]
+        return (
+            first["status"], {k.decode(): v.decode() for k, v in first["headers"]},
+            b"".join(m.get("body", b"") for m in messages[1:]),
+        )
+
+    def login(self) -> None:
+        status, headers, body = self.request("/api/session", "POST", {"token": self.token})
+        self.assertEqual(status, 200)
+        cookie = headers["set-cookie"]
+        self.assertIn("HttpOnly", cookie)
+        self.assertIn("SameSite=strict", cookie)
+        self.cookie = cookie.split(";", 1)[0]
+        self.csrf = json.loads(body)["csrf"]
+
+    def test_authentication_and_public_shell(self) -> None:
+        for path in ("/api/config", "/api/report", "/api/tree", "/api/search?term=report"):
+            self.assertEqual(self.request(path)[0], 401)
+        self.assertEqual(self.request("/api/scan", "POST", {})[0], 401)
+        status, headers, body = self.request("/")
+        self.assertEqual(status, 200)
+        self.assertIn(b"DocRefactor", body)
+        self.assertEqual(headers["cache-control"], "no-store")
+        self.assertIn("frame-ancestors 'none'", headers["content-security-policy"])
+        self.assertEqual(self.request("/assets/app.js")[0], 200)
+
+    def test_loopback_and_origin_guards(self) -> None:
+        self.assertEqual(self.request("/", host="evil.example")[0], 403)
+        self.assertEqual(self.request("/", client="192.0.2.1")[0], 403)
+        self.assertEqual(self.request("/api/session", "POST", {"token": self.token},
+                                      origin="https://evil.example")[0], 403)
+
+    def test_login_scan_tree_and_logout(self) -> None:
+        self.login()
+        self.assertEqual(self.request("/api/scan", "POST", {}, csrf=False)[0], 403)
+        self.assertEqual(self.request("/api/scan", "POST", {})[0], 200)
+        status, _, body = self.request("/api/tree?limit=1")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(json.loads(body)["items"]), 1)
+        self.assertEqual(self.request("/api/search?term=report")[0], 200)
+        self.assertEqual(self.request("/api/logout", "POST", {})[0], 200)
+        self.assertEqual(self.request("/api/config")[0], 401)
+
+    def test_duplicate_confirmation_and_no_write_endpoint(self) -> None:
+        self.login()
+        status, _, inventory = self.request("/api/scan", "POST", {})
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(inventory)["status"], "completed", inventory)
+        self.assertEqual(self.request("/api/duplicates", "POST", {"confirmed": False})[0], 409)
+        status, _, body = self.request("/api/duplicates", "POST", {"confirmed": True})
+        self.assertEqual(status, 200)
+        result = json.loads(body)
+        self.assertEqual(result["status"], "completed", result)
+        self.assertEqual(len(result["groups"]), 1, result)
+        self.assertFalse(result["groups"][0]["eligible_for_removal"])
+        self.assertEqual(self.request("/api/apply", "POST", {})[0], 404)
+
+    def test_validation_does_not_echo_secret_and_body_is_bounded(self) -> None:
+        invalid = "synthetic-secret-" + "x" * 300
+        status, _, body = self.request("/api/session", "POST", {"token": invalid})
+        self.assertEqual(status, 422)
+        self.assertNotIn(invalid.encode(), body)
+        self.assertEqual(self.request("/api/session", "POST", {"token": "x"*5000})[0], 413)
+
+    def test_login_rate_limit(self) -> None:
+        for _ in range(10):
+            self.assertEqual(self.request("/api/session", "POST", {"token": "wrong"})[0], 401)
+        self.assertEqual(self.request("/api/session", "POST", {"token": "wrong"})[0], 429)
+
+    def test_scoped_jobs_authentication_and_checkpoints(self) -> None:
+        self.assertEqual(self.request("/api/jobs")[0], 401)
+        self.assertEqual(self.request("/api/jobs/start", "POST", {})[0], 401)
+        self.login()
+        self.assertEqual(json.loads(self.request("/api/jobs")[2]), {"jobs": []})
+        self.assertEqual(self.request("/api/jobs/start", "POST", {}, csrf=False)[0], 403)
+        status, _, body = self.request("/api/jobs/start", "POST", {})
+        self.assertEqual(status, 200)
+        row = json.loads(body)
+        path = "/api/jobs/" + row["scan_id"]
+        self.assertEqual(self.request(path, authenticated=False)[0], 401)
+        self.assertEqual(self.request(path + "/step", "POST", {}, csrf=False)[0], 403)
+        self.assertEqual(self.request(path + "/step", "POST", {"batch_size": 0})[0], 422)
+        self.assertEqual(self.request(path + "/cancel", "POST", {}, csrf=False)[0], 403)
+        row = json.loads(self.request(path + "/step", "POST", {"batch_size": 1})[2])
+        self.assertEqual(row["attempted"], 1)
+        self.assertEqual(self.request("/api/report")[0], 409)
+        self.assertEqual(json.loads(self.request(path)[2]), row)
+        row = json.loads(self.request(path + "/step", "POST", {"batch_size": 100})[2])
+        self.assertEqual(row["state"], "finished")
+        self.assertEqual(self.request("/api/report")[0], 200)
+
+    def test_cancelled_jobs_and_history_comparison(self) -> None:
+        self.login()
+        first = json.loads(self.request("/api/scan", "POST", {})[2])["scan_id"]
+        job = json.loads(self.request("/api/jobs/start", "POST", {})[2])["scan_id"]
+        path = "/api/jobs/" + job
+        self.assertEqual(self.request(path + "/cancel", "POST", {})[0], 200)
+        self.assertEqual(self.request(path + "/step", "POST", {})[0], 409)
+        second = json.loads(self.request("/api/scan", "POST", {})[2])["scan_id"]
+        status, _, body = self.request("/api/history")
+        self.assertEqual(status, 200)
+        self.assertEqual([x["scan_id"] for x in json.loads(body)["scans"]], [second, first])
+        route = "/api/compare?base_id=" + first + "&target_id=" + second
+        self.assertEqual(self.request(route, authenticated=False)[0], 401)
+        status, _, body = self.request(route)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["items"], [])
+        self.assertEqual(self.request("/api/history", authenticated=False)[0], 401)
+
+    def test_policy_preview_and_approval_are_authenticated_and_scope_bound(self) -> None:
+        rule = {"operation": "read", "kind": "regex", "pattern": "engineering/project-[a]"}
+        self.assertEqual(self.request("/api/policies")[0], 401)
+        self.assertEqual(self.request("/api/policies/preview", "POST", rule)[0], 401)
+        self.login()
+        self.assertEqual(self.request("/api/scan", "POST", {})[0], 200)
+        self.assertEqual(self.request("/api/policies/preview", "POST", rule, csrf=False)[0], 403)
+        self.assertEqual(self.request("/api/policies/preview", "POST",
+                                      {**rule, "pattern": "(a+)+"})[0], 409)
+        status, _, body = self.request("/api/policies/preview", "POST", rule)
+        self.assertEqual(status, 200)
+        preview = json.loads(body)
+        self.assertEqual(preview["counts"]["files"], 3)
+        request = {**rule, "approval_digest": preview["approval_digest"], "confirmed": True}
+        self.assertEqual(self.request("/api/policies/approve", "POST", request, csrf=False)[0], 403)
+        self.assertEqual(self.request("/api/policies/approve", "POST", {**request, "confirmed": False})[0], 409)
+        self.assertEqual(self.request("/api/policies/approve", "POST", {**request, "pattern": "other"})[0], 409)
+        self.assertEqual(self.request("/api/policies/approve", "POST", request)[0], 200)
+        self.assertEqual(self.request("/api/report")[0], 409)
+        self.assertEqual(json.loads(self.request("/api/policies")[2])["managed_revision"], 1)
+        self.assertEqual(self.request("/api/scan", "POST", {})[0], 200)
+        result = json.loads(self.request("/api/duplicates", "POST", {"confirmed": True})[2])
+        self.assertEqual(result["groups"], [])
+        self.assertEqual(result["issues"]["read_restricted"], 2)
+
+    def test_permission_and_extraction_require_auth_csrf_and_confirmation(self) -> None:
+        self.assertEqual(self.request("/api/permissions", "POST", {"confirmed": True})[0], 401)
+        self.login()
+        self.assertEqual(self.request("/api/scan", "POST", {})[0], 200)
+        self.assertEqual(self.request("/api/permissions", "POST", {"confirmed": True}, csrf=False)[0], 403)
+        self.assertEqual(self.request("/api/permissions", "POST", {"confirmed": False})[0], 409)
+        status, _, body = self.request("/api/permissions", "POST", {"confirmed": True, "limit": 1})
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["effective_access"], "not_evaluated")
+        result = json.loads(self.request("/api/search?term=notes.md")[2])
+        item = result["items"][0]["item_id"]
+        request = {"confirmed": True, "item_id": item}
+        self.assertEqual(self.request("/api/extract", "POST", request, authenticated=False)[0], 401)
+        self.assertEqual(self.request("/api/extract", "POST", request, csrf=False)[0], 403)
+        self.assertEqual(self.request("/api/extract", "POST", {**request, "confirmed": False})[0], 409)
+        status, _, body = self.request("/api/extract", "POST", request)
+        self.assertEqual(status, 200, body)
+        self.assertEqual(json.loads(body)["sensitivity"], "unclassified")
+        self.assertFalse(json.loads(body)["egress_authorized"])
+
+    def test_evidence_review_and_dependencies_boundaries(self) -> None:
+        self.assertEqual(self.request("/api/evidence?item_id=x")[0], 401)
+        self.login()
+        self.assertEqual(self.request("/api/scan", "POST", {})[0], 200)
+        item = json.loads(self.request("/api/search?term=notes.md")[2])["items"][0]["item_id"]
+        request = {"item_id": item, "confirmed": True}
+        self.assertEqual(self.request("/api/evidence/record", "POST", request, csrf=False)[0], 403)
+        self.assertEqual(self.request("/api/evidence/record", "POST", {**request, "confirmed": False})[0], 409)
+        status, _, body = self.request("/api/evidence/record", "POST", request)
+        self.assertEqual(status, 200, body)
+        result = json.loads(body)
+        self.assertEqual(json.loads(self.request("/api/evidence?item_id=" + item)[2]), result)
+        review = {**request, "evidence_digest": result["evidence_digest"], "label": "S3"}
+        self.assertEqual(self.request("/api/evidence/review", "POST", review, csrf=False)[0], 403)
+        self.assertEqual(self.request("/api/evidence/review", "POST", {**review, "label": "S0"})[0], 409)
+        status, _, body = self.request("/api/evidence/review", "POST", review)
+        self.assertEqual(status, 200, body)
+        self.assertEqual(json.loads(body)["review"]["label"], "S3")
+        self.assertFalse(json.loads(body)["egress_authorized"])
+        route = "/api/dependencies?item_id=" + item
+        self.assertEqual(self.request(route, authenticated=False)[0], 401)
+        self.assertFalse(json.loads(self.request(route)[2])["absence_proven"])
+
+    def test_version_candidate_and_explicit_designation_api(self) -> None:
+        self.assertEqual(self.request("/api/versions?item_id=x")[0], 401)
+        self.login()
+        folder = self.workspace / "copy/administration"
+        (folder / "test_v1.txt").write_text("first")
+        (folder / "test_v2.txt").write_text("second version")
+        self.assertEqual(self.request("/api/scan", "POST", {})[0], 200)
+        item = json.loads(self.request("/api/search?term=test_v1.txt")[2])["items"][0]["item_id"]
+        status, _, body = self.request("/api/versions?item_id=" + item)
+        self.assertEqual(status, 200, body)
+        result = json.loads(body)
+        self.assertTrue(result["candidate_found"])
+        self.assertIsNone(result["designation"])
+        data = {"confirmed": True, "item_id": item, "selected_item_id": item,
+                "approval_digest": result["approval_digest"]}
+        self.assertEqual(self.request("/api/versions/designate", "POST", data, csrf=False)[0], 403)
+        self.assertEqual(self.request("/api/versions/designate", "POST", {**data, "confirmed": False})[0], 409)
+        status, _, body = self.request("/api/versions/designate", "POST", data)
+        self.assertEqual(status, 200, body)
+        self.assertEqual(json.loads(body)["designation"]["selected_item_id"], item)
+        self.assertFalse(json.loads(body)["archive_authorized"])
+        self.assertEqual(self.request("/api/versions/designate", "POST", data)[0], 409)
+
+    def test_office_analysis_and_partial_evidence_api(self) -> None:
+        from test_formats import sample_docx
+
+        self.assertEqual(self.request("/api/config")[0], 401)
+        self.login()
+        config = json.loads(self.request("/api/config")[2])
+        self.assertIn(".docx", config["extraction"]["available_extensions"])
+        self.assertFalse(config["extraction"]["os_sandbox"])
+        (self.workspace / "copy" / "sample.docx").write_bytes(sample_docx())
+        self.assertEqual(self.request("/api/scan", "POST", {})[0], 200)
+        item = json.loads(self.request("/api/search?term=sample.docx")[2])["items"][0]["item_id"]
+        body = {"item_id": item, "confirmed": True}
+        status, _, raw = self.request("/api/extract", "POST", body)
+        self.assertEqual(status, 200, raw)
+        result = json.loads(raw)
+        self.assertEqual(result["status"], "partial")
+        self.assertEqual(result["content_coverage"], "partial_office_xml")
+        self.assertFalse(result["egress_authorized"])
+        self.assertNotIn("fictional", raw.decode())
+        status, _, raw = self.request("/api/evidence/record", "POST", body)
+        self.assertEqual(status, 200, raw)
+        self.assertEqual(json.loads(raw)["observation"]["status"], "partial")
+
+    def test_review_tags_correction_history_and_stale_prior(self) -> None:
+        self.login()
+        self.assertEqual(self.request("/api/scan", "POST", {})[0], 200)
+        item = json.loads(self.request("/api/search?term=notes.md")[2])["items"][0]["item_id"]
+        request = {"item_id": item, "confirmed": True}
+        status, _, raw = self.request("/api/evidence/record", "POST", request)
+        self.assertEqual(status, 200, raw)
+        evidence = json.loads(raw)
+        body = {**request, "evidence_digest": evidence["evidence_digest"], "label": "S3",
+                "tags": {"credentials": "present"}}
+        status, _, raw = self.request("/api/evidence/review", "POST", body)
+        self.assertEqual(status, 200, raw)
+        first = json.loads(raw)["review"]
+        body = {**body, "label": "S4", "previous_review_id": first["review_id"]}
+        self.assertEqual(self.request("/api/evidence/review", "POST", body, csrf=False)[0], 403)
+        status, _, raw = self.request("/api/evidence/review", "POST", body)
+        self.assertEqual(status, 200, raw)
+        second = json.loads(raw)["review"]
+        self.assertEqual(second["tags"], {"credentials": "present"})
+        self.assertEqual(self.request("/api/evidence/review", "POST", body)[0], 409)
+        route = "/api/evidence/reviews?item_id=" + item
+        self.assertEqual(self.request(route, authenticated=False)[0], 401)
+        self.assertEqual(json.loads(self.request(route)[2])["items"], [first, second])
+
+    def test_version_content_comparison_boundaries(self) -> None:
+        self.login()
+        folder = self.workspace / "copy/administration"
+        (folder / "compare_v1.txt").write_text("first")
+        (folder / "compare_v2.txt").write_text("second")
+        self.assertEqual(self.request("/api/scan", "POST", {})[0], 200)
+        items = json.loads(self.request("/api/search?term=compare_v")[2])["items"]
+        ids = {x["relative_path"]: x["item_id"] for x in items}
+        left = ids["administration/compare_v1.txt"]
+        right = ids["administration/compare_v2.txt"]
+        family = json.loads(self.request("/api/versions?item_id=" + left)[2])
+        data = {"confirmed": True, "item_id": left, "other_item_id": right,
+                "family_digest": family["family_digest"]}
+        self.assertEqual(self.request("/api/versions/compare", "POST", data, authenticated=False)[0], 401)
+        self.assertEqual(self.request("/api/versions/compare", "POST", data, csrf=False)[0], 403)
+        self.assertEqual(self.request("/api/versions/compare", "POST", {**data, "confirmed": False})[0], 409)
+        status, _, raw = self.request("/api/versions/compare", "POST", data)
+        self.assertEqual(status, 200, raw)
+        result = json.loads(raw)
+        self.assertFalse(result["byte_equality"])
+        self.assertEqual(result["lexical_similarity"]["status"], "insufficient_text_tokens")
+        self.assertFalse(result["archive_authorized"])
+
+    def test_context_and_model_free_analytics_authentication(self) -> None:
+        self.assertEqual(self.request("/api/context")[0], 401)
+        self.login()
+        status, _, raw = self.request("/api/context")
+        self.assertEqual(status, 200, raw)
+        scope = json.loads(raw)["scope_digest"]
+        body = {"key": "taxonomy", "category": "preference", "statement": "Synthetic taxonomy",
+                "provenance": "synthetic interview", "expected_scope": scope, "confirmed": True}
+        self.assertEqual(self.request("/api/context/revise", "POST", body, csrf=False)[0], 403)
+        self.assertEqual(self.request("/api/context/revise", "POST", {**body, "confirmed": False})[0], 409)
+        status, _, raw = self.request("/api/context/revise", "POST", body)
+        self.assertEqual(status, 200, raw)
+        entry = json.loads(raw)["entries"][0]
+        self.assertEqual(self.request("/api/context/revise", "POST", body)[0], 409)
+        self.assertEqual(json.loads(self.request("/api/context/history?key=taxonomy")[2])["entries"], [entry])
+        self.assertEqual(self.request("/api/scan", "POST", {})[0], 200)
+        request = {"question": "resumen"}
+        self.assertEqual(self.request("/api/ask", "POST", request, csrf=False)[0], 403)
+        self.assertEqual(self.request("/api/ask", "POST", {"question": "delete everything"})[0], 409)
+        status, _, raw = self.request("/api/ask", "POST", request)
+        self.assertEqual(status, 200, raw)
+        self.assertEqual(json.loads(raw)["model_calls"], 0)
+        self.assertFalse(json.loads(raw)["source_writes"])
+        status, _, raw = self.request("/api/ask", "POST", {"question": "contexto"})
+        self.assertEqual(status, 200, raw)
+        self.assertEqual(json.loads(raw)["entries"], [entry])
+        status, _, raw = self.request("/api/ask", "POST", {"question": "folders"})
+        self.assertEqual(status, 200, raw)
+        self.assertTrue(json.loads(raw)["items"])
+
+    def test_materialize_delta_requires_authentication_and_confirmation(self) -> None:
+        self.login()
+        base = json.loads(self.request("/api/scan", "POST", {})[2])["scan_id"]
+        (self.workspace / "copy" / "new.txt").write_text("synthetic")
+        target = json.loads(self.request("/api/scan", "POST", {})[2])["scan_id"]
+        data = {"base_id": base, "target_id": target, "confirmed": True}
+        self.assertEqual(self.request("/api/compare/materialize", "POST", data, authenticated=False)[0], 401)
+        self.assertEqual(self.request("/api/compare/materialize", "POST", data, csrf=False)[0], 403)
+        self.assertEqual(self.request("/api/compare/materialize", "POST", {**data, "confirmed": False})[0], 409)
+        status, _, raw = self.request("/api/compare/materialize", "POST", data)
+        self.assertEqual(status, 200, raw)
+        saved = json.loads(raw)
+        self.assertTrue(saved["delta_materialized"])
+        self.assertEqual(json.loads(self.request("/api/compare?base_id=" + base + "&target_id=" + target)[2]), saved)
+
+    def test_scoped_job_events_authentication(self) -> None:
+        self.login()
+        status, _, raw = self.request("/api/jobs/start", "POST", {})
+        self.assertEqual(status, 200, raw)
+        scan_id = json.loads(raw)["scan_id"]
+        route = "/api/jobs/" + scan_id + "/events"
+        self.assertEqual(self.request(route, authenticated=False)[0], 401)
+        status, _, raw = self.request(route)
+        self.assertEqual(status, 200, raw)
+        result = json.loads(raw)
+        self.assertEqual(result["items"][0]["event"], "started")
+        self.assertFalse(result["includes_source_paths"])
+        self.assertEqual(self.request(route + "?limit=0")[0], 409)
+
+    def test_frontend_module_allowlist_and_headers(self) -> None:
+        for name in ("app.js", "translations.js", "organization-ui.js", "evidence-ui.js", "versions-ui.js"):
+            status, headers, raw = self.request("/assets/" + name)
+            self.assertEqual(status, 200)
+            self.assertIn("javascript", headers["content-type"])
+            self.assertEqual(headers["x-content-type-options"], "nosniff")
+            self.assertIn("script-src 'self'", headers["content-security-policy"])
+            self.assertTrue(raw)
+        self.assertEqual(self.request("/assets/unknown.js")[0], 404)
+        self.assertIn(b'type="module"', self.request("/")[2])
+
+    def test_source_status_is_authenticated_and_avoids_path_disclosure(self) -> None:
+        route = "/api/sources/status"
+        self.assertEqual(self.request(route)[0], 401)
+        self.login()
+        code, _, raw = self.request(route)
+        self.assertEqual(code, 200, raw)
+        self.assertIsNone(json.loads(raw)["baseline_scan_id"])
+        self.assertEqual(self.request("/api/scan", "POST", {})[0], 200)
+        code, _, raw = self.request(route)
+        self.assertEqual(code, 200, raw)
+        data = json.loads(raw)
+        self.assertEqual(data["roots"][0]["identity_status"], "matches_observation")
+        self.assertFalse(data["effective_access_verified"])
+        self.assertNotIn(str(self.workspace), raw.decode())
+        self.assertEqual(self.request(route + "?scan_id=unknown")[0], 409)
+
+    def test_setup_server_is_separate_and_one_shot(self) -> None:
+        from docrefactor.setup_server import create_setup_app
+
+        destination = self.workspace.parent / "new-workspace"
+        other = self.workspace / "other"
+        other.mkdir()
+        roots = [self.workspace / "copy", other]
+        self.login()
+        self.assertEqual(self.request("/api/setup")[0], 404)
+        old_cookie = self.cookie
+        self.app = create_setup_app(destination, roots, self.token, 8765)
+        self.assertEqual(self.request("/api/setup")[0], 401)
+        self.assertNotIn(str(destination).encode(), self.request("/")[2])
+        self.assertEqual(self.request("/assets/app.js")[0], 404)
+        self.login()
+        self.assertIn("docrefactor_setup_session=", self.cookie)
+        self.assertNotEqual(old_cookie, self.cookie)
+        self.assertEqual(self.request("/api/config")[0], 404)
+        self.assertEqual(self.request("/api/scan", "POST", {})[0], 404)
+        self.assertEqual(self.request("/api/setup/preview", "POST", {"indices": [0]}, csrf=False)[0], 403)
+        for selection in ({"indices": [2]}, {"indices": [1, 0]}, {"indices": [0, 0]},
+                          {"indices": [0], "workspace": str(other)}, {"indices": [True]}):
+            self.assertIn(self.request("/api/setup/preview", "POST", selection)[0], (409, 422))
+        code, _, raw = self.request("/api/setup/preview", "POST", {"indices": [1]})
+        self.assertEqual(code, 200, raw)
+        self.assertFalse(destination.exists())
+        payload = {"indices": [1], "selection_digest": json.loads(raw)["selection_digest"], "confirmed": True}
+        self.assertEqual(self.request("/api/setup/create", "POST", {**payload, "indices": [0]})[0], 409)
+        self.assertEqual(self.request("/api/setup/create", "POST", {**payload, "confirmed": False})[0], 409)
+        self.assertFalse(destination.exists())
+        self.assertEqual(self.request("/api/setup/create", "POST", payload)[0], 200)
+        from docrefactor.core import load_config
+        cfg = load_config(destination / "docrefactor.toml")
+        self.assertEqual(cfg.roots, (other,))
+        self.assertFalse(cfg.state.exists())
+        self.assertEqual(self.request("/api/setup/create", "POST", payload)[0], 409)
+        self.assertEqual(self.request("/api/logout", "POST", {})[0], 200)
+        self.assertEqual(self.request("/api/setup")[0], 401)
+
+    def test_setup_rejects_replaced_candidate_after_launch(self) -> None:
+        from docrefactor.setup_server import create_setup_app
+
+        destination = self.workspace.parent / "new-workspace"
+        root = self.workspace / "copy"
+        self.app = create_setup_app(destination, [root], self.token, 8765)
+        self.login()
+        root.rename(self.workspace / "old-copy")
+        root.mkdir()
+        code, _, raw = self.request("/api/setup/preview", "POST", {"indices": [0]})
+        self.assertEqual(code, 409)
+        self.assertEqual(json.loads(raw)["error"], "setup_identity_changed")
+        self.assertFalse(destination.exists())
+
+    def test_issue_view_requires_authentication_and_redacts_paths(self) -> None:
+        from docrefactor.demo import CONFIG
+
+        self.assertEqual(self.request("/api/issues")[0], 401)
+        path = self.workspace / "copy" / "hidden.secret"
+        path.write_text("synthetic")
+        (self.workspace / "docrefactor.toml").write_text(
+            CONFIG + '\n[[deny]]\noperation="scan"\nkind="extension"\npattern=".secret"\n')
+        self.login()
+        self.assertEqual(self.request("/api/scan", "POST", {})[0], 200)
+        code, _, raw = self.request("/api/issues")
+        self.assertEqual(code, 200, raw)
+        self.assertNotIn(b"hidden.secret", raw)
+        self.assertIn({"relative_path": None, "category": "restricted", "path_redacted": True},
+                      json.loads(raw)["items"])
+        self.assertEqual(self.request("/api/issues?parent=hidden.secret")[0], 409)
+        self.assertEqual(self.request("/api/issues?limit=101")[0], 409)
+
+    def test_metadata_size_denial_preview_and_approval(self) -> None:
+        self.login()
+        self.assertEqual(self.request("/api/scan", "POST", {})[0], 200)
+        rule = {"operation": "read", "kind": "metadata", "pattern": "size>=0"}
+        status, _, body = self.request("/api/policies/preview", "POST", rule)
+        self.assertEqual(status, 200, body)
+        proposal = json.loads(body)
+        self.assertEqual(proposal["counts"], {"files": 5, "directories": 0, "other": 0})
+        self.assertEqual(proposal["evidence"], "historical_regular_file_size")
+        self.assertEqual(self.request("/api/policies/preview", "POST",
+                                      {**rule, "pattern": "size>0"})[0], 409)
+        self.assertEqual(self.request("/api/policies/approve", "POST",
+                         {**rule, "approval_digest": proposal["approval_digest"], "confirmed": True})[0], 200)
+        self.assertEqual(self.request("/api/scan", "POST", {})[0], 200)
+        result = json.loads(self.request("/api/duplicates", "POST", {"confirmed": True})[2])
+        self.assertEqual(result["groups"], [])
+        self.assertGreater(result["issues"]["read_restricted"], 0)
+
+    def test_scoped_report_and_category_filter_are_authenticated(self) -> None:
+        from docrefactor.demo import CONFIG
+
+        self.assertEqual(self.request("/api/scoped-report")[0], 401)
+        (self.workspace / "copy/engineering/project-a/hidden.secret").write_bytes(b"synthetic")
+        (self.workspace / "docrefactor.toml").write_text(
+            CONFIG + '\n[[deny]]\noperation="scan"\nkind="extension"\npattern=".secret"\n')
+        self.login()
+        self.assertEqual(self.request("/api/scan", "POST", {})[0], 200)
+        code, _, raw = self.request("/api/scoped-report?parent=engineering/project-a")
+        self.assertEqual(code, 200, raw)
+        result = json.loads(raw)
+        self.assertEqual(result["counts"], {"directory": 1, "file": 3})
+        self.assertEqual(result["issues"], {"restricted": 1})
+        self.assertEqual(result["status"], "partial")
+        self.assertNotIn(b"hidden.secret", raw)
+        self.assertEqual(self.request("/api/scoped-report?parent=missing")[0], 409)
+        code, _, raw = self.request("/api/issues?category=restricted")
+        self.assertEqual(code, 200, raw)
+        self.assertEqual(len(json.loads(raw)["items"]), 1)
+        self.assertNotIn(b"hidden.secret", raw)
+        self.assertEqual(self.request("/api/issues?category=%25")[0], 409)
+
+    def test_change_status_requires_authentication_and_never_promotes_hints(self) -> None:
+        self.assertEqual(self.request("/api/changes/status")[0], 401)
+        self.login()
+        code, _, raw = self.request("/api/changes/status")
+        self.assertEqual(code, 200, raw)
+        self.assertIn("no_current_scope_baseline", json.loads(raw)["reasons"])
+        self.assertEqual(self.request("/api/scan", "POST", {})[0], 200)
+        code, _, raw = self.request("/api/changes/status")
+        self.assertEqual(code, 200, raw)
+        result = json.loads(raw)
+        self.assertTrue(result["operator_hints_available"])
+        self.assertFalse(result["incremental_inventory_supported"])
+        self.assertEqual(result["recommended_action"], "full_scan")
+        self.assertFalse(result["inventory_published"])
+
+    def test_extraction_batch_authenticated_checkpoint_and_graph(self) -> None:
+        base = "/api/extraction-batches"
+        self.assertEqual(self.request(base)[0], 401)
+        self.assertEqual(self.request("/api/graph-coverage")[0], 401)
+        self.login()
+        self.assertEqual(self.request("/api/scan", "POST", {})[0], 200)
+        report = json.loads(self.request("/api/report")[2])
+        rows = json.loads(self.request("/api/search?term=report.txt")[2])["items"]
+        items = [row["item_id"] for row in rows]
+        self.assertEqual(len(items), 2)
+        body = {"scan_id": report["scan_id"], "root": 0, "items": items}
+        self.assertEqual(self.request(base + "/preview", "POST", body, csrf=False)[0], 403)
+        self.assertEqual(self.request(base + "/preview", "POST", {**body, "items": [7]})[0], 422)
+        code, _, raw = self.request(base + "/preview", "POST", body)
+        self.assertEqual(code, 200, raw)
+        proposal = json.loads(raw)
+        start = {**body, "approval_digest": proposal["approval_digest"], "confirmed": True}
+        self.assertEqual(self.request(base + "/start", "POST", {**start, "confirmed": False})[0], 409)
+        code, _, raw = self.request(base + "/start", "POST", start)
+        self.assertEqual(code, 200, raw)
+        job = json.loads(raw)
+        route = base + "/" + job["batch_id"]
+        self.assertEqual(self.request(route, authenticated=False)[0], 401)
+        self.assertEqual(len(json.loads(self.request(base)[2])["batches"]), 1)
+        self.assertEqual(self.request(route + "/step", "POST", {"confirmed": True})[0], 422)
+        self.assertEqual(self.request(route + "/step", "POST",
+                         {"confirmed": True, "expected_ordinal": 0}, csrf=False)[0], 403)
+        code, _, raw = self.request(route + "/step", "POST", {"confirmed": True, "expected_ordinal": 0})
+        self.assertEqual(code, 200, raw)
+        self.assertEqual(json.loads(raw)["counts"]["completed"], 1)
+        self.assertEqual(self.request(route + "/step", "POST",
+                         {"confirmed": True, "expected_ordinal": 0})[0], 409)
+        self.assertEqual(json.loads(self.request(route)[2])["counts"]["pending"], 1)
+        coverage = json.loads(self.request("/api/graph-coverage")[2])
+        self.assertEqual(coverage["counts"]["reference_not_evaluated"], 1)
+        self.assertFalse(coverage["absence_proven"])
+        self.assertEqual(self.request(route + "/cancel", "POST", {"confirmed": True})[0], 200)
+        self.assertEqual(json.loads(self.request(route)[2])["state"], "cancelled")

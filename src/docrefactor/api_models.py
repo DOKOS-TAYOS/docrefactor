@@ -1,0 +1,132 @@
+"""Strict typed request contracts for the local HTTP API."""
+
+from __future__ import annotations
+
+from typing import Annotated
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from .jobs import MAX_BATCH
+from .extraction_batch import MAX_ITEMS
+
+class Login(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    token: str = Field(min_length=1, max_length=256)
+
+
+class StepRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    batch_size: int = Field(default=100, ge=1, le=MAX_BATCH)
+
+
+class PolicyPreviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    operation: str = Field(max_length=16)
+    kind: str = Field(max_length=16)
+    pattern: str = Field(min_length=1, max_length=256)
+    root_index: int | None = None
+
+
+class PolicyApprovalRequest(PolicyPreviewRequest):
+    approval_digest: str = Field(min_length=64, max_length=64)
+    confirmed: bool
+
+
+class ExtractionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    confirmed: bool
+    item_id: str = Field(min_length=36, max_length=36)
+    root: int = Field(default=0, ge=0)
+    scan_id: str | None = Field(default=None, max_length=36)
+    max_file_bytes: int = Field(default=1024**2, ge=0, le=1024**2)
+
+
+class MaterializeDeltaRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    base_id: str = Field(min_length=36, max_length=36)
+    target_id: str = Field(min_length=36, max_length=36)
+    root: int = Field(default=0, ge=0)
+    confirmed: bool
+
+
+class ContextRevisionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    root: int = Field(default=0, ge=0)
+    key: str = Field(min_length=1, max_length=64)
+    category: str = Field(max_length=20)
+    statement: str = Field(max_length=1000)
+    provenance: str = Field(min_length=1, max_length=300)
+    expected_scope: str = Field(min_length=64, max_length=64)
+    previous_id: int | None = Field(default=None, ge=1, le=2**53 - 1)
+    withdrawn: bool = False
+    confirmed: bool
+
+
+class AskRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    root: int = Field(default=0, ge=0)
+    question: str = Field(min_length=1, max_length=300)
+    scan_id: str | None = Field(default=None, max_length=36)
+
+
+class EvidenceRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    confirmed: bool
+    item_id: str = Field(min_length=36, max_length=36)
+    root: int = Field(default=0, ge=0)
+    scan_id: str | None = Field(default=None, max_length=36)
+
+
+class SensitivityReviewRequest(EvidenceRequest):
+    evidence_digest: str = Field(min_length=64, max_length=64)
+    label: str = Field(min_length=2, max_length=2)
+    tags: dict[str, str] | None = Field(default=None, max_length=11)
+    previous_review_id: int | None = Field(default=None, ge=1, le=2**53 - 1)
+
+
+class VersionComparisonRequest(EvidenceRequest):
+    other_item_id: str = Field(min_length=36, max_length=36)
+    family_digest: str = Field(min_length=64, max_length=64)
+
+
+class VersionDesignationRequest(EvidenceRequest):
+    selected_item_id: str = Field(min_length=36, max_length=36)
+    approval_digest: str = Field(min_length=64, max_length=64)
+
+
+class PermissionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    confirmed: bool
+    root: int = Field(default=0, ge=0)
+    after: str = Field(default="", max_length=2048)
+    limit: int = Field(default=20, ge=1, le=50)
+    scan_id: str | None = Field(default=None, max_length=36)
+
+
+class DuplicateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    confirmed: bool
+
+
+HTTP_BATCH_MAX_ITEMS = 96  # Keep the existing 4096-byte request boundary.
+
+
+class BatchPreviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    scan_id: str = Field(min_length=36, max_length=36)
+    root: int = Field(default=0, ge=0)
+    items: list[Annotated[str, Field(min_length=36, max_length=36)]] = Field(min_length=1, max_length=HTTP_BATCH_MAX_ITEMS)
+
+
+class BatchStartRequest(BatchPreviewRequest):
+    approval_digest: str = Field(min_length=64, max_length=64)
+    confirmed: bool
+
+
+class BatchCancelRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    confirmed: bool
+
+
+class BatchStepRequest(BatchCancelRequest):
+    expected_ordinal: int = Field(ge=0, lt=MAX_ITEMS)
