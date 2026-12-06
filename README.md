@@ -574,3 +574,11 @@ docrefactor plan-preflight CONFIG --revision-digest DIGEST --confirm-inspect
 ```
 
 The saved-draft panel offers synchronized paginated historical trees (including unchanged entries, exclusions and collisions) and an explicitly confirmed metadata inspection. An exact current revision is required. The inspection checks historical identity and exact destination observations, not current content or native effective rights. All operations remain blocked. Neither the projection nor inspection approves moves or verifies complete dependencies, storage or recovery.
+
+Recover an interrupted synthetic rehearsal with the original scenario digest:
+
+```text
+docrefactor local-rehearsal NEW_WORKSPACE --recover --scenario-digest DIGEST --confirm
+```
+
+Recovery only rolls back the fixed generated scenario. It refuses incompatible or corrupt journals and changed files, preserves the backup, and never overwrites conflicts. A second recovery after verified restoration is a no-op. Use the same private trusted workspace, stop other tools that might modify it, and do not supply real documents. A process-exit rehearsal is not a power-loss or production recovery guarantee. Journals generated before version 2 are not accepted by restart recovery.

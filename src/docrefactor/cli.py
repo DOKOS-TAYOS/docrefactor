@@ -48,6 +48,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     local.add_argument("path", type=Path, help="new workspace for a fixed synthetic scenario")
     local.add_argument("--scenario-digest")
     local.add_argument("--confirm", action="store_true")
+    local.add_argument("--recover", action="store_true", help="restore an interrupted generated scenario")
     scoped = sub.add_parser("scoped-report")
     scoped.add_argument("path", type=Path)
     scoped.add_argument("--root", type=int, default=0)
@@ -348,7 +349,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command in {"init", "demo"}:
             result = initialize(args.path, synthetic=args.command == "demo")
         elif args.command == "local-rehearsal":
-            if args.confirm or args.scenario_digest is not None:
+            if args.recover:
+                result = local_rehearsal.recover(args.path, args.scenario_digest, confirmed=args.confirm)
+            elif args.confirm or args.scenario_digest is not None:
                 result = local_rehearsal.run(args.path, args.scenario_digest, confirmed=args.confirm)
             else:
                 result = local_rehearsal.preview(args.path)
