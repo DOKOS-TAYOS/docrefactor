@@ -591,6 +591,7 @@ def verified(native: Native, stack: ExitStack, workspace: Path, anchor: str, sid
     native.require_dacl(parent, private_dacl(sid))
     native.require_dacl(completion, private_file_dacl(sid))
     raw = read_bytes(native, completion, MAX_RECORD_BYTES)
+    native.streams(target / "complete.json", len(raw))
     record = decode_verified_record(raw, anchor)
     manifest = manifest_from_payload(record["manifest"])
     known = fixture()
@@ -670,6 +671,45 @@ def restore(native: Native, workspace: Path, anchor: str, approval: str,
                       "restore": identity(native, dirs[""]), "manifest": manifest.digest}, sid=sid)
 
 
+class NativeCapacityRefusal(Exception):
+    """Expected refusal from the actual free-space check."""
+
+
+def bounded_capacity_root(native: Native, root: Path) -> None:
+    label, fs = c.create_unicode_buffer(64), c.create_unicode_buffer(32)
+    usage = shutil.disk_usage(root)
+    require(os.environ.get("GITHUB_ACTIONS") == "true"
+            and root.parent == Path(root.anchor)
+            and root.name.startswith("docrefactor-l2b-fixtures-")
+            and 32 * 1024**2 <= usage.total <= 64 * 1024**2
+            and native.drive_type(root.anchor) == 3
+            and bool(native.volume_info(root.anchor, label, len(label), None, None, None,
+                                        fs, len(fs)))
+            and fs.value == "NTFS" and label.value == "DOCREFACTOR_L2B",
+            "bounded_capacity_volume_required")
+
+
+def fill_capacity_fixture(native: Native, root: Path, sid: str) -> None:
+    bounded_capacity_root(native, root)
+    with ExitStack() as stack:
+        folder = native.handle(stack, root, READ_CONTROL, directory=True)
+        native.require_dacl(folder, private_dacl(sid))
+        free = shutil.disk_usage(root).free
+        cluster = cluster_size(root)
+        size = (free - 512 * 1024) // cluster * cluster
+        require(0 < size <= 64 * 1024**2, "capacity_ballast_bound")
+        out = new_private_file(native, stack, root / "ballast.bin", sid)
+        remaining = size
+        while remaining:
+            amount = min(CHUNK, remaining)
+            write_bytes(native, out, bytes(amount))
+            remaining -= amount
+        require(bool(native.flush(out)), "capacity_ballast_flush_failed")
+        allocation(native, out, size)
+    require(shutil.disk_usage(root).free <= 512 * 1024 + cluster,
+            "capacity_ballast_insufficient")
+
+
 def worker(native: Native, mode: str, workspace: Path, args: list[str]) -> None:
     fixed_workspace(workspace)
     require(all(len(arg) == 64 and all(ch in "0123456789abcdef" for ch in arg) for arg in args),
@@ -688,6 +728,20 @@ def worker(native: Native, mode: str, workspace: Path, args: list[str]) -> None:
                           "interrupt-publication": "before-publication",
                           "interrupt-after-publication": "after-publication", "stall-backup": "stall"}
             backup(native, workspace, args[0], sid, interrupts.get(mode))
+        elif mode in ("capacity-backup", "capacity-restore"):
+            bounded_capacity_root(native, workspace.parent)
+            try:
+                if mode == "capacity-backup" and len(args) == 1:
+                    prove_sacl_access_denied(native, workspace)
+                    backup(native, workspace, args[0], sid, None)
+                elif mode == "capacity-restore" and len(args) == 2:
+                    restore(native, workspace, args[0], args[1], sid, False)
+                else:
+                    raise RuntimeError("invalid_invocation")
+            except RuntimeError as exc:
+                require(str(exc) == "capacity_insufficient", "unexpected_capacity_refusal")
+                raise NativeCapacityRefusal() from exc
+            raise RuntimeError("expected_capacity_refusal_not_observed")
         elif mode == "fault-restore-metadata" and len(args) == 2:
             with patch.object(native, "set_time", return_value=False) as fault:
                 try:
@@ -718,7 +772,7 @@ def worker(native: Native, mode: str, workspace: Path, args: list[str]) -> None:
             raise RuntimeError("invalid_invocation")
 
 
-def parent(native: Native) -> None:
+def parent(native: Native, capacity_phase: str | None = None) -> None:
     with ExitStack() as stack:
         primary = native.token(stack, 0xB)
         sid = native.user_sid(primary)
@@ -736,11 +790,16 @@ def parent(native: Native) -> None:
         zero = "0" * 64
         faults = tuple(f"fault-{phase}-{kind}" for phase in ("backup", "restore")
                        for kind in ("short-write", "flush", "timeout"))
-        for phase in ("complete", "interrupt-backup", "interrupt-restore", "unsupported-stream",
+        phases = ("complete", "interrupt-backup", "interrupt-restore", "unsupported-stream",
                       "interrupt-publication", "interrupt-after-publication", "hardlink",
                       "manifest-change", "directory-dacl-change", "data-dacl-change",
                       "target-conflict", "stale-review", "stall-backup", "stall-restore",
-                      "fault-restore-metadata", "boundary", *faults):
+                      "fault-restore-metadata", "boundary", *faults)
+        if capacity_phase is not None:
+            bounded_capacity_root(native, root)
+            require(capacity_phase in {"capacity-backup", "capacity-restore"}, "invalid_capacity_phase")
+            phases = (capacity_phase,)
+        for phase in phases:
             boundary = phase == "boundary"
             os.environ["DOCREFACTOR_L2_BOUNDARY"] = "1" if boundary else "0"
             known = fixture()
@@ -814,6 +873,12 @@ def parent(native: Native) -> None:
                         sacls = {p: observe_fixture_sacl(native, workspace, "source", p, fd)
                                  for p, fd in sources.items()}
                         require(set(sacls) == set(known), "full_sacl_observation_incomplete")
+                    if phase == "capacity-backup":
+                        fill_capacity_fixture(native, root, sid)
+                        run(phase, approval, exit_code=78)
+                        require(not (workspace / "backup").exists(), "capacity_created_backup")
+                        print("L2b Windows native bounded-volume capacity refusal: backup")
+                        continue
                     if phase == "stall-backup":
                         run(phase, approval, watchdog=True)
                         require((workspace / "backup" / "data-00.bin").is_file()
@@ -886,6 +951,13 @@ def parent(native: Native) -> None:
                     run("verify", zero, exit_code=1)
                     run("restore", anchor, zero, exit_code=1)
                     require(not (workspace / "restore").exists(), "wrong_restore_created_output")
+                if phase == "capacity-restore":
+                    fill_capacity_fixture(native, root, sid)
+                    run(phase, anchor, reviewed, exit_code=78)
+                    require(not (workspace / "restore").exists(), "capacity_created_restore")
+                    run("verify", anchor)
+                    print("L2b Windows native bounded-volume capacity refusal: restore")
+                    continue
                 if phase in ("manifest-change", "directory-dacl-change", "data-dacl-change"):
                     target = workspace / "backup"
                     # Only the independent controller mutates synthetic backup artifacts.
@@ -950,6 +1022,19 @@ def parent(native: Native) -> None:
                 if not boundary:
                     run("restore", anchor, reviewed, exit_code=1)
                 with ExitStack() as check:
+                    target = workspace / "restore"
+                    directories = tree_dirs(native, check, target, expected_record["workspace"][0],
+                                            set(known) | {"restored.json"})
+                    for directory in directories.values():
+                        native.require_dacl(directory, private_dacl(sid))
+                    restored_record = {"version": 2, "backup": anchor, "approval": reviewed,
+                                       "restore": identity(native, directories[""]),
+                                       "manifest": manifest.digest}
+                    completed = native.handle(check, target / "restored.json", READ, SHARE_READ)
+                    native.require_dacl(completed, private_file_dacl(sid))
+                    raw = read_bytes(native, completed, MAX_RECORD_BYTES)
+                    native.streams(target / "restored.json", len(raw))
+                    require(raw == encode(restored_record), "independent_restore_record_mismatch")
                     for path, value in known.items():
                         dest = workspace / "restore" / path
                         restored_handle = native.handle(check, dest, READ)
@@ -991,11 +1076,16 @@ def main() -> int:
         native = Native()
         if len(sys.argv) == 1:
             parent(native)
+        elif len(sys.argv) == 2 and sys.argv[1] in {"--capacity-backup", "--capacity-restore"}:
+            parent(native, sys.argv[1][2:])
         elif len(sys.argv) >= 3:
             worker(native, sys.argv[1], Path(sys.argv[2]), sys.argv[3:])
         else:
             raise RuntimeError("invalid_invocation")
         return 0
+    except NativeCapacityRefusal:
+        print("L2b Windows native capacity refusal observed", file=sys.stderr)
+        return 78
     except InjectedStreamFailure as exc:
         print("L2b Windows injected stream fault observed: " + str(exc), file=sys.stderr)
         return 76
