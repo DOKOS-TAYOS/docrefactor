@@ -332,8 +332,54 @@ jobs:
               echo "L2b Linux interrupted $publication publication refused without external anchor"
             )
           done
+          # Independently interrupt restore publication before and after the exclusive rename.
+          for publication in before after; do
+            (
+              workspace="$(mktemp -d "$RUNNER_TEMP/docrefactor-l2b-XXXXXXXX")"
+              run_recovery prepare "$workspace"
+              sudo mount --bind "$workspace/source" "$workspace/source"
+              trap 'sudo umount "$workspace/source"' EXIT
+              sudo mount -o remount,bind,ro "$workspace/source"
+              approval="$(run_recovery preview "$workspace")"
+              anchor="$(run_recovery backup "$workspace" "$approval")"
+              reviewed="$(run_recovery restore-preview "$workspace" "$anchor")"
+              rc=0
+              run_recovery "interrupt-restore-$publication-publication" "$workspace" "$anchor" "$reviewed" || rc=$?
+              test "$rc" -eq 137
+              if [ "$publication" = before ]; then
+                test -f "$workspace/restore/restored.json.pending"
+                test ! -e "$workspace/restore/restored.json"
+                refuse check-restored "$workspace" "$anchor" "$reviewed"
+              else
+                test -f "$workspace/restore/restored.json"
+                test ! -e "$workspace/restore/restored.json.pending"
+              fi
+              refuse restore "$workspace" "$anchor" "$reviewed"
+              run_recovery verify-backup "$workspace" "$anchor"
+              echo "L2b Linux restore publication interrupted; no blind retry: $publication"
+            )
+          done
+          # Same-device nested bind is rejected even when names and bytes match.
+          (
+            workspace="$(mktemp -d "$RUNNER_TEMP/docrefactor-l2b-XXXXXXXX")"
+            run_recovery prepare "$workspace"
+            sudo mount --bind "$workspace/source" "$workspace/source"
+            trap 'sudo umount "$workspace/source"' EXIT
+            sudo mount -o remount,bind,ro "$workspace/source"
+            sudo mount --bind "$workspace/source/nested" "$workspace/source/nested"
+            trap 'sudo umount "$workspace/source/nested"; sudo umount "$workspace/source"' EXIT
+            sudo mount -o remount,bind,ro "$workspace/source/nested"
+            test "$(stat -c %d "$workspace/source")" = "$(stat -c %d "$workspace/source/nested")"
+            rc=0
+            result="$(run_recovery preview "$workspace" 2>&1)" || rc=$?
+            test "$rc" -eq 1
+            test "$result" = "L2b fixed recovery refused: fixture_directory_unsupported"
+            refuse backup "$workspace" "$zero"
+            test ! -e "$workspace/backup"
+            echo "L2b Linux same-device nested bind refused before backup"
+          )
           # Additional negative cases use small generated fixtures, never the boundary data.
-          for fault in hardlink symlink stale-review manifest-change backup-mode target-conflict state-conflict; do
+          for fault in hardlink symlink stale-review manifest-change backup-mode target-conflict state-conflict backup-hardlink restore-symlink; do
             (
               workspace="$(mktemp -d "$RUNNER_TEMP/docrefactor-l2b-XXXXXXXX")"
               run_recovery prepare "$workspace"
@@ -380,6 +426,12 @@ jobs:
                     backup-mode)
                       chmod 400 "$workspace/backup/data-02.bin"
                       ;;
+                    backup-hardlink)
+                      ln "$workspace/backup/data-02.bin" "$workspace/fixture-backup-alias.bin"
+                      ;;
+                    restore-symlink)
+                      ln -s "$workspace/source" "$workspace/restore"
+                      ;;
                     state-conflict)
                       mkdir -m 700 "$workspace/state"
                       printf 'fictional state marker' > "$workspace/state/marker.txt"
@@ -394,10 +446,20 @@ jobs:
                     test "$(cat "$workspace/restore/fixture-marker.txt")" = 'fictional intervening file'
                     test "$(ls -A "$workspace/restore")" = fixture-marker.txt
                     run_recovery verify-backup "$workspace" "$anchor"
+                  elif [ "$fault" = restore-symlink ]; then
+                    refuse restore "$workspace" "$anchor" "$reviewed"
+                    test -L "$workspace/restore"
+                    test "$(readlink "$workspace/restore")" = "$workspace/source"
+                    test ! -e "$workspace/source/restored.json"
+                    run_recovery verify-backup "$workspace" "$anchor"
+                    test "$(stat -c %h "$workspace/source/fictional.txt")" -eq 1
                   else
                     refuse verify-backup "$workspace" "$anchor"
                     refuse restore "$workspace" "$anchor" "$reviewed"
                     test ! -e "$workspace/restore"
+                    if [ "$fault" = backup-hardlink ]; then
+                      test "$workspace/backup/data-02.bin" -ef "$workspace/fixture-backup-alias.bin"
+                    fi
                     if [ "$fault" = state-conflict ]; then
                       test "$(cat "$workspace/state/marker.txt")" = 'fictional state marker'
                       test "$(ls -A "$workspace/state")" = marker.txt
