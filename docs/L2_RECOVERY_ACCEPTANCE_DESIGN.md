@@ -123,3 +123,5 @@ Next: independently generated non-elevated experiment harness with read-only mou
 ## First Linux vertical slice (CI pending)
 
 PR #56 feasibility passed (job 146783036003). The fixed generated-only roundtrip in scripts/generated_recovery_roundtrip.py exercises actual source-byte backup, distinct restore with independent metadata comparison, wrong approval, existing target, changed backup bytes and interruption before completion. It is not complete L2 acceptance: full multi-file limits, native Windows, remaining A/B/R/T/P cases, general principal/isolation and power-loss boundaries remain open. See DEVELOPMENT_STATUS for exact-head evidence.
+
+PR #57 native fixed Linux roundtrip passed CI 47864457270, job 146786905822. Windows native feasibility witness prepared; full Windows SACL/integrity and read-only source contract, multi-file limits and remaining matrix still open. See DEVELOPMENT_STATUS for exact evidence and limitations.
