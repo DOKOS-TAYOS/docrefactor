@@ -19,13 +19,21 @@ Status: generated-only experiment profile explicitly approved by the maintainer 
  
 Classify access time, status-change time, birth time, directory metadata, ACL inheritance and native resolution explicitly before implementation; do not assume they are reproducible or claim complete preservation. If any required metadata cannot be enumerated or reconstructed without elevation, abstain. A copied security digest is not a reconstructable ACL. The first experiment may therefore reject many files, including all files on an unsupported platform. A platform skip is not acceptance.
 
-**Current scheduling:** [DEVELOPMENT_PLAN.md revision 2.31](DEVELOPMENT_PLAN.md) consolidates recovery closure. The original scope and matrix remain unchanged except for the explicit independent verifier exception below. Native engineering evidence is not complete L2 acceptance.
+**Current scheduling:** [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md) consolidates recovery closure. The original scope and matrix remain unchanged except for the explicit controller exceptions and fixed synthetic durability boundary below. Native engineering evidence is not complete L2 acceptance.
 
 ## Explicit independent test verifier exception (2026-12-07)
 
 On 2026-12-07 the maintainer explicitly accepted the consolidated two-part authorization: (1) independent privileged SACL verification, exclusively read-only on the fixed generated test files; (2) one narrowly supported reversible operation on a synthetic replica after independent L1 and L2 acceptance, without overwrite or real documents. This is not authority for the recovery worker to enable privileges, set SACLs, inspect real files, perform a general source write, activate recovered state or release the product. The second authorization is conditional; implementation/execution of the new L3 operation remains gated.
 
 This exception applies only to the trusted CI controller's read-only observation of its own fixed generated regular files. It may temporarily enable an already assigned SeSecurityPrivilege solely to open READ_CONTROL | ACCESS_SYSTEM_SECURITY on a known identity; restore the prior token state before querying and launching any worker. No privilege assignment, SACL setting or elevation of the recovery worker. The first accepted file profile must have no nonempty SACL or explicit integrity label; independently compare absent/null/empty and applicable flags before backup, after backup and after restore. A missing privilege or unsupported observation blocks the evidence. No arbitrary path input or logging of security descriptors. This exception does not replace the ordinary product rule to abstain when required metadata cannot be enumerated or reconstructed without elevation. A controller's positive fixed-fixture observation does not establish a general non-elevated admission mechanism.
+
+## Additional explicit negative-fixture and durability authorization (2026-12-07)
+
+On 2026-12-07 the maintainer explicitly authorized the proposed controller-only native negative SACL fixture and the process-level durability boundary for the fixed synthetic experiment. This is a narrow exception, not authorization for the worker to set SACLs, grant privileges, process real data, perform L3, or claim production or power-loss durability. The independent L1 report has not yet been received.
+
+The only SACL-setting exception is one audit-only nonempty SACL on one newly generated fixed test file, by the trusted disposable CI controller, using existing assigned authority and restoring the prior token state before observation/worker launch. Refuse before recovery dispatch and retain the generated fixture. No broader SACL mutation, access grant, privilege assignment, arbitrary source path, real data or descriptor logging is authorized.
+
+The accepted synthetic durability boundary is process-level interruption and reconciliation, including native flushes, exclusive publication, independent byte/metadata verification and fail-closed handling of missing/ambiguous completion. Power loss, physical storage faults, remote volumes and anchor persistence across host reboot are excluded from this experiment, not established or waived for production. Remaining required evidence within the profile still gates acceptance; L1 remains independent.
 
 ## Delivery sequence after approval
 

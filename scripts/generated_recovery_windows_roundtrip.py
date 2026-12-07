@@ -67,11 +67,13 @@ class SinglePrivilege(c.Structure):
 
 
 @contextmanager
-def controller_security_read(native: Native) -> Iterator[None]:
-    """Only enable an existing privilege in the trusted fixture controller.
+def controller_security_privilege(native: Native) -> Iterator[None]:
+    """Temporarily enable only existing SeSecurityPrivilege in the controller.
 
-    No worker launch, SACL mutation or filesystem write is allowed inside
-    this scope. Restore the exact prior token state even when opening fails.
+    Callers are limited to opening a known fixture security handle or the
+    separately approved single negative audit-SACL fixture setup. Never
+    launch a worker or write file content in this scope. Restore exact prior
+    token state even when the native operation fails.
     """
     advapi = c.WinDLL("advapi32", use_last_error=True)
     lookup = bind(advapi, "LookupPrivilegeValueW", [w.LPCWSTR, w.LPCWSTR, c.POINTER(Luid)])
@@ -180,13 +182,61 @@ def observe_fixture_sacl(native: Native, workspace: Path, tree: str, relative: s
     with ExitStack() as stack:
         # Open the minimum security handle while privileged; drop the
         # privilege before querying or any subsequent worker launch.
-        with controller_security_read(native):
+        with controller_security_privilege(native):
             handle = native.handle(stack, path, READ_CONTROL | 0x01000000, SHARE_READ)
         require(identity(native, handle) == expected_identity, "sacl_verifier_identity_changed")
         result = empty_sacl_observation(native, handle)
         require(identity(native, handle) == expected_identity
                 and native.label(ordinary) == "no-explicit-label", "sacl_verifier_identity_changed")
         return result
+
+
+def observe_source_sacls(native: Native, workspace: Path,
+                         sources: dict[str, int]) -> dict[str, tuple[str, int, bool]]:
+    require(set(sources) == set(fixture()), "full_sacl_observation_incomplete")
+    return {path: observe_fixture_sacl(native, workspace, "source", path, handle)
+            for path, handle in sources.items()}
+
+
+def install_negative_fixture_sacl(native: Native, workspace: Path,
+                                  ordinary: int) -> None:
+    """Trusted CI controller only; one new fixed fictional file, no path input.
+
+    The maintainer approved exactly this audit-only negative fixture. No
+    access grant, integrity label, product source mutation or worker SACL
+    operation. Leave the fixture intact for disposable-environment disposal.
+    """
+    require(os.environ.get("GITHUB_ACTIONS") == "true"
+            and os.environ.get("DOCREFACTOR_L2_BOUNDARY") == "0",
+            "negative_sacl_ci_only")
+    fixed_workspace(workspace)
+    require({p.name for p in workspace.iterdir()} == {"source"},
+            "negative_sacl_fixture_not_fresh")
+    path = workspace / "source" / "fictional.txt"
+    expected_id = identity(native, ordinary)
+    observe_fixture_sacl(native, workspace, "source", "fictional.txt", ordinary)
+    value, acl, present, defaulted = c.c_void_p(), c.c_void_p(), w.BOOL(), w.BOOL()
+    # One successful-read audit ACE, not a DACL access grant. Non-inheriting.
+    require(bool(native.from_sddl("S:P(AU;SA;0x1;;;WD)", 1, c.byref(value), None)),
+            "negative_sacl_descriptor_invalid")
+    try:
+        require(bool(native.get_sacl(value, c.byref(present), c.byref(acl),
+                                     c.byref(defaulted)))
+                and present.value and acl.value and bool(native.valid_acl(acl))
+                and int.from_bytes(c.string_at(acl, 8)[4:6], "little") == 1,
+                "negative_sacl_descriptor_invalid")
+        with ExitStack() as stack:
+            with controller_security_privilege(native):
+                handle = native.handle(stack, path, READ_CONTROL | 0x01000000, SHARE_READ)
+                require(identity(native, handle) == expected_id,
+                        "negative_sacl_fixture_identity_changed")
+                # SACL_SECURITY_INFORMATION | PROTECTED_SACL_SECURITY_INFORMATION.
+                require(native.set_security(handle, 1, 0x40000008, None, None, None, acl) == 0,
+                        "negative_sacl_fixture_set_failed")
+            require(identity(native, handle) == expected_id,
+                    "negative_sacl_fixture_identity_changed")
+    finally:
+        native.local_free(value)
 
 
 def metadata(native: Native, handle: int) -> dict[str, object]:
@@ -797,7 +847,7 @@ def parent(native: Native, capacity_phase: str | None = None) -> None:
         zero = "0" * 64
         faults = tuple(f"fault-{phase}-{kind}" for phase in ("backup", "restore")
                        for kind in ("short-write", "flush", "timeout"))
-        phases = ("complete", "interrupt-backup", "interrupt-restore", "unsupported-stream",
+        phases = ("complete", "nonempty-sacl", "interrupt-backup", "interrupt-restore", "unsupported-stream",
                       "interrupt-publication", "interrupt-after-publication", "hardlink",
                       "backup-hardlink", "restore-junction",
                       "interrupt-restore-before-publication", "interrupt-restore-after-publication",
@@ -878,10 +928,31 @@ def parent(native: Native, capacity_phase: str | None = None) -> None:
                     # normal and boundary fixtures. Other scenarios remain
                     # negative/engineering-only tests, not admission.
                     sacls = {}
+                    if phase == "nonempty-sacl":
+                        path = "fictional.txt"
+                        install_negative_fixture_sacl(native, workspace, sources[path])
+                        # The exact admission observer used by positive fixtures
+                        # must refuse before any backup or restore worker launch.
+                        try:
+                            observe_source_sacls(native, workspace, sources)
+                        except RuntimeError as exc:
+                            require(str(exc) == "nonempty_sacl_unsupported",
+                                    "unexpected_negative_sacl_refusal")
+                        else:
+                            raise RuntimeError("negative_sacl_not_detected")
+                        with ExitStack() as check:
+                            fd = native.handle(check, workspace / "source" / path, READ)
+                            require(native.compare_fixture(fd, workspace / "source" / path,
+                                                           *known[path]) == expected[path]
+                                    and metadata(native, fd) == meta[path],
+                                    "negative_sacl_fixture_content_or_dacl_changed")
+                        require({p.name for p in workspace.iterdir()} == {"source"},
+                                "negative_sacl_created_output")
+                        native.non_elevated(restricted)
+                        print("L2b Windows native nonempty audit SACL refused before recovery dispatch")
+                        continue
                     if phase in {"complete", "boundary"}:
-                        sacls = {p: observe_fixture_sacl(native, workspace, "source", p, fd)
-                                 for p, fd in sources.items()}
-                        require(set(sacls) == set(known), "full_sacl_observation_incomplete")
+                        sacls = observe_source_sacls(native, workspace, sources)
                     if phase == "capacity-backup":
                         fill_capacity_fixture(native, root, sid)
                         run(phase, approval, exit_code=78)
