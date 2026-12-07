@@ -5,6 +5,7 @@ Separate processes carry exact preview/commit digests through the trusted runner
 """
 from __future__ import annotations
 
+import ctypes as c
 import errno
 import hashlib
 import os
@@ -327,17 +328,37 @@ def fault_stream(fault: str):
     return copy
 
 
-def write_record(stack: ExitStack, parent: int, name: str, record: dict[str, object]) -> str:
+def write_record(stack: ExitStack, parent: int, name: str, record: dict[str, object],
+                 *, interrupt_before: bool = False) -> str:
     raw = encode(record)
-    require(len(raw) <= MAX_RECORD, "manifest_limit")
-    fd = new_file(stack, parent, name)
+    require(len(raw) <= MAX_RECORD and name in {"complete.json", "restored.json"},
+            "manifest_limit")
+    pending = name + ".pending"
+    absent(parent, name)
+    fd = new_file(stack, parent, pending)
     write_all(fd, raw)
     os.fsync(fd)
+    staged = pinned_file(stack, parent, pending)
+    private_file(staged)
+    require(os.path.samestat(os.fstat(fd), os.fstat(staged))
+            and exact_read(staged, len(raw)) == raw, "manifest_reread_failed")
+    os.fsync(parent)
+    if interrupt_before:
+        os.kill(os.getpid(), signal.SIGKILL)
+    # Native same-directory exclusive rename: never replace an intervening
+    # final entry. Unsupported rename semantics block publication.
+    rename = getattr(c.CDLL(None, use_errno=True), "renameat2", None)
+    require(rename is not None, "exclusive_publication_unsupported")
+    rename.argtypes = [c.c_int, c.c_char_p, c.c_int, c.c_char_p, c.c_uint]
+    rename.restype = c.c_int
+    if rename(parent, pending.encode("ascii"), parent, name.encode("ascii"), 1) != 0:
+        raise OSError(c.get_errno(), "exclusive_publication_failed")
     os.fsync(parent)
     reread = pinned_file(stack, parent, name)
     private_file(reread)
     require(os.path.samestat(os.fstat(fd), os.fstat(reread))
-            and exact_read(reread, len(raw)) == raw, "manifest_reread_failed")
+            and exact_read(reread, len(raw)) == raw, "manifest_publication_changed")
+    absent(parent, pending)
     return sha(raw)
 
 
@@ -361,7 +382,8 @@ def preview(workspace: int) -> str:
 
 
 def backup(workspace: int, approval: str, *, interrupt: bool = False,
-           interrupt_publication: bool = False, stall: bool = False) -> str:
+           interrupt_publication: bool = False, interrupt_before: bool = False,
+           stall: bool = False) -> str:
     deadline = time.monotonic() + PHASE_SECONDS
     require(os.listdir(workspace) == ["source"], "workspace_not_fresh")
     with ExitStack() as stack:
@@ -413,7 +435,7 @@ def backup(workspace: int, approval: str, *, interrupt: bool = False,
                   "reservation_revision": source_revision_digest(os.fstat(reservation)),
                   "reservation_size": reserve_size}
         require(time.monotonic() < deadline, "backup_deadline")
-        result = write_record(stack, target, "complete.json", record)
+        result = write_record(stack, target, "complete.json", record, interrupt_before=interrupt_before)
         os.fsync(workspace)
         if interrupt_publication:
             # Completion bytes are present, but the independent controller
@@ -510,6 +532,31 @@ def restore(workspace: int, anchor: str, approval: str, *, interrupt: bool = Fal
         os.fsync(workspace)
 
 
+def check_restored(workspace: int, anchor: str, approval: str) -> None:
+    with ExitStack() as stack:
+        manifest, files, backup_id = verified_backup(stack, workspace, anchor)
+        require(restore_confirmation(anchor, identity(workspace), backup_id, manifest.digest) == approval,
+                "restore_binding_changed")
+        target = private_dir(stack, workspace, "restore")
+        require(identity(target) != backup_id, "restore_destination_alias")
+        expected = fixture()
+        exact_tree(stack, target, set(expected) | {"restored.json"})
+        complete = pinned_file(stack, target, "restored.json")
+        private_file(complete)
+        record = {"version": 2, "backup": anchor, "approval": approval,
+                  "restore": identity(target), "manifest": manifest.digest}
+        require(exact_read(complete, os.fstat(complete).st_size) == encode(record),
+                "independent_restore_record_mismatch")
+        for path, (raw, meta) in expected.items():
+            parent = walk_parent(stack, target, path)
+            restored = pinned_file(stack, parent, path.split("/")[-1])
+            require(not os.path.samestat(os.fstat(restored), os.fstat(files[path][0])),
+                    "restore_alias")
+            assert_native(restored, raw, meta)
+            require(observe_linux_metadata(restored).metadata == meta, "restore_metadata_mismatch")
+    print("L2b Linux independent restored record, exact tree and native metadata verified")
+
+
 def check_offline_source(workspace: int) -> None:
     # Independent test controller has moved the generated source aside;
     # neither backup verification nor restoration uses it.
@@ -569,9 +616,11 @@ def main() -> int:
                 check_offline_source(fd)
             elif command == "preview" and not args:
                 print(preview(fd))
-            elif command in ("backup", "interrupt-backup", "interrupt-publication", "stall-backup") and len(args) == 1:
+            elif command in ("backup", "interrupt-backup", "interrupt-publication",
+                             "interrupt-before-publication", "stall-backup") and len(args) == 1:
                 print(backup(fd, args[0], interrupt=command == "interrupt-backup",
                              interrupt_publication=command == "interrupt-publication",
+                             interrupt_before=command == "interrupt-before-publication",
                              stall=command == "stall-backup"))
             elif command == "restore-preview" and len(args) == 1:
                 print(restore_preview(fd, args[0]))
@@ -599,6 +648,8 @@ def main() -> int:
                     else:
                         raise RuntimeError("invalid_invocation")
                 raise RuntimeError("expected_stream_fault_not_observed")
+            elif command == "check-restored" and len(args) == 2:
+                check_restored(fd, *args)
             elif command == "verify-backup" and len(args) == 1:
                 verified_backup(stack, fd, args[0])
                 print("L2b Linux multi-file backup verified")
