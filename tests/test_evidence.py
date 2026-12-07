@@ -58,6 +58,8 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual([x["status"] for x in out["items"]],
                          ["observed_target", "observed_target", "not_observed"])
         self.assertNotIn("source_path", out["items"][0])
+        with self.assertRaisesRegex(AuditError, "invalid_dependency_page"):
+            dependencies(self.cfg, self.item, include_paths=1)
         named = dependencies(self.cfg, self.item, direction="outgoing", include_paths=True)
         for edge in named["items"][:2]:
             self.assertEqual(edge["source_path"], "engineering/project-a/notes.md")
