@@ -449,7 +449,7 @@ def make_parents(native: Native, stack: ExitStack, root: Path, path: str,
 
 
 def prepare(native: Native, workspace: Path, sid: str, *, extra_stream: bool = False,
-            hardlink: bool = False) -> None:
+            hardlink: bool = False, sparse: bool = False) -> None:
     require(not list(workspace.iterdir()), "workspace_not_empty")
     with ExitStack() as stack:
         root = native.handle(stack, workspace, READ_CONTROL, directory=True)
@@ -469,6 +469,19 @@ def prepare(native: Native, workspace: Path, sid: str, *, extra_stream: bool = F
                     creation, modification = ft(created), ft(modified)
                     require(bool(native.set_time(handle, c.byref(creation), None, c.byref(modification))),
                             'fixture_timestamp_failed')
+                if sparse and path == "fictional.txt":
+                    # Fixed unsupported fixture only; no data deallocation.
+                    # FSCTL_SET_SPARSE sets the attribute without an input buffer.
+                    kernel = c.WinDLL("kernel32", use_last_error=True)
+                    control = bind(kernel, "DeviceIoControl",
+                                   [w.HANDLE, w.DWORD, c.c_void_p, w.DWORD,
+                                    c.c_void_p, w.DWORD, c.POINTER(w.DWORD), c.c_void_p])
+                    returned = w.DWORD()
+                    require(bool(control(handle, 0x000900C4, None, 0, None, 0,
+                                         c.byref(returned), None))
+                            and bool(native.stat(handle).attributes & 0x200),
+                            "sparse_fixture_unavailable")
+                    require(bool(native.flush(handle)), "sparse_fixture_flush_failed")
                 if hardlink and path == "fictional.txt":
                     # Alias outside the selected source, still inside private fixture workspace.
                     os.link(source / path, workspace / "fixture-alias")
@@ -771,9 +784,9 @@ def worker(native: Native, mode: str, workspace: Path, args: list[str]) -> None:
         token = native.token(stack)
         native.non_elevated(token)
         sid = native.user_sid(token)
-        if mode in ("prepare", "prepare-ads", "prepare-hardlink") and not args:
+        if mode in ("prepare", "prepare-ads", "prepare-hardlink", "prepare-sparse") and not args:
             prepare(native, workspace, sid, extra_stream=mode == "prepare-ads",
-                    hardlink=mode == "prepare-hardlink")
+                    hardlink=mode == "prepare-hardlink", sparse=mode == "prepare-sparse")
         elif mode in ("backup", "interrupt-backup", "interrupt-publication",
                       "interrupt-after-publication", "stall-backup") and len(args) == 1:
             prove_sacl_access_denied(native, workspace)
@@ -847,9 +860,9 @@ def parent(native: Native, capacity_phase: str | None = None) -> None:
         zero = "0" * 64
         faults = tuple(f"fault-{phase}-{kind}" for phase in ("backup", "restore")
                        for kind in ("short-write", "flush", "timeout"))
-        phases = ("complete", "nonempty-sacl", "interrupt-backup", "interrupt-restore", "unsupported-stream",
+        phases = ("complete", "nonempty-sacl", "interrupt-backup", "interrupt-restore", "unsupported-stream", "unsupported-sparse",
                       "interrupt-publication", "interrupt-after-publication", "hardlink",
-                      "backup-hardlink", "restore-junction",
+                      "backup-hardlink", "restore-junction", "changed-workspace",
                       "interrupt-restore-before-publication", "interrupt-restore-after-publication",
                       "manifest-change", "directory-dacl-change", "data-dacl-change",
                       "target-conflict", "state-conflict", "stale-review", "stall-backup", "stall-restore",
@@ -883,6 +896,26 @@ def parent(native: Native, capacity_phase: str | None = None) -> None:
                     run("backup", zero, exit_code=1)
                     require(not (workspace / "backup").exists(), "hardlink_created_backup")
                     print("L2b Windows source hardlink refused before backup")
+                    continue
+                if phase == "unsupported-sparse":
+                    run("prepare-sparse")
+                    path = workspace / "source" / "fictional.txt"
+                    require(bool(path.lstat().st_file_attributes & 0x200)
+                            and path.read_bytes() == known["fictional.txt"][0],
+                            "sparse_fixture_unconfirmed")
+                    with ExitStack() as check:
+                        try:
+                            source_context(native, workspace, check, sid)
+                        except RuntimeError as exc:
+                            require(str(exc) == "file_profile_unsupported",
+                                    "sparse_refusal_unconfirmed")
+                        else:
+                            raise RuntimeError("sparse_fixture_not_detected")
+                    run("backup", zero, exit_code=1)
+                    require(not (workspace / "backup").exists()
+                            and path.read_bytes() == known["fictional.txt"][0],
+                            "sparse_refusal_modified_fixture")
+                    print("L2b Windows native sparse attribute refused before backup")
                     continue
                 if phase == "unsupported-stream":
                     run("prepare-ads")
@@ -1058,6 +1091,33 @@ def parent(native: Native, capacity_phase: str | None = None) -> None:
                     run("restore", anchor, reviewed, exit_code=1)
                     require(not (workspace / "restore").exists(), "changed_backup_created_restore")
                     print("L2b Windows " + phase + " refused before restore")
+                    continue
+                if phase == "changed-workspace":
+                    other = Path(tempfile.mkdtemp(prefix="docrefactor-l2b-win-", dir=root))
+                    with ExitStack() as check:
+                        parent = native.handle(check, other, READ_CONTROL | WRITE_DAC, directory=True)
+                        native.dacl(parent, private_dacl(sid))
+                        native.require_dacl(parent, private_dacl(sid))
+                        require(identity(native, parent) != expected_record["workspace"],
+                                "workspace_replacement_identity_unconfirmed")
+                        (workspace / "backup").rename(other / "backup")
+                        try:
+                            verified(native, check, other, anchor, sid)
+                        except RuntimeError as exc:
+                            require(str(exc) == "manifest_workspace_changed",
+                                    "workspace_replacement_refusal_unconfirmed")
+                        else:
+                            raise RuntimeError("workspace_replacement_not_detected")
+                    native.launch(restricted, "verify", other, script=SCRIPT,
+                                  args=(anchor,), expected_exit=1)
+                    native.launch(restricted, "restore", other, script=SCRIPT,
+                                  args=(anchor, reviewed), expected_exit=1)
+                    require(not (other / "restore").exists()
+                            and not (workspace / "restore").exists()
+                            and (other / "backup" / "complete.json").is_file()
+                            and (workspace / "source-offline" / "fictional.txt").is_file(),
+                            "workspace_replacement_modified_fixture")
+                    print("L2b Windows changed workspace identity refused before restore")
                     continue
                 if phase == "backup-hardlink":
                     backup_file = workspace / "backup" / "data-02.bin"

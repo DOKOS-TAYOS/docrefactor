@@ -379,7 +379,7 @@ jobs:
             echo "L2b Linux same-device nested bind refused before backup"
           )
           # Additional negative cases use small generated fixtures, never the boundary data.
-          for fault in hardlink symlink stale-review manifest-change backup-mode target-conflict state-conflict backup-hardlink restore-symlink; do
+          for fault in hardlink symlink stale-review manifest-change backup-mode target-conflict state-conflict backup-hardlink restore-symlink changed-workspace; do
             (
               workspace="$(mktemp -d "$RUNNER_TEMP/docrefactor-l2b-XXXXXXXX")"
               run_recovery prepare "$workspace"
@@ -426,6 +426,11 @@ jobs:
                     backup-mode)
                       chmod 400 "$workspace/backup/data-02.bin"
                       ;;
+                    changed-workspace)
+                      other="$(mktemp -d "$RUNNER_TEMP/docrefactor-l2b-XXXXXXXX")"
+                      # Controller relocates only the generated completed backup.
+                      mv "$workspace/backup" "$other/backup"
+                      ;;
                     backup-hardlink)
                       ln "$workspace/backup/data-02.bin" "$workspace/fixture-backup-alias.bin"
                       ;;
@@ -446,6 +451,16 @@ jobs:
                     test "$(cat "$workspace/restore/fixture-marker.txt")" = 'fictional intervening file'
                     test "$(ls -A "$workspace/restore")" = fixture-marker.txt
                     run_recovery verify-backup "$workspace" "$anchor"
+                  elif [ "$fault" = changed-workspace ]; then
+                    rc=0
+                    result="$(run_recovery verify-backup "$other" "$anchor" 2>&1)" || rc=$?
+                    test "$rc" -eq 1
+                    test "$result" = "L2b fixed recovery refused: manifest_workspace_changed"
+                    refuse restore "$other" "$anchor" "$reviewed"
+                    test ! -e "$other/restore"
+                    test ! -e "$workspace/restore"
+                    test -f "$other/backup/complete.json"
+                    test -f "$workspace/source/fictional.txt"
                   elif [ "$fault" = restore-symlink ]; then
                     refuse restore "$workspace" "$anchor" "$reviewed"
                     test -L "$workspace/restore"
@@ -590,6 +605,24 @@ jobs:
                   test ! -e "$host_workspace/backup"
                   echo "L2b Linux foreign-device nested mount refused before backup"
                 )
+                # Bind the actual complete generated source tree from the image,
+                # not an empty placeholder; refuse the root device itself.
+                (
+                  export RUNNER_TEMP="$(dirname "$image")"
+                  host_workspace="$(mktemp -d "$RUNNER_TEMP/docrefactor-l2b-XXXXXXXX")"
+                  mkdir -m 700 "$host_workspace/source"
+                  sudo mount --bind "$workspace/source" "$host_workspace/source"
+                  trap 'sudo umount "$host_workspace/source"' EXIT
+                  sudo mount -o remount,bind,ro "$host_workspace/source"
+                  test "$(stat -c %d "$host_workspace")" != "$(stat -c %d "$host_workspace/source")"
+                  rc=0
+                  result="$(run_recovery preview "$host_workspace" 2>&1)" || rc=$?
+                  test "$rc" -eq 1
+                  test "$result" = "L2b fixed recovery refused: source_device_changed"
+                  refuse backup "$host_workspace" "$zero"
+                  test ! -e "$host_workspace/backup"
+                  echo "L2b Linux foreign-device source root refused before backup"
+                )
               fi
               approval="$(run_recovery preview "$workspace")"
               if [ "$phase" = restore ]; then
@@ -645,6 +678,27 @@ jobs:
             refuse backup "$workspace" "$zero"
             test ! -e "$workspace/backup"
             echo "L2b Linux additional xattr refused before backup"
+          )
+          # Same logical length but physically sparse unsupported fixture.
+          (
+            workspace="$(mktemp -d "$RUNNER_TEMP/docrefactor-l2b-XXXXXXXX")"
+            run_recovery prepare "$workspace"
+            file="$workspace/source/nested/a/b/c/d/e/f/deep.bin"
+            size="$(stat -c %s "$file")"
+            truncate -s 0 "$file"
+            truncate -s "$size" "$file"
+            test "$(stat -c %s "$file")" -eq "$size"
+            test "$(( $(stat -c %b "$file") * 512 ))" -lt "$size"
+            sudo mount --bind "$workspace/source" "$workspace/source"
+            trap 'sudo umount "$workspace/source"' EXIT
+            sudo mount -o remount,bind,ro "$workspace/source"
+            rc=0
+            result="$(run_recovery preview "$workspace" 2>&1)" || rc=$?
+            test "$rc" -eq 1
+            test "$result" = "L2b fixed recovery refused: source_metadata_unconfirmed"
+            refuse backup "$workspace" "$zero"
+            test ! -e "$workspace/backup"
+            echo "L2b Linux sparse file refused before backup"
           )
 
 
