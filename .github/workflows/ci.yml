@@ -363,6 +363,38 @@ jobs:
               echo "L2b Linux additional refusal: $fault"
             )
           done
+          for phase in backup restore; do
+            for fault in short-write flush timeout; do
+              (
+                workspace="$(mktemp -d "$RUNNER_TEMP/docrefactor-l2b-XXXXXXXX")"
+                run_recovery prepare "$workspace"
+                sudo mount --bind "$workspace/source" "$workspace/source"
+                trap 'sudo umount "$workspace/source"' EXIT
+                sudo mount -o remount,bind,ro "$workspace/source"
+                approval="$(run_recovery preview "$workspace")"
+                rc=0
+                if [ "$phase" = backup ]; then
+                  run_recovery "fault-backup-$fault" "$workspace" "$approval" || rc=$?
+                  test "$rc" -eq 76
+                  test -f "$workspace/backup/data-01.bin"
+                  test ! -e "$workspace/backup/complete.json"
+                  refuse verify-backup "$workspace" "$zero"
+                  refuse restore-preview "$workspace" "$zero"
+                  test ! -e "$workspace/restore"
+                else
+                  anchor="$(run_recovery backup "$workspace" "$approval")"
+                  reviewed="$(run_recovery restore-preview "$workspace" "$anchor")"
+                  run_recovery "fault-restore-$fault" "$workspace" "$anchor" "$reviewed" || rc=$?
+                  test "$rc" -eq 76
+                  test -f "$workspace/restore/fictional.txt"
+                  test ! -e "$workspace/restore/restored.json"
+                  refuse restore "$workspace" "$anchor" "$reviewed"
+                  run_recovery verify-backup "$workspace" "$anchor"
+                fi
+                echo "L2b Linux incomplete fault-$phase-$fault verified"
+              )
+            done
+          done
           (
             export DOCREFACTOR_L2_BOUNDARY=1
             workspace="$(mktemp -d "$RUNNER_TEMP/docrefactor-l2b-XXXXXXXX")"
