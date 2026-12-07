@@ -27,6 +27,9 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: python -m pip install .
       - run: python -m unittest discover -s tests -v
+      - name: Generated-only Windows native recovery feasibility witness
+        if: runner.os == 'Windows' && matrix.python == '3.12'
+        run: python scripts/generated_recovery_windows_probe.py
       - run: python -m docrefactor.detector_comparison
       - run: python -m docrefactor.family_benchmark
       - run: python -m docrefactor.pii_benchmark
