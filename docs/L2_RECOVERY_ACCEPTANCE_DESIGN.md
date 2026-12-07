@@ -148,21 +148,21 @@ This ledger classifies evidence, not phase acceptance. The fixed CI-only generat
 |---|---|---|
 | A01 | Native fixed and 32-file/64-MiB roundtrips, independent expected bytes/metadata | Full required metadata including Windows SACL/integrity and independently enforced scope/rights |
 | A02 | Fixed scope/retention, exact digest checks, pure admission evaluator | Independent operational purpose, grant, retention and principal authority; no generic writer |
-| A03 | Wrong digests, Linux stale review, pure binding cases | Native changed Windows revision and all relevant policy/identity bindings |
+| A03 | Wrong digests, Linux stale review, Windows replacement-source stale approval, pure binding cases | Remaining native policy/identity and changed-revision evidence |
 | A04 | Linux hardlink/symlink, Windows hardlink, native handle/mount/reparse checks | Remaining native reparse, cross-device, same-device external alias evidence |
 | A05 | Exclusive fixed target, protected DACL/mode, absence checks | Independent destination provenance, disjointness and effective rights for full profile |
 | A06 | Linux xattr, Windows ADS and DACL refusal; native flags/layout and metadata checks | Full SACL/integrity, unsupported native attributes and effective rights matrix |
-| A07 | Exact maximum limits, pure overflow cases, native allocation, injected deadline | Actual capacity denial and external watchdog kill/reap evidence |
+| A07 | Exact maximum limits, pure overflow, native allocation, both capacity refusals and watchdog kill/reap on both OS | General quota/other-process consumption and storage guarantees outside the fixed isolated fixture |
 | B01 | Repeated source identity/revision and bytes checks; stale review | Controlled source-change-during-stream evidence or proof that isolation excludes it |
 | B02 | Actual process exits and native partial-write/injected flush failures | Remaining specific native failure boundaries and reconciliation |
-| B03 | Actual before/after publication interruptions; missing external anchor refuses | Defined durable commit/reconciliation guarantees, including ancestor namespace and storage limits |
+| B03 | Actual before/after backup publication interruptions; exclusive staged publication, file flush and Linux directory flush; missing external anchor refuses | Restore publication interruption pending CI; ancestor namespace, anchor persistence and storage durability limits remain explicit |
 | B04 | Modified data, manifest, mode/DACL, invalid anchor refusals | Remaining replacement/alias and native metadata cases |
 | R01 | Isolated source-independent multi-file restore and exact independent checks | All required native metadata, authority and verified isolation |
 | R02 | Preexisting/intervening destination preserved | Remaining ancestor identity, alias and concurrent creation evidence |
-| R03 | Reconstructable supported Linux metadata and observed Windows descriptor/timestamps | Explicit metadata reconstruction denial and unsupported-class handling |
+| R03 | Reconstructable supported Linux metadata and observed Windows descriptor/timestamps; injected timestamp reconstruction refusal on both OS | Unsupported-class/effective-right evidence; no general positive admission |
 | R04 | Abrupt exits and targeted stream faults during restore, no blind retry | Remaining publication/metadata fault boundaries |
-| R05 | Independent byte and native metadata comparison | Independent mismatched-metadata failure and complete metadata coverage |
-| R06 | Fixed distinct restore only; no original/state writer | Native alias and prohibited destination coverage |
+| R05 | Independent byte/native metadata comparison; mismatched restored metadata with unchanged bytes refused on both OS | Complete required metadata coverage, especially unsupported native classes |
+| R06 | Fixed distinct restore only; synthetic state presence refused and marker preserved on both OS | Remaining native alias evidence (next increment pending CI); no original/state writer authorized |
 | T01 | Private incomplete outputs retained; no cleanup API | Actual retention authority and independent disposal/absence-of-automatic-deletion evidence |
 | P01 | Sanitized fixed categories, no artifact upload or product network dispatch | Independent diagnostic/argument/egress inspection across all paths |
 
@@ -197,3 +197,9 @@ PR #71 exact head `682dbccfb346af852d3c20de8416e8c68547e7cf` passed CI 479135314
 This increment adds a Linux write-open probe on the mounted read-only fixture (no write or truncation), independent metadata-mismatch refusals with unchanged generated restored bytes on both OS, and refusal when a synthetic state marker appears before restoration, preserving that marker. Exact-head CI is pending; no local native execution claimed. No source mutation, privilege grant, SACL setting, new dependency or public writer. Remaining unsupported metadata/alias/effective-right evidence and independent L1 still gate L3.
 
 **Durability boundary for the fixed experiment:** successful native file flushes, reread and exclusive same-directory publication establish an observed process-level result on the hosted local filesystem. Linux also flushes the affected directories and workspace. Windows observes directory flush availability separately; it does not establish a durable ancestor namespace or storage-device guarantee. Independent anchor and exact tree/metadata reconciliation are mandatory after process interruption; absent or ambiguous completion remains unusable, and incomplete files remain private. Sudden power loss, storage faults, reboot persistence of the independent anchor, remote volumes and arbitrary concurrent writers are not established. These limits are blockers for any profile requiring such guarantees, not permission to waive them.
+
+### PR #72 verified residual refusals and grouped alias/publication increment
+
+PR #72 exact head `073e8e5c20a2126530b74424d6ef2964aa01d1b4` passed CI 47916777917 (12/12) and was squash-merged at `ec0b7981e6031745878a1f054634adc971d0a284`. Linux job 146968717964 confirmed actual EROFS source write-open refusal, independent restored metadata mismatch with unchanged bytes, state conflict, both capacity refusals and boundary recovery. Windows job 146968718096 confirmed independent metadata mismatch, preserved state marker, both capacity refusals and boundary recovery. Post-integration CI 47921141457 was in progress at preparation of this increment.
+
+Grouped remaining native alias/publication witnesses: Linux same-device nested bind and restore symlink; both platforms hardlinked backup data and actual before/after restore record publication termination; Windows restore junction to original source-offline. Require retained original/backup or alias evidence and refusal of blind retry; no positive restore acceptance merely because the final record exists. All new witnesses pending exact-head CI. No product writer, SACL setting, new privilege or dependency.
