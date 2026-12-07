@@ -277,6 +277,16 @@ Object.assign(words.es,{
   taxonomyStartHint:"Carga la taxonomía para definir categorías y preferencias de nombres antes de preparar un borrador.",
   planStartHint:"Carga el borrador para asignar categorías a carpetas, previsualizar cambios y comparar estructuras."
 });
+Object.assign(words.en,{
+  planOutgoingCoverage:"Outgoing reference coverage",plan_coverage_not_observed:"No saved observation",
+  plan_coverage_reference_not_evaluated:"References not evaluated",plan_coverage_reference_truncated:"Limited Markdown references, truncated",
+  plan_coverage_limited_reference_observed:"Limited Markdown observation, not complete"
+});
+Object.assign(words.es,{
+  planOutgoingCoverage:"Cobertura de referencias salientes",plan_coverage_not_observed:"Sin observación guardada",
+  plan_coverage_reference_not_evaluated:"Referencias no evaluadas",plan_coverage_reference_truncated:"Referencias Markdown limitadas, truncadas",
+  plan_coverage_limited_reference_observed:"Observación Markdown limitada, no completa"
+});
 export function translateKey(language, key) {
   return words[language]?.[key] || key;
 }
