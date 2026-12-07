@@ -100,3 +100,10 @@ PR #37 accepted at 4f2b1dccf6719b63c4857952486deee0cbac22fe (push 47815986330, P
 ## L1 consolidation and next gate (revision 2.25)
 
 L1 engineering remediation is consolidated through PR #37; L1 operator acceptance remains OPEN. Compare the actual rendered interfaces and execute the renewed independent synthetic journey in OPERATOR_GUIDE_ES.md before additional speculative UI features. If the operator reports a reproducible defect, prioritize its correction. While waiting for independent evidence, only design L2 admission/restoration tests; see L2_RECOVERY_ACCEPTANCE_DESIGN.md. No source-file backup, retention, restoration, executor, actual model or provider capability is authorized by this design. L2/L3 implementation gates are unchanged.
+
+
+## Current L1/L2 checkpoint (revision 2.26, 2026-12-07)
+
+PR #38 merged at `21196cd879e9898b49700bf57885cca46a31c67f`; its exact-head CI passed 18/18 jobs at `9bd6eb3bb38f2093d48709181eddc2b7335a607c` (run 47820124601). PR #33 merged at `14b66e6136eea2f68c0941bd55a041776e7ff03f`; exact-head CI, distribution and synthetic research passed 12/12, 2/2 and 6/6 jobs respectively, and the same three workflows passed on the main push. These checks validate engineering and workflow changes; they do not constitute independent L1 acceptance.
+
+L1 operator acceptance remains OPEN pending the local rendered comparison and renewed synthetic journey in OPERATOR_GUIDE_ES.md. L2_RECOVERY_ACCEPTANCE_DESIGN.md remains a proposed test design only. Do not implement source-content backup or restoration until the L1 report is received and the recovery purpose, persistence, retention, destination isolation, rights and platform metadata profile are explicitly agreed. L3 execution remains separately gated.
