@@ -1,6 +1,6 @@
-# DocRefactor development plan, revision 2.36
+# DocRefactor development plan, revision 2.37
 
-**Date:** 2026-12-07. Active engineering delivery plan; not release, deployment or new capability authorization.
+**Date:** 2026-12-08. Active engineering delivery plan; not release, deployment or new capability authorization.
 
 ## 1. Authority and current baseline
 
@@ -40,7 +40,11 @@ The maintainer requested fewer rounds, less redundant work and fewer human pause
 
 Batch ordinary design decisions, debugging, test runs, documentation and authorized integration. Do not ask for routine permission to continue; use a single consolidated human checkpoint for independent evidence and genuinely new capability authorization, not for individual PRs. P1 must still be independently accepted before L3, and no new privilege, source operation, model, retention or release authority can be inferred from this scheduling change. If an indispensable gate cannot be satisfied, state the specific blocker instead of manufacturing further side work. Never substitute automated checks for independent operator acceptance. Complete existing approved work in a coherent PR before requesting the checkpoint; record pending CI honestly.
 
-## 4. Active L2b milestone: native recovery closure
+## 4. Active round 1 checkpoint: repair independently observed L1 usability blocker
+
+The 2026-12-08 independent operator reached step 3 of the synthetic demo but could not discover the classification/placement workflow. Initial installation and verifier succeeded; step 3 is incomplete and steps 4–7 and final fingerprint are not accepted. This is a material P1 blocker, not optional cosmetic work. Prioritize a coherent frontend redesign against the Marketing Web Analytics reference: clear task order, contextual actions, compact icon controls and progressive technical detail, expandable outline and visual map, structured category/destination editors, and paired historical projections. Preserve all exact-preview and confirmation/security contracts. Exercise the end-to-end synthetic journey in Chromium, then repeat independent L1. No further speculative recovery tests while this blocker is unresolved.
+
+### L2b recovery status
 
 The maintainer approved the specific generated-only profile on 2026-12-07: max 32 files, 16 MiB per file, 64 MiB total, eight components, 60-second cooperative phase and 120-second external watchdog; non-elevated worker, independently read-only source, new private disjoint destinations, fixture lifetime retention, no real data, automatic deletion or active state replacement. The proposal and acceptance matrix govern all required metadata, effective rights, isolation, allocation/capacity, integrity and native durability. L1 acceptance and the conditional L3 authorization remain separate.
 
@@ -48,7 +52,9 @@ The maintainer approved the specific generated-only profile on 2026-12-07: max 3
 
 **Consolidated round 1 checkpoint:** PRs #69–74 passed actual native capacity/watchdog, full-descriptor observation of fixed empty/absent/null SACL state, nonempty audit SACL refusal before dispatch, exclusive backup/restore publication interruptions, restored metadata mismatch refusal, state exclusion, source write-open denial and native alias refusals including a foreign-device nested mount. PR #74 exact-head CI 47923876424 (12/12). The maintainer agreed process-level durability only for the synthetic experiment; no production or power-loss claim. See [consolidated checkpoint](L2_RECOVERY_ACCEPTANCE_DESIGN.md#consolidated-round-1-checkpoint-2026-12-07).
 
-The post-#74 scope review identified a missing same-device check at the Linux source root. The grouped correction also exercises unsupported native sparse metadata and completed-backup replay under a different workspace identity on both OS. Exact-head CI pending. Review the remaining fixed-profile evidence after CI; do not generate speculative micro-increments or repeat passed scenarios beyond required regression CI. Independent L1 operator report (Spanish guide section 5) remains indispensable and has not been received. Do not start L3 until independent L1/L2 acceptance and all applicable prerequisites are met; existing conditional authorization covers only the narrow synthetic replica operation. No general-purpose backup system or new authority.
+PR #75 and integrated main `26a6dd5606a69abbaf740c4a28da1ad23a6c9623` passed exact-head CI 47925896609 (12/12) and research 47925898043 (6/6), post-integration CI 47926874902 (12/12) and research 47926874762 (6/6). Native Linux foreign-device root, sparse and changed-workspace refusal, and Windows sparse and changed-workspace refusal passed. Remaining applicable L2 acceptance obligations still open; no production or L3 authority.
+
+The grouped L1 usability correction is now the next bounded deliverable; exact-head CI and independent re-evaluation are pending. Do not start L3 until independent L1/L2 acceptance and all applicable prerequisites are met; existing conditional authorization covers only the narrow synthetic replica operation. No general-purpose backup system or new authority.
 
 ## 5. Beyond the local pilot
 
