@@ -123,3 +123,7 @@ En Explorar, con el mapa visual y una ventana de más de 1000 píxeles, usa el c
 ### Zoom y desplazamiento del mapa
 
 Usa el deslizador, los botones o Ctrl + rueda sobre el mapa para ajustar el tamaño entre 50% y 150% en pasos de 5 puntos. Arrastra el fondo con el ratón para desplazar el lienzo sin seleccionar tarjetas; el desplazamiento nativo y por teclado sigue disponible. Restablecer tamaño vuelve al 100% y al origen del desplazamiento. No modifica el inventario ni sus límites. Validación pendiente.
+
+### Tema claro y oscuro
+
+El selector Tema de la cabecera permite cambiar entre claro y oscuro tanto en auditoría como en la configuración inicial. Los mapas mantienen sus fondos y colores de ramas para conservar la distinción de relaciones. El cambio no altera datos, selección, filtros ni permisos; es exclusivamente visual. La elección permanece en la página, no se almacena y vuelve a claro al recargar. CI y evaluación visual independiente pendientes.

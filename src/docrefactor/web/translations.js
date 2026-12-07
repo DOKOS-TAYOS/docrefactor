@@ -263,6 +263,8 @@ Object.assign(words.en,{
 Object.assign(words.es,{
   mapZoom:"Zoom del mapa",mapNavigationHint:"Arrastra el fondo para desplazarte, o usa las barras y el teclado. Ctrl + rueda cambia el zoom del mapa."
 });
+Object.assign(words.en,{themeLabel:"Theme",themeLight:"Light",themeDark:"Dark"});
+Object.assign(words.es,{themeLabel:"Tema",themeLight:"Claro",themeDark:"Oscuro"});
 export function translateKey(language, key) {
   return words[language]?.[key] || key;
 }
