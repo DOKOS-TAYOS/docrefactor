@@ -27,6 +27,7 @@
     <div id="workspace" hidden>
       <div class="toolbar">
         <div class="safe" data-t="safe">Read-only source · no cloud · no deletion</div>
+        <label class="workspace-source"><span data-t="source">Source</span> <select id="root"></select></label>
         <button id="logout" class="secondary" data-t="logout">Sign out</button>
       </div>
       <nav class="workspace-nav" aria-label="Workspace sections" id="workspace-nav">
@@ -39,6 +40,7 @@
         <button type="button" class="secondary" data-jump="ask-title" data-t="askTitle"></button>
         <button type="button" class="secondary" data-jump="history-title" data-t="historyTitle"></button>
         <button type="button" class="secondary" data-jump="policies-title" data-t="policiesTitle"></button>
+        <button type="button" class="secondary" id="all-sections" data-t="allSections">All sections</button>
       </nav>
       <section class="panel">
         <div class="heading">
@@ -71,7 +73,10 @@
       </section>
       <section class="panel">
         <div class="heading"><h2 id="explore-title" tabindex="-1" data-t="explore">Explore</h2>
-          <label><span data-t="source">Source</span> <select id="root"></select></label>
+          <div class="actions explore-modes">
+            <button type="button" id="map-mode" class="secondary" aria-pressed="true" data-t="mapVisual">Visual map</button>
+            <button type="button" id="list-mode" class="secondary" aria-pressed="false" data-t="mapList">File list</button>
+          </div>
         </div>
         <div class="toolbar">
           <button id="up" class="secondary" data-t="up">Up</button>
@@ -83,6 +88,8 @@
             <button id="clear" type="button" class="secondary" data-t="clear">Clear</button>
           </form>
         </div>
+        <details id="explore-diagnostics">
+          <summary data-t="mapDiagnostics">Source and directory diagnostics</summary>
         <div class="actions"><button id="source-status-load" class="secondary" data-t="loadSourceStatus">Check source identity</button><button id="scoped-report-load" class="secondary" data-t="loadScopedReport">Load directory report</button></div>
         <p id="scoped-report-result" class="sub" role="status"></p>
         <p id="scoped-report-note" class="sub" data-t="scopedReportHint" hidden>Historical subtree totals include the selected directory; status describes the whole inventory. ACL and content not scanned. In search mode, totals cover the selected source.</p>
@@ -94,11 +101,45 @@
         <div class="table-wrap"><table><thead><tr><th data-t="name">Name</th><th data-t="issueCategory">Issue</th></tr></thead><tbody id="issue-results"></tbody></table></div>
         <button id="issue-more" class="secondary" data-t="more" hidden>Load more</button>
         <p id="format-capabilities" class="sub"></p>
-        <div class="table-wrap">
-          <table><thead><tr><th data-t="name">Name</th><th data-t="kind">Type</th><th data-t="size">Bytes</th><th data-t="analysisAction">Analysis</th></tr></thead>
-          <tbody id="entries"></tbody></table>
+        </details>
+        <div class="explore-layout">
+          <div class="explore-main">
+            <div id="map-panel">
+              <div class="map-tools">
+                <strong data-t="mapVisual">Visual map</strong>
+                <span id="map-count" class="sub" role="status"></span>
+                <button type="button" id="map-smaller" class="secondary" data-t="mapSmaller">Smaller</button>
+                <button type="button" id="map-larger" class="secondary" data-t="mapLarger">Larger</button>
+                <button type="button" id="map-reset" class="secondary" data-t="mapReset">Reset size</button>
+              </div>
+              <p class="sub" data-t="mapHint">Expand folders and select a document to inspect. Connectors are containment only; colors distinguish branches, not risk. Historical inventory, not live coverage.</p>
+              <div id="map-canvas" class="map-canvas" data-scale="normal" tabindex="0" role="region" aria-label="Visual document map">
+                <div id="map-tree"></div>
+              </div>
+              <p id="map-notice" class="sub" role="status"></p>
+            </div>
+            <div id="list-panel">
+              <div class="table-wrap">
+                <table><thead><tr><th data-t="name">Name</th><th data-t="kind">Type</th><th data-t="size">Bytes</th><th data-t="analysisAction">Analysis</th></tr></thead>
+                <tbody id="entries"></tbody></table>
+              </div>
+              <button id="more" class="secondary" data-t="more" hidden>Load more</button>
+            </div>
+          </div>
+          <aside id="explore-inspector" aria-labelledby="inspector-title">
+            <div id="map-selection" class="inspector-card">
+              <h3 id="inspector-title" data-t="mapInspector">Document inspector</h3>
+              <p id="map-selection-empty" class="sub" data-t="mapChoose">Select a folder or document in the map.</p>
+              <div id="map-selection-detail" hidden>
+                <strong id="map-selection-name" class="context-text"></strong>
+                <p id="map-selection-path" class="path"></p>
+                <p id="map-selection-meta" class="sub"></p>
+                <div id="map-selection-actions" class="actions"></div>
+              </div>
+            </div>
+            <div id="explore-results"></div>
+          </aside>
         </div>
-        <button id="more" class="secondary" data-t="more" hidden>Load more</button>
       </section>
       <section class="panel" id="batch-panel">
         <h2 id="batch-title" tabindex="-1" data-t="batchTitle">Extraction batches</h2>

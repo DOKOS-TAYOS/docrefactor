@@ -75,3 +75,9 @@ Devuelve únicamente el resumen siguiente, sin rutas ni tokens ni capturas con i
 - ¿Se entiende que una inspección o un borrador no autorizan mover archivos?
 
 Si todo funciona, registra el resultado antes de considerar una segunda evaluación sobre una copia preparada estática, expresamente autorizada y protegida por el SO. No uses el simple atributo de solo lectura como prueba de que el proceso no puede modificar, crear o eliminar entradas. No se autoriza esa segunda evaluación ni la ejecución de movimientos mediante esta guía.
+
+## Interfaz visual (incremento 2.24, validación pendiente)
+
+Explorar abre el mapa visual. Despliega carpetas mediante las tarjetas, selecciona un documento para mostrar sus acciones en el inspector y usa Lista de archivos para la tabla paginada. Los conectores solo representan pertenencia a carpetas; los colores identifican ramas, no riesgos. La búsqueda muestra resultados planos. Todas las secciones conserva la presentación completa; los diagnósticos se despliegan bajo demanda. Sigue sin haber operaciones de movimiento autorizadas. Repite la evaluación independiente tras la validación del incremento y compara con el visor de Marketing Web Analytics.
+
+En Windows, si el lanzador de consola falla, utiliza `python -m docrefactor` en el entorno virtual y ejecuta el servidor en una terminal interactiva. El informe L1 no contiene el error exacto, por lo que su causa no está diagnosticada.

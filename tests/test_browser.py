@@ -30,7 +30,7 @@ except ModuleNotFoundError as error:
 @unittest.skipIf(sync_playwright is None, "optional browser test dependencies not installed")
 class BrowserTests(unittest.TestCase):
     @contextmanager
-    def browser_case(self, *, active=True, two_roots=False, dismiss_confirmations=False, setup_mode=False, issue_fixture=False):
+    def browser_case(self, *, active=True, two_roots=False, dismiss_confirmations=False, setup_mode=False, issue_fixture=False, map_fixture=False):
         with tempfile.TemporaryDirectory() as temp:
             workspace = Path(temp).resolve() / "workspace"
             initialize(workspace, synthetic=True)
@@ -62,6 +62,11 @@ operation="scan"
 kind="extension"
 pattern=".secret"
 """)
+            if map_fixture:
+                folder = workspace / "copy" / "large-fictional-folder"
+                folder.mkdir()
+                for index in range(205):
+                    (folder / f"document-{index:03d}.txt").write_text("fictional map entry", encoding="utf-8")
             config = load_config(config_path)
             if setup_mode:
                 pass
@@ -126,11 +131,89 @@ pattern=".secret"
                     process.kill()
                     process.wait(timeout=5)
 
-    def login(self, page, token: str) -> None:
+    def login(self, page, token: str, *, focused=False) -> None:
         expect(page.locator("#login")).to_be_visible()
         page.locator("#token").fill(token)
         page.get_by_role("button", name="Sign in").click()
         expect(page.locator("#workspace")).to_be_visible()
+        if not focused:
+            page.locator("#all-sections").click()
+
+    def test_visual_document_map_and_contextual_navigation(self) -> None:
+        with self.browser_case(active=False, two_roots=True) as (page, token, dialogs, outside, _):
+            self.login(page, token, focused=True)
+            expect(page.locator("#map-panel")).to_be_visible()
+            expect(page.locator("#list-panel")).to_be_hidden()
+            expect(page.locator("#taxonomy-title")).to_be_hidden()
+            expect(page.locator("#map-tree")).to_contain_text("engineering")
+            self.assertEqual(page.locator("#map-tree [data-path='engineering/project-a']").count(), 0)
+            page.locator("#map-tree [data-path='engineering']").click()
+            expect(page.locator("#map-tree [data-path='engineering/project-a']")).to_be_visible()
+            page.locator("#map-tree [data-path='engineering/project-a']").click()
+            note = page.locator("#map-tree [data-path='engineering/project-a/notes.md']")
+            expect(note).to_be_visible()
+            note.focus()
+            page.keyboard.press("Enter")
+            expect(page.locator("#map-selection-path")).to_have_text("engineering/project-a/notes.md")
+            expect(note).to_have_attribute("aria-current", "true")
+            page.locator("#map-selection-actions").get_by_role("button", name="Analyze text", exact=True).click()
+            expect(page.locator("#extraction-title")).to_be_focused()
+            expect(page.locator("#extraction-panel")).to_be_visible()
+            page.locator("#extraction-close").click()
+            page.locator("#lang").select_option("es")
+            expect(note).to_be_visible()
+            expect(page.locator("#map-selection-actions").get_by_role("button", name="Evidencia guardada")).to_be_visible()
+            page.locator("#map-larger").click()
+            expect(page.locator("#map-canvas")).to_have_attribute("data-scale", "large")
+            page.locator("#list-mode").click()
+            expect(page.locator("#list-panel")).to_be_visible()
+            page.locator("#map-mode").click()
+            expect(note).to_be_visible()
+            page.locator("#workspace-nav [data-jump='taxonomy-title']").click()
+            expect(page.locator("#taxonomy-title")).to_be_focused()
+            expect(page.locator("#map-panel")).to_be_hidden()
+            page.locator("#workspace-nav [data-jump='explore-title']").click()
+            expect(note).to_be_visible()
+            page.locator("#root").select_option("1")
+            expect(page.locator("#map-tree")).to_contain_text("other.txt")
+            expect(note).to_have_count(0)
+            expect(page.locator("#map-selection-path")).to_be_empty()
+            page.locator("#logout").click()
+            expect(page.locator("#map-tree")).to_be_empty()
+            self.assertEqual(dialogs, ["confirm"])
+            self.assertEqual(outside, [])
+
+    def test_visual_map_pagination_limit_and_narrow_viewport(self) -> None:
+        with self.browser_case(active=False, map_fixture=True) as (page, token, dialogs, outside, malicious_name):
+            self.login(page, token, focused=True)
+            branch = page.locator("#map-tree [data-path='large-fictional-folder']")
+            expect(branch).to_be_visible()
+            branch.click()
+            children = branch.locator("..").locator(":scope > ul")
+            expect(children.locator(".doc-map-card")).to_have_count(10)
+            # Load pages explicitly, never more than the global card budget.
+            for _ in range(20):
+                before = page.locator("#map-tree .doc-map-card").count()
+                if before == 180:
+                    break
+                children.locator(":scope > .doc-map-more button").click()
+                expect(page.locator("#map-tree .doc-map-card")).to_have_count(min(before + 10, 180))
+            expect(page.locator("#map-tree .doc-map-card")).to_have_count(180)
+            children.locator(":scope > .doc-map-more button").click()
+            expect(page.locator("#map-notice")).to_contain_text("Card limit reached")
+            expect(page.locator("#map-tree img")).to_have_count(0)
+            if os.name != "nt":
+                expect(page.locator("#map-tree")).to_contain_text(malicious_name)
+            page.set_viewport_size({"width": 390, "height": 800})
+            self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"))
+            self.assertTrue(page.locator("#map-canvas").evaluate("(el) => el.scrollWidth > el.clientWidth"))
+            branch.click()
+            expect(children).to_have_count(0)
+            self.assertLess(page.locator("#map-tree .doc-map-card").count(), 180)
+            page.locator("#logout").click()
+            expect(page.locator("#map-tree")).to_be_empty()
+            self.assertEqual(dialogs, [])
+            self.assertEqual(outside, [])
 
     def test_operator_navigation_and_result_focus(self) -> None:
         with self.browser_case(active=False, two_roots=True) as (page, token, dialogs, outside, _):
@@ -142,6 +225,7 @@ pattern=".secret"
             nav.get_by_role("button", name="Explore", exact=True).focus()
             page.keyboard.press("Enter")
             expect(page.locator("#explore-title")).to_be_focused()
+            page.locator("#list-mode").click()
             page.locator("#term").fill("notes.md")
             page.get_by_role("button", name="Search", exact=True).click()
             row = page.locator("#entries tr").filter(has_text="notes.md")
@@ -209,10 +293,12 @@ pattern=".secret"
             page.locator("#token").fill(token)
             page.get_by_role("button", name="Sign in").click()
             expect(page.locator("#workspace")).to_be_visible()
+            page.locator("#all-sections").click()
             expect(page.get_by_role("button", name="Resume scan")).to_be_visible()
             expect(page.locator("#job-progress")).to_contain_text("Attempted: 1")
             page.reload()
             expect(page.get_by_role("button", name="Resume scan")).to_be_visible()
+            page.locator("#all-sections").click()
             page.get_by_role("button", name="Resume scan").click()
             expect(page.locator("#entries")).to_contain_text("engineering")
             expect(page.locator("#job-progress")).to_contain_text("Finished")
@@ -806,6 +892,7 @@ pattern=".secret"
             self.assertEqual(dialogs, ["confirm", "confirm"])
             page.reload()
             expect(page.locator("#workspace")).to_be_visible()
+            page.locator("#all-sections").click()
             expect(page.locator("#policy-revision")).to_contain_text("Managed revision: 0")
             page.locator("#term").fill("report-copy.txt")
             page.get_by_role("button", name="Search", exact=True).click()
@@ -876,6 +963,7 @@ pattern=".secret"
             expect(page.locator("#message")).to_contain_text("policy preview is no longer current")
             page.reload()
             expect(page.locator("#workspace")).to_be_visible()
+            page.locator("#all-sections").click()
             expect(page.locator("#policy-revision")).to_contain_text("Managed revision: 0")
             self.assertEqual(dialogs, ["confirm"])
             self.assertEqual(outside, [])
@@ -1006,6 +1094,7 @@ pattern=".secret"
             expect(page.locator("#batch-progress")).to_contain_text("Completed: 1")
             page.reload()
             expect(page.locator("#workspace")).to_be_visible()
+            page.locator("#all-sections").click()
             expect(page.locator("#batch-progress")).to_be_empty()
             page.locator("#batch-list-load").click()
             expect(page.locator("#batch-list")).to_contain_text("Pending: 1")
