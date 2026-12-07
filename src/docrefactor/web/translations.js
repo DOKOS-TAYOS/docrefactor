@@ -380,3 +380,71 @@ Object.assign(words.es,{
 export function translateKey(language, key) {
   return words[language]?.[key] || key;
 }
+
+// Operator workflow labels and guided editors.
+Object.assign(words.en,{
+  "workflowClassify": "Classify",
+  "workflowPlan": "Organize",
+  "workflowAsk": "Ask",
+  "workflowNext": "Workflow",
+  "workflowExploreHint": "Explore documents and review their evidence.",
+  "workflowClassifyHint": "Define and approve file categories.",
+  "workflowPlanHint": "Choose folders, preview changes, and review the blocked draft.",
+  "continueClassify": "Next: classify files",
+  "continuePlan": "Next: choose destination folders",
+  "mapOutline": "File tree",
+  "mapHelp": "Map help",
+  "workflowRules": "Classification rules",
+  "workflowExtension": "Extension",
+  "workflowCategory": "Category",
+  "workflowAddRule": "Add rule",
+  "workflowAdvanced": "Advanced text editor",
+  "workflowRemove": "Remove",
+  "workflowNoPairs": "No rules or assignments yet",
+  "workflowInvalidRule": "Enter a valid extension and category.",
+  "workflowPreviewRule": "Rule added. Preview before approval.",
+  "workflowDestinations": "Destination folders",
+  "workflowFolder": "Folder",
+  "workflowAssign": "Assign folder",
+  "workflowChooseCategory": "Choose a category",
+  "workflowChooseFolder": "Choose a folder",
+  "workflowInvalidTarget": "Choose a category and folder, then assign it.",
+  "workflowPreviewTarget": "Folder assigned. Preview the draft.",
+  "workflowDetails": "How it works",
+  "workflowTechnical": "Technical details",
+  "workflowBlocked": "Draft only. No file moves are authorized."
+});
+Object.assign(words.es,{
+  "workflowClassify": "Clasificar",
+  "workflowPlan": "Organizar",
+  "workflowAsk": "Consultar",
+  "workflowNext": "Flujo de trabajo",
+  "workflowExploreHint": "Explora documentos y revisa sus evidencias.",
+  "workflowClassifyHint": "Define y aprueba las categorías de archivos.",
+  "workflowPlanHint": "Elige carpetas, previsualiza cambios y revisa el borrador bloqueado.",
+  "continueClassify": "Siguiente: clasificar archivos",
+  "continuePlan": "Siguiente: elegir carpetas de destino",
+  "mapOutline": "Árbol de archivos",
+  "mapHelp": "Ayuda del mapa",
+  "workflowRules": "Reglas de clasificación",
+  "workflowExtension": "Extensión",
+  "workflowCategory": "Categoría",
+  "workflowAddRule": "Añadir regla",
+  "workflowAdvanced": "Editor de texto avanzado",
+  "workflowRemove": "Quitar",
+  "workflowNoPairs": "Todavía no hay reglas ni asignaciones",
+  "workflowInvalidRule": "Introduce una extensión y categoría válidas.",
+  "workflowPreviewRule": "Regla añadida. Previsualiza antes de aprobar.",
+  "workflowDestinations": "Carpetas de destino",
+  "workflowFolder": "Carpeta",
+  "workflowAssign": "Asignar carpeta",
+  "workflowChooseCategory": "Elige una categoría",
+  "workflowChooseFolder": "Elige una carpeta",
+  "workflowInvalidTarget": "Elige una categoría y carpeta y pulsa Asignar.",
+  "workflowPreviewTarget": "Carpeta asignada. Previsualiza el borrador.",
+  "workflowDetails": "Cómo funciona",
+  "workflowTechnical": "Detalles técnicos",
+  "workflowBlocked": "Solo borrador. No se autoriza mover archivos."
+});
+Object.assign(words.en,{workflowNextFolders:"Next folders",workflowEvidence:"Save or review evidence"});
+Object.assign(words.es,{workflowNextFolders:"Siguientes carpetas",workflowEvidence:"Guardar o revisar evidencia"});

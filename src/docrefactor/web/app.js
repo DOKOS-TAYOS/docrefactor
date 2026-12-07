@@ -16,7 +16,7 @@ function loginControls(){const disabled=!loginReady||loginBusy;$("token").disabl
 let policyData=null, proposal=null, previewEpoch=0, compareEpoch=0, compareAfter=null, compareData=null;
 let job = null, operation = null, driveRequested = false;
 const t = key => translateKey(lang, key);
-const controllerServices = {$, t, focusResult, closeResult, make: (...args)=>make(...args), metric, api, analysis, run, renderJob,
+const controllerServices = {$, t, focusResult, closeResult, setPair, renderPairs, make: (...args)=>make(...args), metric, api, analysis, run, renderJob,
   getOperation:()=>operation, getJob:()=>job, getScanId:()=>scanId, getScopeDigest:()=>lastReport?.scope_digest, getLanguage:()=>lang};
 const organizationUI = createOrganizationUI(controllerServices);
 const evidenceUI = createEvidenceUI(controllerServices);
@@ -33,6 +33,61 @@ function clearEvidence(){clearPermissions();clearExtraction();clearSaved();clear
 const msg = value => { $("message").textContent = value; };
 const make = (tag, text, cls) => {const node=document.createElement(tag);node.textContent=text;if(cls)node.className=cls;return node;};
 function translated(tag,key){const node=make(tag,t(key));node.dataset.t=key;return node;}
+// The existing canonical text editor remains the source of truth. Guided
+// controls never bypass its input invalidation, preview or approval.
+function setPair(id,key,value){
+  const field=$(id),lines=field.value.split("\n").map(line=>line.trim()).filter(Boolean);
+  if(!key||!value||/[=\r\n]/.test(key)||/[\r\n]/.test(value))return false;
+  const next=lines.filter(line=>line.split("=")[0].trim()!==key);
+  next.push(key+"="+value);
+  const raw=next.join("\n");
+  if(raw.length>field.maxLength)return false;
+  field.value=raw;field.dispatchEvent(new Event("input",{bubbles:true}));return true;
+}
+function renderPairs(fieldId,outputId){
+  const field=$(fieldId),out=$(outputId);out.replaceChildren();
+  const lines=field.value.split("\n").map(line=>line.trim()).filter(Boolean);
+  for(const [index,line] of lines.entries()){
+    const item=make("div","","guided-pair"),remove=make("button","×","secondary pair-remove");
+    remove.type="button";remove.disabled=field.disabled;
+    remove.title=t("workflowRemove");remove.setAttribute("aria-label",t("workflowRemove")+" "+line);
+    const equals=line.indexOf("=");
+    item.append(make("strong",equals<0?line:line.slice(0,equals),"pair-key"));
+    if(equals>=0)item.append(make("span","→","pair-arrow"),make("span",line.slice(equals+1),"pair-value"));
+    remove.addEventListener("click",()=>{
+      if(field.disabled)return;
+      const current=field.value.split("\n").map(value=>value.trim()).filter(Boolean);
+      if(current[index]!==line)return;
+      field.value=current.filter((_,i)=>i!==index).join("\n");
+      field.dispatchEvent(new Event("input",{bubbles:true}));
+    });
+    item.append(remove);out.append(item);
+  }
+  if(!lines.length)out.append(make("p",t("workflowNoPairs"),"sub"));
+}
+function updateActionHints(){
+  for(const button of $("workspace-nav").querySelectorAll("button")){
+    const label=button.querySelector("[data-t]");
+    if(label){button.title=t(label.dataset.t);button.setAttribute("aria-label",button.title);}
+  }
+  for(const id of ["map-smaller","map-larger","map-reset","inspector-reset","up","clear"]){
+    const button=$(id);button.title=t(button.dataset.t);button.setAttribute("aria-label",button.title);
+  }
+}
+function renderWorkflow(){
+  const stages={"explore-title":"workflowExploreHint","taxonomy-title":"workflowClassifyHint","plan-title":"workflowPlanHint"};
+  $("operator-flow").hidden=!(workspaceView in stages);
+  $("workflow-status").textContent=stages[workspaceView]?t(stages[workspaceView]):"";
+  for(const button of $("operator-flow").querySelectorAll("[data-go]"))
+    button.setAttribute("aria-current",String(button.dataset.go===workspaceView));
+}
+function goTo(view,trigger){
+  selectView(view);focusResult(view,trigger);
+  // Only an explicit navigation enters the next read-only editor.
+  const editor=view==="taxonomy-title"?["taxonomy-panel","taxonomy-load"]:
+    view==="plan-title"?["plan-panel","plan-load"]:null;
+  if(editor&&$(editor[0]).hidden&&!$(editor[1]).disabled)$(editor[1]).click();
+}
 // Preserve the existing controllers and DOM identities; navigation changes
 // presentation only. The comprehensive layout remains available explicitly.
 const sectionViews=new Map();
@@ -58,15 +113,21 @@ function selectView(view){
   $(audit?"audit-diagnostics-slot":"explore-diagnostics-slot").append($("explore-diagnostics"));
   $("explore-diagnostics").open=audit||view==="all";
   diagnosticsUI.render();
-  setMapMode(mapMode);
+  for(const details of document.querySelectorAll(".advanced-editor,.technical-detail,.operator-help"))details.open=view==="all";
+  setMapMode(mapMode);renderWorkflow();
 }
 function setMapMode(mode){
   mapMode=mode;
   $("map-mode").setAttribute("aria-pressed",String(mode==="visual"));
+  $("outline-mode").setAttribute("aria-pressed",String(mode==="outline"));
   $("list-mode").setAttribute("aria-pressed",String(mode==="list"));
   $("map-panel").hidden=workspaceView==="all"||mode==="list";
-  $("list-panel").classList.toggle("view-inactive",workspaceView!=="all"&&mode==="visual");
+  $("list-panel").classList.toggle("view-inactive",workspaceView!=="all"&&mode!=="list");
   $("map-selection").hidden=workspaceView==="all"||mode==="list";
+  $("map-panel").classList.toggle("outline-mode",mode==="outline");
+  $("map-view-title").dataset.t=mode==="outline"?"mapOutline":"mapVisual";
+  $("map-view-title").textContent=t($("map-view-title").dataset.t);
+  $("map-canvas").setAttribute("aria-label",$("map-view-title").textContent);
 }
 function focusResult(titleId,trigger){
   const heading=$(titleId);
@@ -79,7 +140,7 @@ function focusResult(titleId,trigger){
   heading.focus();
 }
 function closeResult(clear){clear();focusResult("explore-title");}
-function translate(){document.documentElement.lang=lang;$("workspace-nav").setAttribute("aria-label",t("workspaceSections"));document.querySelectorAll("[data-t]").forEach(node=>{node.textContent=t(node.dataset.t);});$("term").placeholder=t("search");$("term").setAttribute("aria-label",t("search"));$("path").textContent=term?t("search")+": "+term:parent;for(const cell of $("entries").querySelectorAll("[data-size]"))cell.textContent=Number(cell.dataset.size).toLocaleString(lang);if(lastReport)renderReport(lastReport);renderJob();renderPolicies();renderProposal();renderComparisonSummary();renderPermissions();renderExtraction();renderSaved();renderDependencies();renderVersions();renderFormatCapabilities();renderOrganization();renderAnswer();diagnosticsUI.render();batchUI.render();taxonomyUI.render();planUI.render();const all=$("policy-root").querySelector("option[value=\"\"]");if(all)all.textContent=t("allRoots");$("map-canvas").setAttribute("aria-label",t("mapVisual"));updateMapCount();renderMapMeta();renderInspectorLayout();}
+function translate(){document.documentElement.lang=lang;$("workspace-nav").setAttribute("aria-label",t("workspaceSections"));document.querySelectorAll("[data-t]").forEach(node=>{node.textContent=t(node.dataset.t);});$("term").placeholder=t("search");$("term").setAttribute("aria-label",t("search"));$("path").textContent=term?t("search")+": "+term:parent;for(const cell of $("entries").querySelectorAll("[data-size]"))cell.textContent=Number(cell.dataset.size).toLocaleString(lang);if(lastReport)renderReport(lastReport);renderJob();renderPolicies();renderProposal();renderComparisonSummary();renderPermissions();renderExtraction();renderSaved();renderDependencies();renderVersions();renderFormatCapabilities();renderOrganization();renderAnswer();diagnosticsUI.render();batchUI.render();taxonomyUI.render();planUI.render();const all=$("policy-root").querySelector("option[value=\"\"]");if(all)all.textContent=t("allRoots");$("map-canvas").setAttribute("aria-label",t(mapMode==="outline"?"mapOutline":"mapVisual"));updateMapCount();renderMapMeta();renderInspectorLayout();updateActionHints();renderWorkflow();}
 async function api(path, body) {
   const epoch=sessionEpoch, scope=scopeEpoch;
   const options = {credentials:"same-origin",cache:"no-store"};
@@ -262,7 +323,7 @@ function mapGroup(data,path,search,seed,continuation,color,root=false){
 function mapCard(item,data,search,color){
   const node=make("li","","doc-map-node"),button=make("button","","doc-map-card branch-"+color);
   button.type="button";button.dataset.path=item.relative_path;button.dataset.kind=item.kind;
-  button.title=item.relative_path;button.setAttribute("aria-current","false");
+  button.title=item.relative_path+(item.size===null?"":" · "+item.size+" B");button.setAttribute("aria-current","false");
   button.append(make("strong",search?item.relative_path:item.relative_path.split("/").at(-1)),translated("small",item.kind));
   node.append(button);
   let group=null;
@@ -493,10 +554,12 @@ $("resume").addEventListener("click",()=>run(()=>driveScan(false)));
 $("pause").addEventListener("click",()=>{driveRequested=false;renderJob();});
 $("cancel").addEventListener("click",()=>run(cancelScan));
 $("duplicates").addEventListener("click",()=>{if(window.confirm(t("confirm")))run(()=>analysis(async()=>{renderDuplicates(await api("/api/duplicates",{confirmed:true}));focusResult("duplicate-title",$("duplicates"));}));});
-for(const button of $("workspace-nav").querySelectorAll("[data-jump]"))button.addEventListener("click",()=>{selectView(button.dataset.jump);focusResult(button.dataset.jump,button);});
+for(const button of $("workspace-nav").querySelectorAll("[data-jump]"))button.addEventListener("click",()=>goTo(button.dataset.jump,button));
+for(const button of document.querySelectorAll("[data-go]"))button.addEventListener("click",()=>goTo(button.dataset.go,button));
 $("all-sections").addEventListener("click",()=>selectView("all"));
 $("batch-explore").addEventListener("click",()=>{selectView("explore-title");clearMapSelection();setMapMode("list");focusResult("explore-title");});
 $("map-mode").addEventListener("click",()=>setMapMode("visual"));
+$("outline-mode").addEventListener("click",()=>setMapMode("outline"));
 $("list-mode").addEventListener("click",()=>{clearMapSelection();setMapMode("list");});
 const inspectorSizes=["narrow","compact","normal","wide","widest"];
 let inspectorExpanded=false;
