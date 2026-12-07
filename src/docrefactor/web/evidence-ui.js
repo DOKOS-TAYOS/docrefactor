@@ -82,13 +82,19 @@ export function createEvidenceUI({$, t, make, metric, api, analysis, run, render
     await analysis(async()=>{
       const data=await api("/api/extract",{confirmed:true,item_id:item.item_id,root,scan_id:snapshot});
       if(epoch!==extractionEpoch||root!==Number($("root").value))return;
-      extractionData={item,data};renderExtraction();focusResult("extraction-title",trigger);
+      extractionData={item,data,snapshot,root};renderExtraction();focusResult("extraction-title",trigger);
     });
   }
   $("permissions").addEventListener("click",()=>run(()=>inspectPermissions(false)));
   $("permissions-more").addEventListener("click",()=>run(()=>inspectPermissions(true)));
   $("permissions-close").addEventListener("click",()=>closeResult(clearPermissions));
   $("extraction-close").addEventListener("click",()=>closeResult(clearExtraction));
+  $("extraction-evidence").addEventListener("click",()=>{
+    if(extractionData&&!$("extraction-evidence").disabled){
+      const {item,snapshot,root}=extractionData;
+      run(()=>openSaved(item,snapshot,root,$("extraction-evidence")));
+    }
+  });
   function clearReviewHistory(){
     reviewHistoryData=null;$("review-history-panel").hidden=true;$("review-history-items").replaceChildren();$("review-history-more").hidden=true;
   }
