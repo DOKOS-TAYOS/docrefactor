@@ -88,12 +88,19 @@ def build_manifest(entries: tuple[GeneratedEntry, ...],
     # Parent identities may coincide; final destinations are distinct fixed
     # children. A separate native overlap check is still mandatory.
     aliases: set[tuple[str, ...]] = set()
+    directory_spellings: dict[tuple[str, ...], tuple[str, ...]] = {}
     total = 0
     for entry in entries:
         key = _validate_entry(entry)
         if any(key[:len(old)] == old or old[:len(key)] == key for old in aliases):
             raise ValueError("ambiguous_generated_path")
         aliases.add(key)
+        original = tuple(entry.relative_path.split("/"))
+        for depth in range(1, len(key)):
+            prefix = key[:depth]
+            spelling = original[:depth]
+            if directory_spellings.setdefault(prefix, spelling) != spelling:
+                raise ValueError("ambiguous_generated_path")
         total += entry.size
     if total > MAX_TOTAL_BYTES:
         raise ValueError("generated_total_limit")
@@ -117,7 +124,7 @@ def check_manifest_binding(manifest: GeneratedManifest, reviewed_digest: str) ->
     if type(manifest) is not GeneratedManifest or not _is_digest(reviewed_digest):
         return False
     try:
-        if type(manifest.bindings) is not tuple:
+        if type(manifest.bindings) is not tuple or type(manifest.total_bytes) is not int:
             return False
         rebuilt = build_manifest(manifest.entries, dict(manifest.bindings))
         return rebuilt == manifest and rebuilt.digest == reviewed_digest

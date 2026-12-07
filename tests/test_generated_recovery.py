@@ -74,7 +74,7 @@ class GeneratedRecoveryTests(unittest.TestCase):
             with self.subTest(path=path):
                 with self.assertRaisesRegex(ValueError, "invalid_generated_path"):
                     build_manifest((entry(path),), bindings())
-        for first, second in (("a", "A"), ("a", "a/b"), ("a/B", "A/b"), ("x/y", "x/y")):
+        for first, second in (("a", "A"), ("a", "a/b"), ("a/B", "A/b"), ("a/x", "A/y"), ("x/y", "x/y")):
             with self.assertRaisesRegex(ValueError, "ambiguous_generated_path"):
                 build_manifest((entry(first), entry(second)), bindings())
 
