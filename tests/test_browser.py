@@ -13,6 +13,10 @@ import unittest
 from contextlib import contextmanager
 from pathlib import Path
 from urllib.request import urlopen
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from playwright.sync_api import Page
 
 from docrefactor.demo import initialize
 from docrefactor.core import load_config
@@ -143,6 +147,27 @@ pattern=".secret"
         if not focused:
             page.locator("#all-sections").click()
 
+    def capture_visual_evidence(self, page: Page, name: str, selector: str) -> None:
+        """Opt-in, local-only screenshots of the generated synthetic fixture."""
+        destination = os.environ.get("DOCREFACTOR_VISUAL_EVIDENCE_DIR")
+        if not destination:
+            return
+        output = Path(destination)
+        output.mkdir(parents=True, exist_ok=True)
+        previous = page.viewport_size
+        try:
+            for width, height in ((1440, 900), (390, 800)):
+                page.set_viewport_size({"width": width, "height": height})
+                region = page.locator(selector)
+                expect(region).to_be_visible()
+                data = region.screenshot(animations="disabled")
+                # Refuse to overwrite an earlier evidence file.
+                with (output / f"{name}-{width}x{height}.png").open("xb") as stream:
+                    stream.write(data)
+        finally:
+            if previous is not None:
+                page.set_viewport_size(previous)
+
     def test_visual_document_map_and_contextual_navigation(self) -> None:
         with self.browser_case(active=False, two_roots=True) as (page, token, dialogs, outside, _):
             self.login(page, token, focused=True)
@@ -160,6 +185,7 @@ pattern=".secret"
             page.keyboard.press("Enter")
             expect(page.locator("#map-selection-path")).to_have_text("engineering/project-a/notes.md")
             expect(note).to_have_attribute("aria-current", "true")
+            self.capture_visual_evidence(page, "01-explore", ".explore-layout")
             page.locator("#map-selection-actions").get_by_role("button", name="Analyze text", exact=True).click()
             expect(page.locator("#extraction-title")).to_be_focused()
             expect(page.locator("#extraction-panel")).to_be_visible()
@@ -744,6 +770,7 @@ pattern=".secret"
             expect(after).to_have_attribute("aria-current", "true")
             expect(page.locator("#plan-selection-paths")).to_contain_text("engineering/project-a/notes.md")
             expect(page.locator("#plan-selection-paths")).to_contain_text("administration/meeting-notes.md")
+            self.capture_visual_evidence(page, "02-plan", "#plan-tree-panel")
             page.locator("#plan-list-mode").click()
             expect(after).to_have_attribute("aria-current", "true")
             page.locator("#plan-map-mode").click()
@@ -820,6 +847,17 @@ pattern=".secret"
             expect(results.locator(".structured-graph")).to_be_visible()
             expect(page.locator("#ask-displayed-question")).to_have_text("folders")
             self.assertEqual(requests, [])
+            page.locator("#workspace-nav [data-jump='ask-title']").click()
+            self.capture_visual_evidence(page, "05-conversation", ".ask-workspace")
+            viewport = page.viewport_size
+            page.set_viewport_size({"width": 390, "height": 800})
+            expect(page.locator("#ask-question")).to_be_visible()
+            expect(page.locator("#ask-history button").first).to_be_visible()
+            self.assertTrue(page.locator(".ask-workspace").evaluate("(el) => el.getBoundingClientRect().right <= innerWidth + 2"))
+            self.assertTrue(page.locator(".ask-composer").evaluate("(el) => getComputedStyle(el).gridTemplateColumns.split(' ').length === 1"))
+            if viewport is not None:
+                page.set_viewport_size(viewport)
+            page.locator("#all-sections").click()
             page.locator("#lang").select_option("es")
             expect(page.locator("#ask-reset")).to_have_text("Nueva conversación")
             page.locator("#lang").select_option("en")
@@ -1080,6 +1118,7 @@ pattern=".secret"
             page.keyboard.press("Enter")
             expect(nodes.first).to_have_attribute("aria-pressed", "true")
             expect(page.locator("#dependency-neighbor-lines li")).to_have_count(2)
+            self.capture_visual_evidence(page, "03-dependencies", "#dependencies-panel")
             page.locator("#dependency-table-mode").click()
             expect(page.locator("#dependency-table-view")).to_be_visible()
             expect(page.locator("#dependencies-entries tr")).to_have_count(3)
@@ -1114,6 +1153,7 @@ pattern=".secret"
             expect(category).to_have_attribute("aria-pressed", "true")
             expect(page.locator("#issue-results")).to_contain_text("Restricted path (hidden)")
             expect(page.locator("#issue-results")).not_to_contain_text("hidden.secret")
+            self.capture_visual_evidence(page, "04-audit", "#audit-diagnostics-slot")
             page.locator("#lang").select_option("es")
             expect(page.locator("#audit-scope")).to_have_text("Origen 1 · .")
             expect(category).to_have_attribute("aria-pressed", "true")

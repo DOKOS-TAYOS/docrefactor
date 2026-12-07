@@ -43,7 +43,7 @@ La guía no sustituye una evaluación independiente ni certifica accesibilidad. 
 
 ## 5. Evaluación independiente L1 (primero solo demo ficticia)
 
-Objetivo: comprobar la utilidad del flujo actual, no la aceptación del ejecutor. Utiliza un checkout actualizado de main que incluya el PR #26 y el documento de planificación 2.23, y un entorno virtual limpio. Sigue los comandos de la sección 1. No introduzcas documentos reales, credenciales de proveedores ni modelos.
+Objetivo: comprobar la utilidad del flujo actual, no la aceptación del ejecutor. Utiliza un checkout actualizado de main que incluya el PR #32 y el plan de desarrollo vigente, y un entorno virtual limpio. Sigue los comandos de la sección 1. No introduzcas documentos reales, credenciales de proveedores ni modelos.
 
 Antes de abrir la aplicación, conserva una huella de los archivos ficticios. Ejemplo en PowerShell, desde el directorio que contiene synthetic-demo:
 
@@ -76,7 +76,7 @@ Devuelve únicamente el resumen siguiente, sin rutas ni tokens ni capturas con i
 
 Si todo funciona, registra el resultado antes de considerar una segunda evaluación sobre una copia preparada estática, expresamente autorizada y protegida por el SO. No uses el simple atributo de solo lectura como prueba de que el proceso no puede modificar, crear o eliminar entradas. No se autoriza esa segunda evaluación ni la ejecución de movimientos mediante esta guía.
 
-## Interfaz visual (incremento 2.24, validación pendiente)
+## Interfaz visual (incremento 2.24, CI superada; aceptación independiente pendiente)
 
 Explorar abre el mapa visual. Despliega carpetas mediante las tarjetas, selecciona un documento para mostrar sus acciones en el inspector y usa Lista de archivos para la tabla paginada. Los conectores solo representan pertenencia a carpetas; los colores identifican ramas, no riesgos. La búsqueda muestra resultados planos. Todas las secciones conserva la presentación completa; los diagnósticos se despliegan bajo demanda. Sigue sin haber operaciones de movimiento autorizadas. Repite la evaluación independiente tras la validación del incremento y compara con el visor de Marketing Web Analytics.
 
@@ -84,16 +84,34 @@ En Windows, si el lanzador de consola falla, utiliza `python -m docrefactor` en 
 
 ### Comparación visual de un borrador guardado
 
-Tras guardar el borrador bloqueado, pulsa Comparar árboles guardados. Ambas vistas comparten carpeta, búsqueda y página. Selecciona un documento para consultar sus dos rutas; Mostrar carpeta actual y Mostrar carpeta propuesta permiten localizar sus directorios. La ausencia de una tarjeta en la página no significa borrado. Puedes alternar mapa y lista. No se modifica ningún documento. Validación del incremento pendiente.
+Tras guardar el borrador bloqueado, pulsa Comparar árboles guardados. Ambas vistas comparten carpeta, búsqueda y página. Selecciona un documento para consultar sus dos rutas; Mostrar carpeta actual y Mostrar carpeta propuesta permiten localizar sus directorios. La ausencia de una tarjeta en la página no significa borrado. Puedes alternar mapa y lista. No se modifica ningún documento. CI del incremento superada; aceptación independiente pendiente.
 
 ### Auditoría visual
 
-En Auditoría, el resumen superior corresponde al inventario completo. Carga el informe del directorio seleccionado para ver los totales locales y las incidencias registradas. Selecciona una categoría de la gráfica para abrir su listado paginado; las rutas restringidas siguen ocultas. Los recuentos no miden gravedad ni garantizan cobertura completa. La misma inspección está disponible en los diagnósticos de Explorar. Validación del incremento pendiente.
+En Auditoría, el resumen superior corresponde al inventario completo. Carga el informe del directorio seleccionado para ver los totales locales y las incidencias registradas. Selecciona una categoría de la gráfica para abrir su listado paginado; las rutas restringidas siguen ocultas. Los recuentos no miden gravedad ni garantizan cobertura completa. La misma inspección está disponible en los diagnósticos de Explorar. CI del incremento superada; aceptación independiente pendiente.
 
 ### Mapa de referencias observadas
 
-Selecciona un documento con evidencia registrada y abre Dependencias. Elige Entrantes o Salientes; las flechas muestran referencias directas de la página histórica, no pertenencia a carpetas. Selecciona una conexión para consultar sus líneas y cambia a la tabla si necesitas los identificadores. Las referencias sin resolver aparecen separadas y nunca representan documentos identificados. No implica cobertura completa ni autorización de movimiento. Validación pendiente.
+Selecciona un documento con evidencia registrada y abre Dependencias. Elige Entrantes o Salientes; las flechas muestran referencias directas de la página histórica, no pertenencia a carpetas. Selecciona una conexión para consultar sus líneas y cambia a la tabla si necesitas los identificadores. Las referencias sin resolver aparecen separadas y nunca representan documentos identificados. No implica cobertura completa ni autorización de movimiento. CI del incremento superada; aceptación independiente pendiente.
 
 ### Espacio de consultas local
 
-En la consola de consultas, selecciona una pregunta sugerida o escribe un comando admitido y elige su presentación. Puedes volver a mostrar las últimas cinco respuestas de esta sesión sin repetir la petición. Las preguntas son independientes: no se interpretan referencias a turnos anteriores. Nueva conversación limpia el historial y el formulario; el historial no se guarda ni se transmite y se descarta al cambiar el ámbito. No hay modelo activo. Validación pendiente.
+En la consola de consultas, selecciona una pregunta sugerida o escribe un comando admitido y elige su presentación. Puedes volver a mostrar las últimas cinco respuestas de esta sesión sin repetir la petición. Las preguntas son independientes: no se interpretan referencias a turnos anteriores. Nueva conversación limpia el historial y el formulario; el historial no se guarda ni se transmite y se descarta al cambiar el ámbito. No hay modelo activo. CI del incremento superada; aceptación independiente pendiente.
+
+## 6. Comparación visual reproducible y nueva aceptación L1
+
+Las vistas de auditoría, inventario, dependencias, borrador y consultas ya han superado sus pruebas de navegador. La aceptación del operador sigue pendiente. Compara con Marketing Web Analytics usando exclusivamente sus fixtures ficticios (ver docs/portable-viewer.md y docs/manual-chatbot.md). No se exige igualdad de píxeles ni equivalencia entre URL y documentos.
+
+Para obtener capturas de DocRefactor en un directorio nuevo, fuera de las raíces auditadas, desde el checkout revisado y el entorno virtual (Bash, perfil Chromium de Linux):
+
+```sh
+python -m pip install ".[server,browser-test]"
+python -m playwright install chromium
+export DOCREFACTOR_VISUAL_EVIDENCE_DIR="$PWD/visual-evidence-l1"
+python -m unittest discover -s tests -p test_browser.py -v
+unset DOCREFACTOR_VISUAL_EVIDENCE_DIR
+```
+
+En PowerShell, establece `$env:DOCREFACTOR_VISUAL_EVIDENCE_DIR = "$PWD/visual-evidence-l1"` antes de las pruebas y usa `Remove-Item Env:DOCREFACTOR_VISUAL_EVIDENCE_DIR` después. Las pruebas que usan nombres de archivo POSIX pueden no pasar en Windows. Las diez capturas PNG corresponden a regiones de cinco vistas, con viewport de 1440×900 y 390×800, no necesariamente a imágenes de esas dimensiones. No se sobrescriben capturas anteriores ni se suben a Actions automáticamente. La opción no debe usarse con datos reales. Las pruebas ordinarias no generan capturas.
+
+En las mismas resoluciones y con el mismo idioma, comprueba: mapa e inspector, claridad de flechas y pertenencia, comparación actual/propuesta, filtros de auditoría, presentación de respuestas y limpieza de historial. Registra para cada vista si se entiende la acción siguiente, si hay desplazamiento horizontal de página no deseado, si el foco es visible y si se distinguen los límites de cobertura y autorización. Anota diferencias concretas frente a Marketing, indicando cuáles impiden completar una tarea. No consideres capturas o CI como sustituto de la evaluación independiente. Continúa con el procedimiento de la sección 5 y conserva el informe de resultados sin datos privados.
