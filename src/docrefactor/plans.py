@@ -17,7 +17,7 @@ from collections import Counter
 from pathlib import PurePosixPath
 
 from . import placement
-from .core import AuditError, Config
+from .core import AuditError, Config, is_link
 from .duplicates import fingerprint, matches, verified_path
 from .permissions import matches_entry, windows_dacl_access
 from .query import _validate_relative
@@ -30,6 +30,8 @@ MAX_TOTAL_REVISIONS = 128
 MAX_PAYLOAD_BYTES = 512 * 1024
 MAX_DEPENDENCY_EDGES = 128  # Per direction and selected item.
 DEPENDENCY_SECONDS = 5
+MAX_TARGET_SIBLINGS = 1024
+TARGET_COLLISION_SECONDS = 5
 DIGEST = re.compile(r"[0-9a-f]{64}", re.ASCII)
 
 
@@ -486,6 +488,49 @@ def _dependency_impacts(db: sqlite3.Connection, config: Config, root_index: int,
     return results
 
 
+def _portable_target_observation(
+    db: sqlite3.Connection, config: Config, root_index: int, scan_id: str,
+    source: str, destination: str, device: str, deadline: float,
+) -> str:
+    """Bounded names-only observation, never a proof of native target absence."""
+    if config.restrictions or any(
+        rule.operation in {"scan", "read", "ai"}
+        and rule.root_index in (None, root_index)
+        for rule in config.policies
+    ):
+        return "restricted"
+    if time.monotonic() >= deadline:
+        return "limit"
+    root = config.roots[root_index]
+    try:
+        target = verified_path(db, scan_id, root, source, destination, leaf_device=device)
+        before = target.parent.lstat()
+        if is_link(before) or not stat.S_ISDIR(before.st_mode):
+            return "unavailable_or_changed"
+        key = placement._key(target.name)
+        collision = False
+        with os.scandir(target.parent) as siblings:
+            for index, entry in enumerate(siblings):
+                if index >= MAX_TARGET_SIBLINGS or time.monotonic() >= deadline:
+                    return "limit"
+                if placement._key(entry.name) == key:
+                    collision = True
+        verified_path(db, scan_id, root, source, destination, leaf_device=device)
+        if fingerprint(target.parent.lstat()) != fingerprint(before):
+            return "unavailable_or_changed"
+        try:
+            target.lstat()
+        except FileNotFoundError:
+            pass
+        else:
+            return "occupied"
+        if time.monotonic() >= deadline:
+            return "limit"
+        return "equivalent_name" if collision else "not_observed"
+    except (AuditError, OSError):
+        return "unavailable_or_changed"
+
+
 def preflight(config: Config, revision_digest: str, *, root_index: int = 0,
               confirmed: bool = False) -> dict:
     """Explicit read-only metadata preflight of selected historical operations.
@@ -507,6 +552,7 @@ def preflight(config: Config, revision_digest: str, *, root_index: int = 0,
         attempted = False
         selected = _selected(revision)
         impacts = _dependency_impacts(db, config, root_index, scan_id, source, selected)
+        target_deadline = time.monotonic() + TARGET_COLLISION_SECONDS
         for candidate in selected:
             original, destination = candidate["source_path"], candidate["target_path"]
             row = db.execute(
@@ -517,6 +563,7 @@ def preflight(config: Config, revision_digest: str, *, root_index: int = 0,
                 raise AuditError("invalid_plan_state")
             source_state, target_state = "unverified", "unverified"
             blockers = list(candidate["blockers"])
+            portable_target = "not_evaluated"
             # Do not probe a denied operation or expose new restricted paths.
             if "explicit_operation_denial" not in blockers:
                 # Unknown current sizes must not bypass a metadata predicate.
@@ -544,12 +591,21 @@ def preflight(config: Config, revision_digest: str, *, root_index: int = 0,
                             target_state = "occupied"
                     except (AuditError, OSError):
                         target_state = "unavailable_or_changed"
+            if target_state == "not_observed":
+                portable_target = _portable_target_observation(
+                    db, config, root_index, scan_id, source, destination, row["device"], target_deadline,
+                )
+                if portable_target != "not_observed":
+                    blockers.append("portable_target_" + portable_target)
+            elif target_state == "occupied":
+                portable_target = "occupied"
             if source_state != "matches_observation":
                 blockers.append("live_source_unverified")
             if target_state != "not_observed":
                 blockers.append("live_target_unverified")
             process_access = {"status": "not_evaluated"}
             if (source_state == "matches_observation" and target_state == "not_observed"
+                    and portable_target == "not_observed"
                     and "explicit_operation_denial" not in blockers):
                 process_access = _process_access(db, config, root_index, scan_id, source, row, destination)
             impact = impacts[candidate["item_id"]]
@@ -562,7 +618,8 @@ def preflight(config: Config, revision_digest: str, *, root_index: int = 0,
                     blockers.append("historical_outgoing_reference_unresolved")
             results.append({"item_id": candidate["item_id"], "source_path": original,
                             "target_path": destination, "source_state": source_state,
-                            "target_state": target_state, "process_access": process_access,
+                            "target_state": target_state, "portable_target_observation": portable_target,
+                            "process_access": process_access,
                             "dependency_impact": impact,
                             "status": "blocked", "blockers": blockers})
         report = {**_binding(revision), "status": "blocked", "live_metadata_read": attempted,

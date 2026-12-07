@@ -880,6 +880,7 @@ pattern=".secret"
             expect(page.locator("#plan-inspection-results")).to_contain_text("Matches historical metadata")
             expect(page.locator("#plan-inspection-results")).to_contain_text("Not observed at exact path")
             expect(page.locator("#plan-inspection-results")).to_contain_text("Outgoing reference coverage")
+            expect(page.locator("#plan-inspection-results")).to_contain_text("Portable name check")
             page.locator("#root").select_option("1")
             expect(page.locator("#entries")).to_contain_text("other.txt")
             expect(page.locator("#plan-panel")).to_be_hidden()

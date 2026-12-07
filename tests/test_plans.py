@@ -259,6 +259,8 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(result["selected_count"], 4)
         self.assertTrue(all(item["source_state"] == "matches_observation" and
                             item["target_state"] == "not_observed" for item in result["operations"]))
+        self.assertTrue(all(item["portable_target_observation"] == "not_observed"
+                            for item in result["operations"]))
         self.assertFalse(result["dry_run_complete"])
         self.assertFalse(result["source_content_read"])
         self.assertEqual(result["actionable_count"], 0)
@@ -273,6 +275,56 @@ class PlanTests(unittest.TestCase):
                             if item["target_path"] == "empty/report.txt"))
         self.assertEqual((root / "empty/report.txt").read_bytes(), b"conflict")
         self.assertFalse(changed["execution_authorized"])
+
+    def test_portable_collision_after_scan_and_bounded_observation(self) -> None:
+        saved = self.save(self.draft())
+        digest = saved["revision_digest"]
+        root = self.workspace / "copy"
+        sibling = root / "empty/REPORT.TXT"
+        sibling.write_bytes(b"synthetic new sibling")
+        report = plans.preflight(self.cfg, digest, confirmed=True)
+        affected = [op for op in report["operations"] if op["target_path"] == "empty/report.txt"]
+        self.assertTrue(affected)
+        for op in affected:
+            expected = "occupied" if (root / op["target_path"]).exists() else "equivalent_name"
+            self.assertEqual(op["portable_target_observation"], expected)
+            self.assertEqual(op["process_access"]["status"], "not_evaluated")
+        self.assertNotIn("REPORT.TXT", json.dumps(report))
+        self.assertEqual(sibling.read_bytes(), b"synthetic new sibling")
+        self.assertFalse(report["execution_authorized"])
+        self.assertEqual(report["actionable_count"], 0)
+        with patch("docrefactor.plans.MAX_TARGET_SIBLINGS", 0):
+            limited = plans.preflight(self.cfg, digest, confirmed=True)
+        remaining = [op for op in limited["operations"] if op["target_state"] == "not_observed"]
+        self.assertTrue(remaining)
+        self.assertTrue(all(op["portable_target_observation"] == "limit" for op in remaining))
+        with patch("docrefactor.plans.TARGET_COLLISION_SECONDS", 0):
+            limited = plans.preflight(self.cfg, digest, confirmed=True)
+        self.assertTrue(all(op["portable_target_observation"] == "limit"
+                            for op in limited["operations"] if op["target_state"] == "not_observed"))
+
+    def test_portable_observation_abstains_under_restrictions(self) -> None:
+        self.path.write_text(CONFIG + '\n[[deny]]\noperation="read"\nkind="exact"\npattern="empty/private.txt"\n',
+                             encoding="utf-8")
+        self.cfg = load_config(self.path)
+        self.scan_id = scan(self.cfg)["scan_id"]
+        self.approve()
+        saved = self.save(self.draft())
+        with patch("docrefactor.plans.os.scandir", side_effect=AssertionError("unexpected enumeration")):
+            report = plans.preflight(self.cfg, saved["revision_digest"], confirmed=True)
+        self.assertTrue(all(op["portable_target_observation"] == "restricted"
+                            for op in report["operations"]))
+        self.assertEqual(report["actionable_count"], 0)
+
+    def test_portable_observation_abstains_on_changed_parent(self) -> None:
+        saved = self.save(self.draft())
+        with patch("docrefactor.plans.fingerprint", side_effect=[(1,), (2,)] * 4):
+            report = plans.preflight(self.cfg, saved["revision_digest"], confirmed=True)
+        self.assertTrue(all(op["portable_target_observation"] == "unavailable_or_changed"
+                            for op in report["operations"]))
+        self.assertTrue(all(op["process_access"]["status"] == "not_evaluated"
+                            for op in report["operations"]))
+        self.assertEqual(report["actionable_count"], 0)
 
     @unittest.skipUnless(sys.platform == "linux", "Linux effective-ID access observations")
     def test_native_process_access_on_synthetic_copy(self) -> None:
