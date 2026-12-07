@@ -181,3 +181,9 @@ PR #49 accepted at 9a1397fe29cf7e0cb64314b0d01e5bb35e3957ef (CI 47851123734, 12/
 ## Semantic classification evaluation preparation
 
 L4 semantic evaluation preparation: fixed sixteen-case bilingual fictional annotation packet without labels, frozen manifest hash, exact label/result coverage and candidate-status validation, reject simulated restricted dispatch, actual folder/reference product baseline comparison, paired gains/losses and aggregate/eligible/language metrics. No actual model predictions, independent holdout claim, new runtime or external data. Four synthetic evaluator regressions use artificial results only to verify scoring; no quality claims. See SEMANTIC_CLASSIFICATION_EVALUATION.md for independent annotation, candidate class, representation, resource/quality and artifact decision procedure. The prior authorization does not cover this new task or different model. Maintain actual inference and recovery gates. Exact-head CI pending.
+
+## Remaining deliverables and classification review discovery
+
+U2: expose existing classification review queries as three explicit, localized quick actions in the query console. Selecting one chooses the supported table presentation even after a chart/graph query; preserve ordinary shortcuts and independent-turn history. Keep server scope/approval/error checks unchanged. Visible note explains current approved taxonomy prerequisite and that suggestions do not change categories. No automatic taxonomy approval, model, route, persistence, dependency or source operation. Extend existing browser classification journey for direct keyboard-accessible buttons, locale labels and presentation selection. Exact-head CI pending.
+
+See [REMAINING_DELIVERABLES.md](REMAINING_DELIVERABLES.md) for the pilot critical path and capability-specific decisions.

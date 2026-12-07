@@ -371,6 +371,15 @@
           <button type="button" class="secondary ask-example" data-query="folders" data-t="askFolders">Folders</button>
           <button type="button" class="secondary ask-example" data-query="naming patterns" data-t="askPatterns">Naming patterns</button>
             </div>
+            <div class="ask-review-suggestions" role="group" aria-labelledby="ask-review-title" aria-describedby="ask-review-hint">
+              <h3 id="ask-review-title" data-t="askReviewTitle">Classification review</h3>
+              <p class="sub" id="ask-review-hint" data-t="askReviewHint">Requires a current approved taxonomy. Suggestions are not approved categories.</p>
+              <div class="actions ask-suggestions">
+                <button type="button" class="secondary ask-example" data-query="unclassified files" data-format="table" data-t="askUnclassified">Unclassified files</button>
+                <button type="button" class="secondary ask-example" data-query="classification suggestions" data-format="table" data-t="askFolderSuggestions">Suggestions by folder</button>
+                <button type="button" class="secondary ask-example" data-query="reference classification suggestions" data-format="table" data-t="askReferenceSuggestions">Suggestions by references</button>
+              </div>
+            </div>
             <form id="ask-form" class="rule-form ask-composer">
           <label><span data-t="askQuestion">Question</span><input id="ask-question" maxlength="300" required autocomplete="off"></label>
           <label><span data-t="structuredFormat">Presentation</span><select id="ask-format">

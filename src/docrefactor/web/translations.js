@@ -341,6 +341,14 @@ Object.assign(words.es,{
   suggestion_reference_folder_conflict:"Abstención: discrepancia entre referencias y carpeta",
   suggestion_unanimous_reference_heuristic:"Heurística de referencias observadas unánime"
 });
+Object.assign(words.en,{
+  askReviewTitle:"Classification review",askReviewHint:"Requires a current approved taxonomy. Suggestions are not approved categories.",
+  askUnclassified:"Unclassified files",askFolderSuggestions:"Suggestions by folder",askReferenceSuggestions:"Suggestions by references"
+});
+Object.assign(words.es,{
+  askReviewTitle:"Revisión de clasificación",askReviewHint:"Requiere una taxonomía aprobada vigente. Las sugerencias no son categorías aprobadas.",
+  askUnclassified:"Archivos sin clasificar",askFolderSuggestions:"Sugerencias por carpeta",askReferenceSuggestions:"Sugerencias por referencias"
+});
 export function translateKey(language, key) {
   return words[language]?.[key] || key;
 }
