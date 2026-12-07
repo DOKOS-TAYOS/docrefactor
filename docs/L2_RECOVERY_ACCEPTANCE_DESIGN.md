@@ -127,3 +127,5 @@ PR #56 feasibility passed (job 146783036003). The fixed generated-only roundtrip
 PR #57 native fixed Linux roundtrip passed CI 47864457270, job 146786905822. Windows native feasibility witness prepared; full Windows SACL/integrity and read-only source contract, multi-file limits and remaining matrix still open. See DEVELOPMENT_STATUS for exact evidence and limitations.
 
 PR #58 Windows feasibility passed CI 47867510543, job 146797722896. Fixed Windows backup/restore and representative refusals prepared in scripts/generated_recovery_windows_roundtrip.py; exact-head CI pending. Full capacity reservation, directory/source isolation, SACL/integrity, durability and multi-file/fault-matrix acceptance remain open.
+
+PR #59 fixed Windows roundtrip passed CI 47868721585, job 146801996214. The shared record binding and Linux multi-file/source-unavailable restore plus actual backup and restore interruption increment is pending CI. Windows multi-file, capacity, isolation, SACL/integrity and durability remain open; see DEVELOPMENT_STATUS.
