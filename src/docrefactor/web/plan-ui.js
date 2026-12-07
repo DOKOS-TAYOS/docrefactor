@@ -1,7 +1,8 @@
 // Simple affected-path comparison over the existing immutable draft service.
-export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOperation,getJob,getScanId,getScopeDigest}){
+export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOperation,getJob,getScanId,getScopeDigest,setPair,renderPairs}){
   let loaded=null,taxonomy=null,display=null,proposal=null,accepted=null,excluded=new Set(),renames=new Map(),epoch=0,dirty=false;
   let treeData=null,inspection=null,treeMode="visual",selection=null;
+  let folderPage=null,folderEpoch=0,folderBusy=false;
   const root=()=>Number($("root").value);
   const renameValues=()=>[...renames].map(([id,name])=>id+"="+name).sort();
   const storedRenames=placement=>new Map(Object.entries(placement.renames||{}));
@@ -16,10 +17,47 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
   }
   function clear(){
     invalidate(true);loaded=null;taxonomy=null;excluded=new Set();renames=new Map();dirty=false;
+    folderEpoch++;folderPage=null;folderBusy=false;
+    $("target-category").replaceChildren();$("target-folder").replaceChildren();
+    $("target-editor-message").textContent="";
     $("plan-targets").value="";render();
+  }
+  function renderDestinationPicker(){
+    const category=$("target-category"),folder=$("target-folder");
+    const previousCategory=category.value,previousFolder=folder.value;
+    const categories=taxonomy?.status==="current_historical"?[...new Set(Object.values(taxonomy.revision?.rules||{}))].sort():[];
+    const placeholder=(key)=>{const option=make("option",t(key));option.value="";return option;};
+    category.replaceChildren(placeholder("workflowChooseCategory"),...categories.map(name=>{
+      const option=make("option",name);option.value=name;return option;
+    }));
+    if(categories.includes(previousCategory))category.value=previousCategory;
+    const directories=folderPage?.items.filter(item=>item.kind==="directory")||[];
+    folder.replaceChildren(placeholder("workflowChooseFolder"),...directories.map(item=>{
+      const option=make("option",item.relative_path.split("/").at(-1));option.value=item.relative_path;return option;
+    }));
+    if(directories.some(item=>item.relative_path===previousFolder))folder.value=previousFolder;
+    $("target-folder-path").textContent=folderPage?.parent||".";
+    renderPairs("plan-targets","target-pairs");
+  }
+  async function loadFolders(parent=".",cursor=""){
+    if(!loaded||taxonomy?.status!=="current_historical"||folderBusy)return;
+    const request=++folderEpoch,selected=root(),scan=getScanId(),scope=getScopeDigest();
+    folderBusy=true;renderJob();
+    try{
+      const query=new URLSearchParams({root:String(selected),scan_id:scan,parent,after:cursor,limit:"100"});
+      const result=await api("/api/tree?"+query);
+      if(request!==folderEpoch||selected!==root()||scan!==getScanId()||scope!==getScopeDigest())return;
+      if(result.scan_id!==scan||Number(result.root_index)!==selected||!Array.isArray(result.items)||result.items.length>100)
+        throw new Error("invalid_plan_folder_result");
+      folderPage={parent,items:result.items,next_after:result.next_after};
+      $("target-folder").value="";renderDestinationPicker();
+    }finally{
+      if(request===folderEpoch){folderBusy=false;renderJob();}
+    }
   }
   function render(){
     $("plan-panel").hidden=!loaded;
+    renderDestinationPicker();
     $("plan-status").textContent=loaded?t("plan_"+(proposal?"preview":dirty?"edited":loaded.status)):"";
     $("plan-binding").textContent=loaded?loaded.scope_digest+" · "+getScanId()+(loaded.id===null?"":" · #"+loaded.id):"";
     $("plan-categories").textContent=taxonomy?t("planCategories")+": "+[...new Set(Object.values(taxonomy.revision?.rules||{}))].sort().join(", "):"";
@@ -241,12 +279,13 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
         $("plan-targets").value=Object.entries(display.placement.targets).map(([key,value])=>key+"="+value).join("\n");
       }
       render();
+      await loadFolders();
     });
   }
   async function preview(){
     if(!canRun()||!loaded||taxonomy?.status!=="current_historical")return;
-    if(!$("plan-form").reportValidity())return;
     const targets=$("plan-targets").value.split("\n").map(line=>line.trim()).filter(Boolean);
+    if(!targets.length){$("target-editor-message").textContent=t("workflowInvalidTarget");return;}
     invalidate();const stamp=epoch,selected=root(),scan=getScanId(),scope=getScopeDigest();
     const body={root:selected,expected_scope:scope,scan_id:scan,revision_id:taxonomy.revision.id,
       previous_id:loaded.id,targets,excluded_item_ids:[...excluded].sort(),renames:renameValues()};
@@ -288,6 +327,14 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
     $("plan-preview").disabled=busy||active||!loaded||taxonomy?.status!=="current_historical";
     $("plan-save").disabled=busy||active||!proposal;
     $("plan-targets").disabled=busy||active;
+    const pickerLocked=busy||active||folderBusy||!loaded||taxonomy?.status!=="current_historical";
+    $("target-category").disabled=pickerLocked;
+    $("target-folder").disabled=pickerLocked||!folderPage;
+    $("target-add").disabled=pickerLocked||!$("target-category").value||!$("target-folder").value;
+    $("target-folder-up").disabled=pickerLocked||!folderPage||folderPage.parent===".";
+    $("target-folder-open").disabled=pickerLocked||!$("target-folder").value;
+    $("target-folder-more").disabled=pickerLocked||!folderPage?.next_after;
+    for(const button of $("target-pairs").querySelectorAll("button"))button.disabled=busy||active;
     $("plan-comparison").querySelectorAll("input").forEach(input=>{input.disabled=busy||active;});
     for(const id of ["plan-tree-open","plan-inspect","plan-tree-search","plan-tree-term"])$(id).disabled=busy||active||!saved();
     $("plan-tree-up").disabled=busy||active||!treeData||(!treeData.term&&treeData.parent===".");
@@ -298,7 +345,24 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
       $(id).disabled=busy||active||!saved()||!treeData;
   }
   $("plan-load").addEventListener("click",()=>run(load));
-  $("plan-targets").addEventListener("input",()=>{excluded=new Set();renames=new Map();invalidate(true);render();renderJob();});
+  $("plan-targets").addEventListener("input",()=>{excluded=new Set();renames=new Map();invalidate(true);$("target-editor-message").textContent="";render();renderJob();});
+  for(const id of ["target-category","target-folder"])$(id).addEventListener("change",renderJob);
+  $("target-add").addEventListener("click",()=>{
+    if($("target-add").disabled)return;
+    if(!setPair("plan-targets",$("target-category").value,$("target-folder").value)){
+      $("target-editor-message").textContent=t("workflowInvalidTarget");return;
+    }
+    $("target-editor-message").textContent=t("workflowPreviewTarget");
+  });
+  $("target-folder-open").addEventListener("click",()=>{
+    if(!$("target-folder-open").disabled)run(()=>loadFolders($("target-folder").value));
+  });
+  $("target-folder-up").addEventListener("click",()=>{
+    if(!$("target-folder-up").disabled)run(()=>loadFolders(folderPage.parent.split("/").slice(0,-1).join("/")||"."));
+  });
+  $("target-folder-more").addEventListener("click",()=>{
+    if(!$("target-folder-more").disabled)run(()=>loadFolders(folderPage.parent,folderPage.next_after));
+  });
   $("plan-form").addEventListener("submit",event=>{event.preventDefault();run(preview);});
   $("plan-save").addEventListener("click",()=>run(save));
   $("plan-tree-open").addEventListener("click",()=>run(()=>loadTree()));
