@@ -18,7 +18,7 @@ from .versions import name_key
 
 MAX_ROWS = 25_000
 MAX_RESULTS = 20
-INTENTS = ("summary", "extensions", "largest", "search", "context", "folders", "patterns", "file_extension", "file_category", "classification_suggestions")
+INTENTS = ("summary", "extensions", "largest", "search", "context", "folders", "patterns", "file_extension", "file_category", "classification_suggestions", "reference_classification_suggestions")
 TAXONOMY_VERSION = 1
 MAX_TAXONOMY_RULES = 16
 EXTENSION = re.compile(r"(?:\.[a-z0-9]{1,12}|none)", re.ASCII)
@@ -50,6 +50,8 @@ def parse_question(question: str) -> tuple[str, str | None]:
     alias = " ".join(normalized.removeprefix("¿").removesuffix("?").split())
     if alias in aliases:
         return aliases[alias], None
+    if alias in {"reference classification suggestions", "sugerencias por referencias"}:
+        return "reference_classification_suggestions", None
     if alias in {"classification suggestions", "sugerencias de clasificación"}:
         return "classification_suggestions", None
     if alias in {"unclassified files", "archivos sin clasificar"}:
@@ -147,6 +149,63 @@ def _naming_violations(path: str, patterns: list[str]) -> list[str]:
     return [pattern for pattern in patterns if violations[pattern]]
 
 
+def _reference_suggestion(
+    db: sqlite3.Connection, config: Config, root_index: int, scan_id: str,
+    source: str, item_id: str, targets: dict[str, tuple[str, str]],
+    folder_categories: set[str],
+) -> tuple[str | None, int, str]:
+    """Use only the latest bounded historical observation, never source bytes."""
+    row = db.execute(
+        "SELECT digest,CASE WHEN length(CAST(payload_json AS BLOB))<=65536 "
+        "THEN payload_json END AS payload FROM document_evidence "
+        "WHERE scan_id=? AND source_id=? AND item_id=? ORDER BY id DESC LIMIT 1",
+        (scan_id, source, item_id),
+    ).fetchone()
+    if row is None:
+        return None, 0, "reference_not_observed"
+    payload = row["payload"]
+    if (not isinstance(payload, str)
+            or hashlib.sha256(payload.encode("utf-8")).hexdigest() != row["digest"]):
+        return None, 0, "reference_unavailable"
+    try:
+        data = json.loads(payload)
+    except (ValueError, RecursionError):
+        return None, 0, "reference_unavailable"
+    if (not isinstance(data, dict) or data.get("scope_digest") != config.scope_digest
+            or data.get("scan_id") != scan_id or data.get("item_id") != item_id
+            or type(data.get("root_index")) is not int or data["root_index"] != root_index
+            or data.get("adapter") != "markdown_utf8_v2"
+            or data.get("status") != "completed"
+            or data.get("reference_coverage") != "limited_inline_markdown"
+            or data.get("references_truncated") is not False
+            or data.get("derived_evidence_persisted") is not True):
+        return None, 0, "reference_unavailable"
+    refs = data.get("references")
+    if not isinstance(refs, list) or len(refs) > 128:
+        return None, 0, "reference_unavailable"
+    categories: set[str] = set()
+    families: set[str] = set()
+    for ref in refs:
+        if (not isinstance(ref, dict) or ref.get("status") != "observed_target"
+                or ref.get("fragment_unverified") is not False):
+            return None, 0, "reference_unavailable"
+        target = ref.get("target_item_id")
+        if not isinstance(target, str) or target == item_id or target not in targets:
+            return None, 0, "reference_unavailable"
+        category, family = targets[target]
+        categories.add(category)
+        families.add(family)
+    support = len(families)
+    if len(categories) > 1:
+        return None, support, "mixed_categories"
+    if len(categories) != 1 or support < 2:
+        return None, support, "insufficient_support"
+    proposed = next(iter(categories))
+    if folder_categories - {proposed}:
+        return None, support, "reference_folder_conflict"
+    return proposed, support, "unanimous_reference_heuristic"
+
+
 def _query(config: Config, intent: str, term: str | None, *,
            root_index: int, scan_id: str | None,
            taxonomy: dict[str, str] | None = None,
@@ -170,7 +229,7 @@ def _query(config: Config, intent: str, term: str | None, *,
             "egress_authorized": False, "effective_acl_evaluated": False,
             "freshness": "historical_inventory", "answer_language": "structured",
         }
-        if intent in {"file_category", "classification_suggestions"}:
+        if intent in {"file_category", "classification_suggestions", "reference_classification_suggestions"}:
             # Local import avoids a module initialization cycle with taxonomy.
             from . import taxonomy as approved_taxonomy
 
@@ -213,6 +272,7 @@ def _query(config: Config, intent: str, term: str | None, *,
         items: list[dict[str, object]] = []
         folder_categories: dict[str, set[str]] = {}
         folder_families: dict[str, set[str]] = {}
+        reference_targets: dict[str, tuple[str, str]] = {}
         order = "size DESC,relative_path" if intent == "largest" else "relative_path"
         # The order is selected solely from a closed internal enum.
         rows = db.execute(
@@ -246,10 +306,13 @@ def _query(config: Config, intent: str, term: str | None, *,
                     category = taxonomy.get(ext or "none", "unclassified")
                     taxonomy_counts[category] += 1
                     taxonomy_bytes[category] += row["size"] or 0
-                    if intent == "classification_suggestions" and category != "unclassified":
+                    if intent in {"classification_suggestions", "reference_classification_suggestions"} and category != "unclassified":
                         parent = str(PurePosixPath(path).parent)
                         folder_categories.setdefault(parent, set()).add(category)
-                        folder_families.setdefault(parent, set()).add(name_key(path)[0])
+                        family = name_key(path)[0]
+                        folder_families.setdefault(parent, set()).add(family)
+                        if intent == "reference_classification_suggestions":
+                            reference_targets[row["item_id"]] = (category, family)
                 if naming is not None:
                     violations = _naming_violations(path, naming)
                     naming_violations.update(violations)
@@ -281,7 +344,7 @@ def _query(config: Config, intent: str, term: str | None, *,
                      and (PurePosixPath(path).suffix.casefold() or "none") == term) or
                     (intent == "file_category" and row["kind"] == "file"
                      and taxonomy.get(PurePosixPath(path).suffix.casefold() or "none", "unclassified") == term) or
-                    (intent == "classification_suggestions" and row["kind"] == "file"
+                    (intent in {"classification_suggestions", "reference_classification_suggestions"} and row["kind"] == "file"
                      and (PurePosixPath(path).suffix.casefold() or "none") not in taxonomy)):
                 matched += 1
                 if len(items) < MAX_RESULTS:
@@ -330,6 +393,22 @@ def _query(config: Config, intent: str, term: str | None, *,
             result["items"] = [{"pattern": code, "count": pattern_counts[code]} for code in codes]
             result["patterns_overlap"] = True
             result["taxonomy_inferred"] = False
+        elif intent == "reference_classification_suggestions":
+            suggestions = []
+            for item in items:
+                path = item["relative_path"]
+                if result["status"] != "completed":
+                    proposed, support, reason = None, 0, "partial_coverage"
+                else:
+                    proposed, support, reason = _reference_suggestion(
+                        db, config, root_index, snapshot["id"], source, item["item_id"],
+                        reference_targets, folder_categories.get(str(PurePosixPath(path).parent), set()),
+                    )
+                suggestions.append({"relative_path": path, "suggested_category": proposed,
+                                    "supporting_families": support, "reason": reason})
+            result.update(items=suggestions, matched=matched, results_truncated=matched > MAX_RESULTS,
+                          suggestion_method="outgoing_reference_families_v1",
+                          suggestions_approved=False, placement_authorized=False)
         elif intent == "classification_suggestions":
             suggestions = []
             for item in items:

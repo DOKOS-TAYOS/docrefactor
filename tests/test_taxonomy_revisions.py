@@ -16,6 +16,8 @@ from docrefactor.cli import main
 from docrefactor.core import AuditError, load_config
 from docrefactor.demo import CONFIG, FIXTURE, initialize
 from docrefactor.inventory import scan
+from docrefactor.evidence import record
+from docrefactor.query import page
 from docrefactor.recovery import backup, rehearse, stage, verify
 from docrefactor.retention import preview as retention_preview
 from docrefactor.taxonomy import approve_revision, current_revision, history, preview_revision
@@ -119,6 +121,59 @@ class TaxonomyRevisionTests(unittest.TestCase):
         self.assertIsNone(result["items"][0]["suggested_category"])
         self.assertEqual(result["items"][0]["supporting_families"], 0)
         self.assertNotIn("administration", json.dumps(result))
+
+    def test_reference_suggestions_use_only_saved_bounded_relationships(self) -> None:
+        root = self.workspace / "copy"
+        (root / "engineering/project-a/budget.txt").write_text("fictional", encoding="utf-8")
+        notes = root / "empty/links.md"
+        notes.write_text("[a](../engineering/project-a/report.txt)\n"
+                         "[b](../engineering/project-a/budget.txt)\n", encoding="utf-8")
+        scan(self.cfg)
+        self.approve([".txt=records"])
+        def result():
+            answer = ask(self.cfg, "sugerencias por referencias")
+            self.assertFalse(answer["suggestions_approved"])
+            self.assertFalse(answer["source_content_read"])
+            return answer, next(row for row in answer["items"] if row["relative_path"] == "empty/links.md")
+        answer, item = result()
+        self.assertEqual(item["reason"], "reference_not_observed")
+        item_id = next(row["item_id"] for row in page(self.cfg, 0, term="links.md")["items"])
+        record(self.cfg, item_id, confirmed=True)
+        with patch("docrefactor.evidence.extract_in_snapshot", side_effect=AssertionError("unexpected source read")):
+            answer, item = result()
+        self.assertEqual(item["suggested_category"], "records")
+        self.assertEqual(item["supporting_families"], 2)
+        self.assertEqual(item["reason"], "unanimous_reference_heuristic")
+        self.assertNotIn("budget.txt", json.dumps(answer))
+        table = ask_structured(self.cfg, "reference classification suggestions", format_name="table")
+        validate_presentation(answer, "table", table)
+        self.assertEqual(table["suggestion_method"], "outgoing_reference_families_v1")
+        (root / "empty/calendar.csv").write_text("fictional", encoding="utf-8")
+        scan(self.cfg)
+        self.approve([".txt=records", ".csv=calendar"])
+        self.assertEqual(result()[1]["reason"], "reference_not_observed")
+        item_id = next(row["item_id"] for row in page(self.cfg, 0, term="links.md")["items"])
+        record(self.cfg, item_id, confirmed=True)
+        self.assertEqual(result()[1]["reason"], "reference_folder_conflict")
+        self.assertIsNone(result()[1]["suggested_category"])
+
+    def test_reference_suggestions_abstain_on_repetition_and_unresolved_links(self) -> None:
+        notes = self.workspace / "copy/engineering/project-a/notes.md"
+        for text, reason in (
+            ("[a](report.txt)\n[b](report.txt)\n", "insufficient_support"),
+            ("[a](report.txt)\n[b](missing.txt)\n", "reference_unavailable"),
+            ("[a](report.txt#anchor)\n", "reference_unavailable"),
+        ):
+            with self.subTest(reason=reason):
+                notes.write_text(text, encoding="utf-8")
+                scan(self.cfg)
+                self.approve([".txt=records"])
+                item_id = next(row["item_id"] for row in page(self.cfg, 0, term="notes.md")["items"])
+                record(self.cfg, item_id, confirmed=True)
+                result = ask(self.cfg, "reference classification suggestions")
+                self.assertEqual(result["items"][0]["reason"], reason)
+                self.assertIsNone(result["items"][0]["suggested_category"])
+                self.assertFalse(result["suggestions_approved"])
 
     def test_category_query_respects_denials(self) -> None:
         self.path.write_text(CONFIG + '\n[[deny]]\noperation="read"\nkind="extension"\npattern=".md"\n'
