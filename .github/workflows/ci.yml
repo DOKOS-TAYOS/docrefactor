@@ -191,6 +191,16 @@ jobs:
         env:
           DOCREFACTOR_TEST_LINUX_ISOLATION: '1'
         run: python -m unittest discover -s tests -p test_linux_text_isolation.py -v
+      - name: Generated-only native recovery feasibility witness
+        shell: bash
+        run: |
+          set -euo pipefail
+          workspace="$(mktemp -d "$RUNNER_TEMP/docrefactor-l2b-XXXXXXXX")"
+          python scripts/generated_recovery_probe.py prepare "$workspace"
+          sudo mount --bind "$workspace/source" "$workspace/source"
+          trap 'sudo umount "$workspace/source"' EXIT
+          sudo mount -o remount,bind,ro "$workspace/source"
+          timeout --signal=KILL 120s python scripts/generated_recovery_probe.py probe "$workspace"
 
   linux-pdf-isolation:
     runs-on: ubuntu-24.04

@@ -19,6 +19,8 @@ Status: generated-only experiment profile explicitly approved by the maintainer 
  
 Classify access time, status-change time, birth time, directory metadata, ACL inheritance and native resolution explicitly before implementation; do not assume they are reproducible or claim complete preservation. If any required metadata cannot be enumerated or reconstructed without elevation, abstain. A copied security digest is not a reconstructable ACL. The first experiment may therefore reject many files, including all files on an unsupported platform. A platform skip is not acceptance.
 
+**Current scheduling:** [DEVELOPMENT_PLAN.md revision 2.29](DEVELOPMENT_PLAN.md) prioritizes native feasibility, then a coherent Linux backup/restore vertical slice, Windows feasibility and both-platform acceptance. The approved scope and matrix below are unchanged. The native witness is not a completed backup/restore.
+
 ## Delivery sequence after approval
 
 1. Implement bounded admission and manifest binding for this exact generated profile, native read/create rights and source/destination identity checks, independent expected fixture evidence. Keep reusable interfaces internal until accepted.
