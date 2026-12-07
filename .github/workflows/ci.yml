@@ -1,9 +1,14 @@
 name: CI
 on:
   push:
+    branches: [main]
   pull_request:
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     strategy:
@@ -170,62 +175,6 @@ jobs:
       - name: Query public dependency versions against OSV
         run: python scripts/dependency_advisories.py
 
-  research-xlsx:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
-        with:
-          python-version: '3.12'
-      - name: Hash-locked isolated synthetic XLSX candidate evaluation
-        run: bash research/xlsx/run.sh
-
-  research-family:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
-        with:
-          python-version: '3.12'
-      - name: Hash-locked isolated RapidFuzz comparison
-        run: bash research/family/run.sh
-
-  research-pdf:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
-        with:
-          python-version: '3.12'
-      - name: Hash-locked isolated complementary PDF evaluation
-        run: bash research/pdf/run.sh
-
-  research-dependency-review:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        profile: [markitdown, presidio]
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
-        with:
-          python-version: '3.12'
-      - name: Verify observed wheel closure and public advisory evidence (no candidate execution)
-        run: bash research/dependency_review/run.sh ${{ matrix.profile }}
-
   linux-text-isolation:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -257,16 +206,3 @@ jobs:
         env:
           DOCREFACTOR_TEST_LINUX_PDF_ISOLATION: '1'
         run: python -m unittest discover -s tests -p test_linux_pdf_isolation.py -v
-
-  research-phone:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
-        with:
-          python-version: '3.12'
-      - name: Hash-locked isolated phone recognition comparison
-        run: bash research/phone/run.sh

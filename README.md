@@ -34,6 +34,8 @@ Exit codes: 0 success, 1 operational/configuration failure, 2 command usage erro
 
 ## Development
 
+Open a pull request for continuous validation of a development branch. The separate synthetic research workflow runs when its inputs change and can also be started manually.
+
 ```sh
 python -m pip install .
 python -m unittest discover -s tests -v
