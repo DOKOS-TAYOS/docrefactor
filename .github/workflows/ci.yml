@@ -201,6 +201,57 @@ jobs:
           trap 'sudo umount "$workspace/source"' EXIT
           sudo mount -o remount,bind,ro "$workspace/source"
           timeout --signal=KILL 120s python scripts/generated_recovery_probe.py probe "$workspace"
+      - name: Generated-only Linux actual backup and restore
+        shell: bash
+        run: |
+          set -euo pipefail
+          zero="$(printf '%064d' 0)"
+          run_recovery() { timeout --signal=KILL 120s python scripts/generated_recovery_roundtrip.py "$@"; }
+          refuse() {
+            local rc=0
+            run_recovery "$@" || rc=$?
+            test "$rc" -eq 1
+          }
+          (
+            workspace="$(mktemp -d "$RUNNER_TEMP/docrefactor-l2b-XXXXXXXX")"
+            python scripts/generated_recovery_probe.py prepare "$workspace"
+            sudo mount --bind "$workspace/source" "$workspace/source"
+            trap 'sudo umount "$workspace/source"' EXIT
+            sudo mount -o remount,bind,ro "$workspace/source"
+            approval="$(run_recovery preview "$workspace")"
+            refuse backup "$workspace" "$zero"
+            test ! -e "$workspace/backup"
+            anchor="$(run_recovery backup "$workspace" "$approval")"
+            run_recovery verify-backup "$workspace" "$anchor"
+            refuse restore-preview "$workspace" "$zero"
+            reviewed="$(run_recovery restore-preview "$workspace" "$anchor")"
+            refuse restore "$workspace" "$anchor" "$zero"
+            test ! -e "$workspace/restore"
+            run_recovery restore "$workspace" "$anchor" "$reviewed"
+            refuse restore "$workspace" "$anchor" "$reviewed"
+            run_recovery verify-backup "$workspace" "$anchor"
+            # Deliberate external corruption of this generated test backup.
+            printf X | dd of="$workspace/backup/data.bin" bs=1 count=1 conv=notrunc status=none
+            refuse verify-backup "$workspace" "$anchor"
+            echo "L2b approval, no-overwrite and corruption refusals observed"
+          )
+          (
+            workspace="$(mktemp -d "$RUNNER_TEMP/docrefactor-l2b-XXXXXXXX")"
+            python scripts/generated_recovery_probe.py prepare "$workspace"
+            sudo mount --bind "$workspace/source" "$workspace/source"
+            trap 'sudo umount "$workspace/source"' EXIT
+            sudo mount -o remount,bind,ro "$workspace/source"
+            approval="$(run_recovery preview "$workspace")"
+            rc=0
+            run_recovery interrupt-backup "$workspace" "$approval" || rc=$?
+            test "$rc" -eq 137
+            test -f "$workspace/backup/data.bin"
+            test ! -e "$workspace/backup/complete.json"
+            refuse verify-backup "$workspace" "$zero"
+            refuse restore-preview "$workspace" "$zero"
+            test ! -e "$workspace/restore"
+            echo "L2b interrupted backup remained incomplete and unrestorable"
+          )
 
   linux-pdf-isolation:
     runs-on: ubuntu-24.04
