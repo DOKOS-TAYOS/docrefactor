@@ -142,3 +142,19 @@ h2[tabindex="-1"]{scroll-margin-top:70px}.doc-map-card[aria-current=true]{font-w
 .ask-response{border:1px solid var(--line);border-radius:3px 12px 12px 12px;padding:12px;margin-bottom:16px;min-width:0}
 .ask-suggestions{margin:8px 0 12px}.ask-composer{grid-template-columns:minmax(0,1fr) minmax(100px,160px) auto;border-top:1px solid var(--line);padding-top:12px}
 @media(max-width:760px){.ask-workspace{grid-template-columns:minmax(0,1fr)}.ask-composer{grid-template-columns:minmax(0,1fr)}.ask-question-bubble{max-width:100%}.ask-thread{padding:10px}}
+
+/* The inspector remains present in every layout; only the grid changes. */
+.inspector-width-tools{display:none}
+@media(min-width:1001px){
+  .focused-explore .inspector-width-tools{display:flex;align-items:center;gap:6px;flex-wrap:wrap;width:100%;padding:4px 0}
+  .inspector-width-tools input{width:110px;padding:0;accent-color:var(--accent)}
+  .inspector-width-tools label{font-size:.8rem;color:var(--muted)}
+  .focused-explore .explore-layout{grid-template-columns:minmax(0,1fr) minmax(250px,var(--inspector-width,30%))}
+  .explore-layout[data-inspector-size=narrow]{--inspector-width:22%}
+  .explore-layout[data-inspector-size=compact]{--inspector-width:26%}
+  .explore-layout[data-inspector-size=normal]{--inspector-width:30%}
+  .explore-layout[data-inspector-size=wide]{--inspector-width:36%}
+  .explore-layout[data-inspector-size=widest]{--inspector-width:42%}
+  .focused-explore .explore-layout.map-expanded{grid-template-columns:minmax(0,1fr)}
+  .focused-explore .map-expanded .map-canvas{height:clamp(420px,68vh,900px)}
+}

@@ -79,7 +79,7 @@ function focusResult(titleId,trigger){
   heading.focus();
 }
 function closeResult(clear){clear();focusResult("explore-title");}
-function translate(){document.documentElement.lang=lang;$("workspace-nav").setAttribute("aria-label",t("workspaceSections"));document.querySelectorAll("[data-t]").forEach(node=>{node.textContent=t(node.dataset.t);});$("term").placeholder=t("search");$("term").setAttribute("aria-label",t("search"));$("path").textContent=term?t("search")+": "+term:parent;for(const cell of $("entries").querySelectorAll("[data-size]"))cell.textContent=Number(cell.dataset.size).toLocaleString(lang);if(lastReport)renderReport(lastReport);renderJob();renderPolicies();renderProposal();renderComparisonSummary();renderPermissions();renderExtraction();renderSaved();renderDependencies();renderVersions();renderFormatCapabilities();renderOrganization();renderAnswer();diagnosticsUI.render();batchUI.render();taxonomyUI.render();planUI.render();const all=$("policy-root").querySelector("option[value=\"\"]");if(all)all.textContent=t("allRoots");$("map-canvas").setAttribute("aria-label",t("mapVisual"));updateMapCount();renderMapMeta();}
+function translate(){document.documentElement.lang=lang;$("workspace-nav").setAttribute("aria-label",t("workspaceSections"));document.querySelectorAll("[data-t]").forEach(node=>{node.textContent=t(node.dataset.t);});$("term").placeholder=t("search");$("term").setAttribute("aria-label",t("search"));$("path").textContent=term?t("search")+": "+term:parent;for(const cell of $("entries").querySelectorAll("[data-size]"))cell.textContent=Number(cell.dataset.size).toLocaleString(lang);if(lastReport)renderReport(lastReport);renderJob();renderPolicies();renderProposal();renderComparisonSummary();renderPermissions();renderExtraction();renderSaved();renderDependencies();renderVersions();renderFormatCapabilities();renderOrganization();renderAnswer();diagnosticsUI.render();batchUI.render();taxonomyUI.render();planUI.render();const all=$("policy-root").querySelector("option[value=\"\"]");if(all)all.textContent=t("allRoots");$("map-canvas").setAttribute("aria-label",t("mapVisual"));updateMapCount();renderMapMeta();renderInspectorLayout();}
 async function api(path, body) {
   const epoch=sessionEpoch, scope=scopeEpoch;
   const options = {credentials:"same-origin",cache:"no-store"};
@@ -93,6 +93,7 @@ async function api(path, body) {
   return data;
 }
 function showLogin(){
+  resetInspectorLayout();
   clearMap();sessionEpoch++;scopeEpoch++;viewEpoch++;csrf="";lastReport=null;scanId=null;parent=".";term="";after=null;
   job=null;operation=null;driveRequested=false;diagnosticsUI.clear();renderJob();
   $("workspace").hidden=true;$("login").hidden=false;$("token").value="";$("term").value="";
@@ -492,6 +493,24 @@ for(const button of $("workspace-nav").querySelectorAll("[data-jump]"))button.ad
 $("all-sections").addEventListener("click",()=>selectView("all"));
 $("map-mode").addEventListener("click",()=>setMapMode("visual"));
 $("list-mode").addEventListener("click",()=>{clearMapSelection();setMapMode("list");});
+const inspectorSizes=["narrow","compact","normal","wide","widest"];
+let inspectorExpanded=false;
+function renderInspectorLayout(){
+  const control=$("inspector-width"),index=Number(control.value);
+  $("explore-layout").dataset.inspectorSize=inspectorSizes[index];
+  control.setAttribute("aria-valuetext",t("inspectorSize_"+inspectorSizes[index]));
+  control.disabled=inspectorExpanded;
+  $("inspector-reset").disabled=inspectorExpanded;
+  $("explore-layout").classList.toggle("map-expanded",inspectorExpanded);
+  $("map-expand").setAttribute("aria-pressed",String(inspectorExpanded));
+  $("map-expand").textContent=t(inspectorExpanded?"mapRestore":"mapExpand");
+}
+function resetInspectorLayout(){
+  $("inspector-width").value="2";inspectorExpanded=false;renderInspectorLayout();
+}
+$("inspector-width").addEventListener("input",renderInspectorLayout);
+$("inspector-reset").addEventListener("click",()=>{$("inspector-width").value="2";renderInspectorLayout();});
+$("map-expand").addEventListener("click",()=>{inspectorExpanded=!inspectorExpanded;renderInspectorLayout();});
 const scales=["small","normal","large"];
 function changeMapSize(delta){
   const canvas=$("map-canvas"),index=scales.indexOf(canvas.dataset.scale);
