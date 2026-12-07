@@ -25,3 +25,7 @@ Include unsupported requests, ambiguous terms, mixed languages, injected command
 5. Adopt only if independent results justify meaningful improvement and all safety gates pass. Otherwise retain baseline and document limitations.
 
 The first increment adds closed bilingual aliases and exact extension filtering to the product. Its synthetic regression fixtures are visible to implementers and cannot be considered an independent holdout. This protocol is not an implemented benchmark or authorization to obtain any model.
+
+## L4a approved taxonomy drill-down
+
+L4a category drill-down: query permitted historical files by the exact category of the current operator-approved extension taxonomy, including unclassified files. Read taxonomy and inventory in one policy-checked read snapshot, reject missing, withdrawn, stale, unsupported or unknown category requests, and identify the historical taxonomy revision in both raw and structured results. No inferred classification, changed approval digest, source content read, persistence, execution or new dependencies. Bounded results, matched counts, bilingual UI and synthetic regression coverage. Independent task holdout remains pending.

@@ -587,3 +587,7 @@ PR #43 accepted at d30ff33038c38fad246c3ba8bbce9fc164174533 (CI 47837274509, 12/
 ## L4a product-task baseline
 
 L4a first product-task increment: add exact bilingual conversational aliases for existing inventory tasks and a closed exact file-extension query (including no extension). Preserve existing commands and literal search semantics. Filter only permitted historical file metadata, reuse bounds and scope/revision/read/AI-deny gates; distinguish matched count from returned rows. Structured table and raw UI support, localized examples and browser regression. No model, source-byte reads, new persistence, dependencies or authority. Author-written synthetic regressions are not independent holdout results. See L4_TASK_EVALUATION.md for preregistered evaluation design. Exact-head CI pending.
+
+## L4a approved taxonomy drill-down
+
+L4a category drill-down: query permitted historical files by the exact category of the current operator-approved extension taxonomy, including unclassified files. Read taxonomy and inventory in one policy-checked read snapshot, reject missing, withdrawn, stale, unsupported or unknown category requests, and identify the historical taxonomy revision in both raw and structured results. No inferred classification, changed approval digest, source content read, persistence, execution or new dependencies. Bounded results, matched counts, bilingual UI and synthetic regression coverage. Independent task holdout remains pending.

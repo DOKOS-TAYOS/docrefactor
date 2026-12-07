@@ -18,7 +18,7 @@ from .versions import name_key
 
 MAX_ROWS = 25_000
 MAX_RESULTS = 20
-INTENTS = ("summary", "extensions", "largest", "search", "context", "folders", "patterns", "file_extension")
+INTENTS = ("summary", "extensions", "largest", "search", "context", "folders", "patterns", "file_extension", "file_category")
 TAXONOMY_VERSION = 1
 MAX_TAXONOMY_RULES = 16
 EXTENSION = re.compile(r"(?:\.[a-z0-9]{1,12}|none)", re.ASCII)
@@ -50,6 +50,14 @@ def parse_question(question: str) -> tuple[str, str | None]:
     alias = " ".join(normalized.removeprefix("¿").removesuffix("?").split())
     if alias in aliases:
         return aliases[alias], None
+    if alias in {"unclassified files", "archivos sin clasificar"}:
+        return "file_category", "unclassified"
+    for prefix in ("files in category: ", "archivos de categoría: "):
+        if normalized.startswith(prefix):
+            category = normalized[len(prefix):].strip()
+            if CATEGORY.fullmatch(category) is None:
+                raise AuditError("unsupported_question_use_listed_commands")
+            return "file_category", category
     for prefix in ("files with extension: ", "archivos con extensión: "):
         if normalized.startswith(prefix):
             extension = normalized[len(prefix):].strip()
@@ -160,6 +168,28 @@ def _query(config: Config, intent: str, term: str | None, *,
             "egress_authorized": False, "effective_acl_evaluated": False,
             "freshness": "historical_inventory", "answer_language": "structured",
         }
+        if intent == "file_category":
+            # Local import avoids a module initialization cycle with taxonomy.
+            from . import taxonomy as approved_taxonomy
+
+            revision = approved_taxonomy._latest(db, config, source)
+            if (approved_taxonomy._revision_status(revision, snapshot["id"]) != "current_historical"
+                    or revision["contract_version"] != approved_taxonomy.VERSION):
+                raise AuditError("current_approved_taxonomy_required")
+            try:
+                rules = json.loads(revision["rules_json"])
+                if not isinstance(rules, dict):
+                    raise ValueError
+                taxonomy = _taxonomy_rules([f"{key}={value}" for key, value in rules.items()])
+                if taxonomy != rules:
+                    raise ValueError
+            except (ValueError, TypeError, AuditError) as exc:
+                raise AuditError("invalid_taxonomy_state") from exc
+            if term != "unclassified" and term not in taxonomy.values():
+                raise AuditError("unknown_taxonomy_category")
+            result.update(taxonomy_revision_id=str(revision["id"]),
+                          category=term, grouping="approved_extension_rules",
+                          taxonomy_inferred=False)
         if intent == "context":
             result.update(status="completed", entries=current_entries(db, config, source),
                           context_only=True, coverage="operator_declared_context")
@@ -239,7 +269,9 @@ def _query(config: Config, intent: str, term: str | None, *,
             if ((intent == "largest" and row["kind"] == "file") or
                     (intent == "search" and term.casefold() in path.casefold()) or
                     (intent == "file_extension" and row["kind"] == "file"
-                     and (PurePosixPath(path).suffix.casefold() or "none") == term)):
+                     and (PurePosixPath(path).suffix.casefold() or "none") == term) or
+                    (intent == "file_category" and row["kind"] == "file"
+                     and taxonomy.get(PurePosixPath(path).suffix.casefold() or "none", "unclassified") == term)):
                 matched += 1
                 if len(items) < MAX_RESULTS:
                     items.append(dict(row))
@@ -287,6 +319,6 @@ def _query(config: Config, intent: str, term: str | None, *,
             result["items"] = [{"pattern": code, "count": pattern_counts[code]} for code in codes]
             result["patterns_overlap"] = True
             result["taxonomy_inferred"] = False
-        elif intent in {"search", "largest", "file_extension"}:
+        elif intent in {"search", "largest", "file_extension", "file_category"}:
             result.update(items=items, matched=matched, results_truncated=matched > MAX_RESULTS)
         return result
