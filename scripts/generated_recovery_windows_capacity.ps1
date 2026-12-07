@@ -29,7 +29,14 @@ if ($original -notmatch '^[A-Za-z]:\\' -or $original -match '["\r\n]') {
 if ((Get-Item -LiteralPath $original).Attributes -band [IO.FileAttributes]::ReparsePoint) {
     throw 'invalid_controller_root'
 }
-$python = (Get-Command python -CommandType Application).Source
+# Resolve the same interpreter used by the preceding CI step, before
+# changing RUNNER_TEMP. Do not invoke a collection of command candidates.
+$python = & python -c "import sys; print(sys.executable)"
+if ($LASTEXITCODE -ne 0 -or $python -isnot [string] -or
+    -not [IO.Path]::IsPathFullyQualified($python) -or
+    -not [IO.File]::Exists($python)) {
+    throw 'capacity_python_interpreter_unavailable'
+}
 $worker = Join-Path $PSScriptRoot 'generated_recovery_windows_roundtrip.py'
 foreach ($phase in @('backup', 'restore')) {
     $hostFolder = New-PrivateFixtureDirectory (Join-Path $original ('docrefactor-l2b-vhd-' + [guid]::NewGuid().ToString('N')))
