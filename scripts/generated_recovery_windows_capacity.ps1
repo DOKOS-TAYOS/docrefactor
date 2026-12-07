@@ -5,8 +5,11 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $args.Count -ne 0) {
     throw 'capacity_controller_ci_only'
 }
 function New-PrivateFixtureDirectory([string] $Path) {
-    if (Test-Path -LiteralPath $Path) { throw 'fixture_directory_exists' }
-    $item = New-Item -ItemType Directory -Path $Path
+    # A newly mounted native volume need not yet have a PowerShell drive.
+    # Address the filesystem provider directly; retain exclusive creation.
+    $providerPath = 'Microsoft.PowerShell.Core\FileSystem::' + $Path
+    if (Test-Path -LiteralPath $providerPath) { throw 'fixture_directory_exists' }
+    $item = New-Item -ItemType Directory -Path $providerPath
     $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
     $acl = [System.Security.AccessControl.DirectorySecurity]::new()
     $acl.SetAccessRuleProtection($true, $false)
@@ -16,7 +19,7 @@ function New-PrivateFixtureDirectory([string] $Path) {
         [System.Security.AccessControl.PropagationFlags]::None,
         [System.Security.AccessControl.AccessControlType]::Allow)
     $acl.AddAccessRule($rule)
-    Set-Acl -LiteralPath $item.FullName -AclObject $acl
+    Set-Acl -LiteralPath $providerPath -AclObject $acl
     return $item.FullName
 }
 $original = (Get-Item -LiteralPath $env:RUNNER_TEMP).FullName
@@ -71,15 +74,25 @@ foreach ($phase in @('backup', 'restore')) {
             $volume.Size -lt 32MB -or $volume.FileSystem -ne 'NTFS') {
             throw 'image_volume_invalid'
         }
-        $stage = 'witness'
+        $stage = 'fixture-directory'
         $drive = [string]$volume.DriveLetter + ':\'
-        $env:RUNNER_TEMP = New-PrivateFixtureDirectory (Join-Path $drive ('docrefactor-l2b-fixtures-' + [guid]::NewGuid().ToString('N')))
+        $fixturePath = [IO.Path]::Combine($drive, ('docrefactor-l2b-fixtures-' + [guid]::NewGuid().ToString('N')))
+        $env:RUNNER_TEMP = New-PrivateFixtureDirectory $fixturePath
+        $stage = 'worker-launch'
+        Write-Host ('L2b Windows bounded-volume worker phase: ' + $phase)
         & $python $worker ('--capacity-' + $phase)
-        if ($LASTEXITCODE -ne 0) { throw 'capacity_witness_failed' }
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host ('L2b Windows bounded-volume worker exit: ' + $LASTEXITCODE)
+            throw 'capacity_witness_failed'
+        }
     } catch {
         # Keep the image, incomplete fixture, and diagnostics in the
         # disposable environment. Do not expose native paths or identifiers.
-        throw ('L2b Windows bounded-volume controller failed: ' + $stage)
+        # Report only fixed phase/stage, exception type and numeric HRESULT.
+        # Raw exception messages may contain native paths or identifiers.
+        $exception = $_.Exception
+        throw ('L2b Windows bounded-volume controller failed: ' + $phase + '/' + $stage +
+            '; type=' + $exception.GetType().Name + '; hresult=' + $exception.HResult)
     } finally {
         $env:RUNNER_TEMP = $original
         if (Test-Path -LiteralPath $image -PathType Leaf) {
