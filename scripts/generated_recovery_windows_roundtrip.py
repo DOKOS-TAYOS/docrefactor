@@ -862,7 +862,7 @@ def parent(native: Native, capacity_phase: str | None = None) -> None:
                        for kind in ("short-write", "flush", "timeout"))
         phases = ("complete", "nonempty-sacl", "interrupt-backup", "interrupt-restore", "unsupported-stream", "unsupported-sparse",
                       "interrupt-publication", "interrupt-after-publication", "hardlink",
-                      "backup-hardlink", "restore-junction",
+                      "backup-hardlink", "restore-junction", "changed-workspace",
                       "interrupt-restore-before-publication", "interrupt-restore-after-publication",
                       "manifest-change", "directory-dacl-change", "data-dacl-change",
                       "target-conflict", "state-conflict", "stale-review", "stall-backup", "stall-restore",
@@ -1091,6 +1091,33 @@ def parent(native: Native, capacity_phase: str | None = None) -> None:
                     run("restore", anchor, reviewed, exit_code=1)
                     require(not (workspace / "restore").exists(), "changed_backup_created_restore")
                     print("L2b Windows " + phase + " refused before restore")
+                    continue
+                if phase == "changed-workspace":
+                    other = Path(tempfile.mkdtemp(prefix="docrefactor-l2b-win-", dir=root))
+                    with ExitStack() as check:
+                        parent = native.handle(check, other, READ_CONTROL | WRITE_DAC, directory=True)
+                        native.dacl(parent, private_dacl(sid))
+                        native.require_dacl(parent, private_dacl(sid))
+                        require(identity(native, parent) != expected_record["workspace"],
+                                "workspace_replacement_identity_unconfirmed")
+                        (workspace / "backup").rename(other / "backup")
+                        try:
+                            verified(native, check, other, anchor, sid)
+                        except RuntimeError as exc:
+                            require(str(exc) == "manifest_workspace_changed",
+                                    "workspace_replacement_refusal_unconfirmed")
+                        else:
+                            raise RuntimeError("workspace_replacement_not_detected")
+                    native.launch(restricted, "verify", other, script=SCRIPT,
+                                  args=(anchor,), expected_exit=1)
+                    native.launch(restricted, "restore", other, script=SCRIPT,
+                                  args=(anchor, reviewed), expected_exit=1)
+                    require(not (other / "restore").exists()
+                            and not (workspace / "restore").exists()
+                            and (other / "backup" / "complete.json").is_file()
+                            and (workspace / "source-offline" / "fictional.txt").is_file(),
+                            "workspace_replacement_modified_fixture")
+                    print("L2b Windows changed workspace identity refused before restore")
                     continue
                 if phase == "backup-hardlink":
                     backup_file = workspace / "backup" / "data-02.bin"
