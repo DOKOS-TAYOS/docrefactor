@@ -282,10 +282,29 @@
               <button type="button" class="secondary" id="plan-tree-prev" data-t="planTreePrev">Previous</button>
               <button type="button" class="secondary" id="plan-tree-next" data-t="planTreeNext">Next</button>
             </div>
-            <p class="path" id="plan-tree-parent"></p>
+            <div class="plan-map-toolbar">
+              <p class="path" id="plan-tree-parent"></p>
+              <div class="actions">
+                <button type="button" class="secondary" id="plan-map-mode" aria-pressed="true" data-t="mapVisual">Visual map</button>
+                <button type="button" class="secondary" id="plan-list-mode" aria-pressed="false" data-t="mapList">File list</button>
+              </div>
+            </div>
+            <p class="sub" data-t="planMapHint">Both sides show the same folder or search page. Select a document to compare its identity and recorded proposal. A missing counterpart on this page is not a deletion.</p>
             <div class="plan-trees">
-              <div><h3 data-t="planBefore">Current location</h3><div id="plan-tree-before"></div></div>
-              <div><h3 data-t="planAfter">Proposed location</h3><div id="plan-tree-after"></div></div>
+              <div><h3 data-t="planBefore">Current location</h3><div id="plan-tree-before" class="plan-map-surface"></div></div>
+              <div><h3 data-t="planAfter">Proposed location</h3><div id="plan-tree-after" class="plan-map-surface"></div></div>
+            </div>
+            <div class="inspector-card plan-map-inspector">
+              <h3 data-t="mapInspector">Document inspector</h3>
+              <p id="plan-selection-empty" class="sub" data-t="planMapChoose">Select a document in either map.</p>
+              <div id="plan-selection-detail" hidden>
+                <div id="plan-selection-paths" class="plan-trees"></div>
+                <p id="plan-selection-status" class="sub" role="status"></p>
+                <div class="actions">
+                  <button type="button" class="secondary" id="plan-show-before" data-t="planShowBefore">Show current folder</button>
+                  <button type="button" class="secondary" id="plan-show-after" data-t="planShowAfter">Show proposed folder</button>
+                </div>
+              </div>
             </div>
           </div>
           <div id="plan-inspection-panel" hidden>

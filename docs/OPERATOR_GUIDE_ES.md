@@ -81,3 +81,7 @@ Si todo funciona, registra el resultado antes de considerar una segunda evaluaci
 Explorar abre el mapa visual. Despliega carpetas mediante las tarjetas, selecciona un documento para mostrar sus acciones en el inspector y usa Lista de archivos para la tabla paginada. Los conectores solo representan pertenencia a carpetas; los colores identifican ramas, no riesgos. La búsqueda muestra resultados planos. Todas las secciones conserva la presentación completa; los diagnósticos se despliegan bajo demanda. Sigue sin haber operaciones de movimiento autorizadas. Repite la evaluación independiente tras la validación del incremento y compara con el visor de Marketing Web Analytics.
 
 En Windows, si el lanzador de consola falla, utiliza `python -m docrefactor` en el entorno virtual y ejecuta el servidor en una terminal interactiva. El informe L1 no contiene el error exacto, por lo que su causa no está diagnosticada.
+
+### Comparación visual de un borrador guardado
+
+Tras guardar el borrador bloqueado, pulsa Comparar árboles guardados. Ambas vistas comparten carpeta, búsqueda y página. Selecciona un documento para consultar sus dos rutas; Mostrar carpeta actual y Mostrar carpeta propuesta permiten localizar sus directorios. La ausencia de una tarjeta en la página no significa borrado. Puedes alternar mapa y lista. No se modifica ningún documento. Validación del incremento pendiente.

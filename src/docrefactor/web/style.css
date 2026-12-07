@@ -91,3 +91,14 @@ button[aria-pressed=true],button[aria-current=true]{background:var(--light);colo
 @media(max-width:1000px){.explore-layout{grid-template-columns:minmax(0,1fr)}.map-canvas{height:clamp(340px,50vh,680px);min-height:340px}}
 @media(max-width:600px){header{padding:10px}.workspace-nav{padding:5px}.map-canvas{min-height:300px;height:48vh}.map-tools{gap:4px}}
 h2[tabindex="-1"]{scroll-margin-top:70px}.doc-map-card[aria-current=true]{font-weight:650}.doc-map-children>li:only-child::before{display:none}
+
+/* Paired historical projections: identical scope, page and selection identity. */
+.plan-map-toolbar{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.plan-trees>div{min-width:0}.plan-map-surface{border:1px solid var(--line);border-radius:8px;padding:10px;overflow:auto;min-height:180px}
+.plan-map-visual{background:#17263d;color:#eef4fb;min-height:250px;max-height:520px}
+.plan-map-count{font-size:.8rem;margin:0 0 10px}.plan-map-origin{background:#244367;border:1px solid #88abc9;border-radius:8px;padding:10px;max-width:320px;margin:auto;text-align:center;overflow-wrap:anywhere}
+.plan-map-level{display:flex;gap:12px;flex-wrap:wrap;justify-content:center;align-items:flex-start;padding:18px 4px 8px}
+.plan-map-node{display:grid;gap:5px;width:144px;min-width:0;text-align:center}.plan-map-card{width:100%;min-height:64px;background:#315ba9;color:#fff;border:1px solid #ffffff55;white-space:normal;overflow-wrap:anywhere;text-align:left;font-weight:650}
+.plan-map-card[data-kind=file]{background:#176e78;border-style:dashed}.plan-map-card[aria-current=true]{background:#176e78;color:#fff;border-color:#fff;outline:2px solid #fff;outline-offset:2px}.plan-map-card:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.plan-map-flag{font-size:.75rem;color:#dce9f7}.plan-map-flag.collision{color:#ffd2a0}.plan-map-list .plan-map-flag{color:var(--ink)}.plan-map-list .collision{color:#8e4a12}
+.plan-map-caption{font-size:.85rem;overflow-wrap:anywhere}.plan-map-inspector{margin-top:12px}.plan-selection-column p{margin:6px 0}

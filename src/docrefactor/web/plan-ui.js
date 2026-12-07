@@ -1,7 +1,7 @@
 // Simple affected-path comparison over the existing immutable draft service.
 export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOperation,getJob,getScanId,getScopeDigest}){
   let loaded=null,taxonomy=null,display=null,proposal=null,accepted=null,excluded=new Set(),renames=new Map(),epoch=0,dirty=false;
-  let treeData=null,inspection=null;
+  let treeData=null,inspection=null,treeMode="visual",selection=null;
   const root=()=>Number($("root").value);
   const renameValues=()=>[...renames].map(([id,name])=>id+"="+name).sort();
   const storedRenames=placement=>new Map(Object.entries(placement.renames||{}));
@@ -9,7 +9,7 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
   function valid(stamp,selected,scan,scope){return stamp===epoch&&selected===root()&&scan===getScanId()&&scope===getScopeDigest();}
   const saved=()=>!dirty&&!proposal&&display?.plan_persisted===true&&loaded?.status==="current_blocked";
   function invalidate(clearDisplay=false){
-    epoch++;proposal=null;accepted=null;dirty=true;treeData=null;inspection=null;
+    epoch++;proposal=null;accepted=null;dirty=true;treeData=null;inspection=null;selection=null;
     $("plan-tree-term").value="";renderDetails();
     if(clearDisplay)display=null;
     $("plan-digest").textContent="";$("plan-save").disabled=true;
@@ -64,23 +64,7 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
   function renderDetails(){
     $("plan-tree-panel").hidden=!treeData;
     $("plan-tree-parent").textContent=treeData?(treeData.term?t("search")+": "+treeData.term:treeData.parent):"";
-    for(const side of ["before","after"]){
-      const out=$("plan-tree-"+side);out.replaceChildren();
-      if(!treeData)continue;
-      out.append(make("p",String(treeData[side+"_count"])+" "+t("planItems"),"sub"));
-      for(const item of treeData[side]){
-        const row=make("div","","plan-tree-item");
-        const label=treeData.term?item.relative_path:item.relative_path.split("/").at(-1);
-        if(item.kind==="directory"){
-          const button=make("button",label,"secondary");
-          button.type="button";button.addEventListener("click",()=>run(()=>loadTree(item.relative_path)));
-          row.append(button);
-        }else row.append(make("span",label,"context-text"));
-        if(item.moved)row.append(make("small",t("planMoved")));
-        if(item.collision)row.append(make("small",t("planCollision")));
-        out.append(row);
-      }
-    }
+    renderTrees();
     $("plan-inspection-panel").hidden=!inspection;
     $("plan-inspection-digest").textContent=inspection?.inspection_digest||"";
     const out=$("plan-inspection-results");out.replaceChildren();
@@ -113,6 +97,58 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
       }
       out.append(table);
     }
+  }
+  function renderTrees(){
+    $("plan-map-mode").setAttribute("aria-pressed",String(treeMode==="visual"));
+    $("plan-list-mode").setAttribute("aria-pressed",String(treeMode==="list"));
+    for(const side of ["before","after"]){
+      const out=$("plan-tree-"+side);out.replaceChildren();
+      out.classList.toggle("plan-map-visual",treeMode==="visual");
+      if(!treeData)continue;
+      out.append(make("p",treeData[side].length+" / "+treeData[side+"_count"]+" "+t("planItems"),"plan-map-count"));
+      const visual=treeMode==="visual",list=make("div","",visual?"plan-map-level":"plan-map-list");
+      if(visual&&!treeData.term)out.append(make("div",treeData.parent,"plan-map-origin"));
+      if(visual&&treeData.term)out.append(make("p",t("mapSearchResults"),"plan-map-caption"));
+      for(const item of treeData[side]){
+        const row=make("div","",visual?"plan-map-node":"plan-tree-item");
+        const label=treeData.term?item.relative_path:item.relative_path.split("/").at(-1);
+        const button=make("button",label,visual?"plan-map-card":"secondary");
+        button.type="button";button.title=item.relative_path;button.setAttribute("aria-label",label);
+        button.dataset.kind=item.kind;button.dataset.itemId=item.item_id;
+        if(item.kind==="directory")button.addEventListener("click",()=>run(()=>loadTree(item.relative_path)));
+        else button.addEventListener("click",()=>{
+          const candidate=display.placement.candidates.find(c=>c.item_id===item.item_id&&!excluded.has(c.item_id));
+          selection={id:item.item_id,before:candidate?.source_path||item.relative_path,
+            after:candidate?.target_path||item.relative_path,moved:item.moved,collision:item.collision};
+          renderSelection();renderJob();
+        });
+        row.append(button);
+        if(item.moved)row.append(make("small",t("planMoved"),"plan-map-flag"));
+        if(item.collision)row.append(make("small",t("planCollision"),"plan-map-flag collision"));
+        list.append(row);
+      }
+      if(!treeData[side].length)list.append(make("p",t("empty"),"plan-map-caption"));
+      out.append(list);
+    }
+    renderSelection();
+  }
+  function renderSelection(){
+    const detail=$("plan-selection-detail"),paths=$("plan-selection-paths");
+    const selected=treeData&&selection;
+    detail.hidden=!selected;$("plan-selection-empty").hidden=Boolean(selected);
+    paths.replaceChildren();$("plan-selection-status").textContent="";
+    for(const side of ["before","after"]){
+      const out=$("plan-tree-"+side);
+      for(const card of out.querySelectorAll("button[data-item-id]"))
+        card.setAttribute("aria-current",String(Boolean(selected&&card.dataset.itemId===selection.id)));
+      if(!selected)continue;
+      const column=make("div","","plan-selection-column");
+      column.append(make("strong",t(side==="before"?"planBefore":"planAfter")),
+        make("p",selection[side],"path"),
+        make("small",t(treeData[side].some(item=>item.item_id===selection.id)?"planOnPage":"planOffPage"),"sub"));
+      paths.append(column);
+    }
+    if(selected)$("plan-selection-status").textContent=[t(selection.moved?"planMoved":"planUnchanged"),selection.collision?t("planCollision"):null,t("planMapBlocked")].filter(Boolean).join(" · ");
   }
   function detailBinding(result,selected,scan,scope,digest){
     if(result.root_index!==selected||result.scope_digest!==scope||result.scan_id!==scan||
@@ -232,12 +268,20 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
     $("plan-tree-prev").disabled=busy||active||!treeData||treeData.offset===0;
     $("plan-tree-next").disabled=busy||active||!treeData||treeData.next_offset===null;
     for(const side of ["before","after"])$("plan-tree-"+side).querySelectorAll("button").forEach(button=>{button.disabled=busy||active||!saved();});
+    for(const id of ["plan-map-mode","plan-list-mode","plan-show-before","plan-show-after"])
+      $(id).disabled=busy||active||!saved()||!treeData;
   }
   $("plan-load").addEventListener("click",()=>run(load));
   $("plan-targets").addEventListener("input",()=>{excluded=new Set();renames=new Map();invalidate(true);render();renderJob();});
   $("plan-form").addEventListener("submit",event=>{event.preventDefault();run(preview);});
   $("plan-save").addEventListener("click",()=>run(save));
   $("plan-tree-open").addEventListener("click",()=>run(()=>loadTree()));
+  for(const [id,mode] of [["plan-map-mode","visual"],["plan-list-mode","list"]])
+    $(id).addEventListener("click",()=>{treeMode=mode;renderTrees();renderJob();});
+  for(const side of ["before","after"])
+    $("plan-show-"+side).addEventListener("click",()=>{
+      if(selection&&treeData)run(()=>loadTree(selection[side].split("/").slice(0,-1).join("/")||"."));
+    });
   $("plan-inspect").addEventListener("click",()=>run(inspect));
   $("plan-tree-up").addEventListener("click",()=>{if(treeData)run(()=>loadTree(treeData.term?".":treeData.parent.split("/").slice(0,-1).join("/")||"."));});
   $("plan-tree-prev").addEventListener("click",()=>{if(treeData)run(()=>loadTree(treeData.parent,Math.max(0,treeData.offset-treeData.limit),treeData.term));});
