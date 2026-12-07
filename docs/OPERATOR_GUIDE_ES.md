@@ -64,10 +64,10 @@ Completa este recorrido, sin necesidad de tomar capturas salvo para ilustrar un 
 | Paso | Tarea |
 |---|---|
 | 1 | Iniciar sesión, alternar idioma y tema, navegar por las vistas. |
-| 2 | Explorar el mapa, buscar notes.md y revisar el inspector; probar zoom y desplazamiento. |
-| 3 | Analizar notes.md, guardar evidencia y consultar dependencias y permisos. |
-| 4 | Aprobar la regla .md=records y mapear records=empty. |
-| 5 | Previsualizar, cambiar el nombre candidato a notes-reviewed.md, volver a previsualizar y guardar. |
+| 2 | Explora el árbol de archivos desplegable y el mapa visual; busca `notes.md`, revisa el inspector y prueba zoom y desplazamiento en el mapa. |
+| 3 | Analiza `notes.md`, pulsa Guardar o revisar evidencia y confirma Registrar observación; consulta dependencias y permisos. |
+| 4 | Pulsa Clasificar en el flujo superior; introduce extensión `.md` y categoría `records`, añade la regla, previsualiza y aprueba. Pulsa Siguiente: elegir carpetas de destino. Elige categoría `records` y carpeta `empty`, y pulsa Asignar carpeta. |
+| 5 | Pulsa Previsualizar borrador, cambia el nombre candidato a `notes-reviewed.md`, vuelve a previsualizar y guarda el borrador bloqueado. |
 | 6 | Comparar árboles actual/propuesto y ejecutar la inspección confirmada; comprobar que no existe ninguna operación ejecutable. |
 | 7 | Probar una consulta local, la navegación con teclado y cerrar sesión. |
 
@@ -155,3 +155,7 @@ El operador ha confirmado que el servidor funciona y ha mostrado las vistas prin
 También se admite `--generate-token` en `serve-setup`, con una credencial independiente y sin transición automática de sesión. El texto visible puede quedar en el historial de la terminal; no utilices esta opción en una sesión grabada. Validación CI del incremento pendiente.
 
 En la consola, Revisión de clasificación ofrece accesos directos a archivos sin clasificar, sugerencias por carpeta y sugerencias por referencias. Requieren una taxonomía aprobada vigente; no aprueban categorías ni modifican documentos. Estos accesos seleccionan la presentación de tabla. CI pendiente.
+
+### Reevaluación L1: recorrido guiado (revisión 2.37)
+
+El operador de la revisión anterior no pudo descubrir cómo continuar a partir del paso 3. La navegación principal ahora separa Explorar, Clasificar, Organizar y Consultar; las acciones técnicas secundarias tienen iconos con nombres accesibles y ayuda. Los editores de reglas y destinos ofrecen campos y selectores, con el texto avanzado disponible bajo demanda. La clasificación y el borrador siguen siendo históricos, con previsualización y confirmación exactas; no hay movimiento autorizado. Los cambios requieren CI y nueva prueba independiente. No vuelvas a usar una demo ya alterada para comparar con la huella de otra sesión.
