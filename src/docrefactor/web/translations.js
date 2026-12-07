@@ -446,3 +446,5 @@ Object.assign(words.es,{
   "workflowTechnical": "Detalles técnicos",
   "workflowBlocked": "Solo borrador. No se autoriza mover archivos."
 });
+Object.assign(words.en,{workflowNextFolders:"Next folders",workflowEvidence:"Save or review evidence"});
+Object.assign(words.es,{workflowNextFolders:"Siguientes carpetas",workflowEvidence:"Guardar o revisar evidencia"});
