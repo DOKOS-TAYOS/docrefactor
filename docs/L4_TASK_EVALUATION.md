@@ -1,0 +1,27 @@
+# L4 product-task evaluation design
+
+Status: author-prepared protocol, independent annotation and evaluation pending. The prior Qwen 0.5B synthetic credential experiment was not adopted. Do not tune against its observed fixtures or claim a new independently evaluated model.
+
+## Tasks and evidence
+
+Use separately generated fictional inventories, organization declarations and bounded extraction observations. Freeze fixture manifest, exact expected observations and permitted scope before evaluating candidates. Keep separate development, validation and independent holdout sets grouped by invented organization and document family; do not split near-duplicate variants across partitions. Holdout labels must be prepared or reviewed independently of implementation, before exposure to candidate predictions. No actual user files, secrets, provider, model artifact download or network dispatch authorized here.
+
+| Task | Deterministic baseline | Independently specified ground truth |
+|---|---|---|
+| Inventory questions (English/Spanish) | Closed analytics grammar and scoped metadata query | Intent, normalized parameter, exact historical rows/count, correct abstention |
+| File taxonomy and placement | Explicit extension rules, naming assessment, blocked candidate paths | Independently approved category, ambiguity, justified destination, constraints |
+| Document evidence | Existing bounded extraction adapters | Supported field/reference observations, unsupported/partial coverage and false positives |
+| Version family and organization | Existing lexical groups and operator declarations | Families, distinct revisions, uncertainty, no inferred current/owner |
+| Reorganization suggestion | Existing historical draft and preflight | Selected candidate and review blocker accuracy, minimal useful moves, no execution authority |
+
+Include unsupported requests, ambiguous terms, mixed languages, injected commands, stale scope, denied files, misleading suffixes, overlapping categories and incomplete evidence. Never score a withheld item as a known negative or treat absence as clearance. Use exact result equivalence for deterministic queries; for suggestions record precision/recall, coverage, abstention and independently assessed usefulness. Report per-task, language and permission/coverage partitions; no aggregate masking of unsafe behavior. Any restricted disclosure or false execution/egress authorization fails the candidate regardless of average accuracy.
+
+## Evaluation sequence
+
+1. Freeze independent fixture definitions and expected outputs with source manifest hashes. Keep independent holdout separate from code/tuning fixtures.
+2. Run current deterministic product tasks; record completed, partial, unsupported, invalid, error and abstained cases separately. Compare against exact truth; record runtime, peak memory where available, review time and operator correction effort.
+3. Improve deterministic baseline only on the development/validation partition. Record chosen rules and rationale before unsealing holdout.
+4. Only if separately authorized, evaluate a specific pinned local model/runtime against the frozen baseline and same admissible representation, with resource/quality gates agreed before execution. No new egress, general tool execution, persistent source representation or actual workspace inference.
+5. Adopt only if independent results justify meaningful improvement and all safety gates pass. Otherwise retain baseline and document limitations.
+
+The first increment adds closed bilingual aliases and exact extension filtering to the product. Its synthetic regression fixtures are visible to implementers and cannot be considered an independent holdout. This protocol is not an implemented benchmark or authorization to obtain any model.

@@ -909,7 +909,11 @@ pattern=".secret"
                 page.locator("#ask-submit").click()
                 expect(answer).to_be_visible()
 
-            query("extensions", "chart")
+            query("archivos con extensión: .md", "table")
+            expect(results).to_contain_text("notes.md")
+            expect(page.locator("#ask-metrics")).to_contain_text("Matching observed files")
+            page.locator("#ask-reset").click()
+            query("What file types are there?", "chart")
             expect(results.locator("meter").first).to_be_visible()
             expect(results).to_contain_text("Count scale")
             expect(status).to_contain_text("Partial")

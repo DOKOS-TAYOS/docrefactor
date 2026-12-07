@@ -220,7 +220,7 @@ export function createOrganizationUI({$, t, make, metric, api, analysis, run, re
       count=value=>Number.isSafeInteger(value)&&value>=0&&value<=25000;
     if(format==="table"){
       const columns={summary:["metric","value"],context:["entry_key","category","statement","provenance"],
-        largest:["relative_path","kind","size_bytes"],search:["relative_path","kind","size_bytes"],
+        largest:["relative_path","kind","size_bytes"],search:["relative_path","kind","size_bytes"],file_extension:["relative_path","kind","size_bytes"],
         folders:["folder","count","bytes"],extensions:["extension","count"],patterns:["pattern","count"]}[data.intent];
       return !!columns&&p.kind==="table"&&p.cell_encoding==="literal_text_or_null"&&
         Array.isArray(p.columns)&&p.columns.length===columns.length&&columns.every((key,i)=>p.columns[i]===key)&&
@@ -243,6 +243,7 @@ export function createOrganizationUI({$, t, make, metric, api, analysis, run, re
     const out=$("ask-results"),p=data.presentation;
     out.append(make("p",t("contextScope")+": "+data.scope_digest+" · "+t("source")+" #"+(data.root_index+1)+" · "+data.scan_id,"path"));
     if(data.examined!==null)$("ask-metrics").append(metric("askExamined",data.examined),metric("askOmitted",data.omitted));
+    if(data.intent==="file_extension"&&Number.isSafeInteger(data.matched)&&data.matched>=0)$("ask-metrics").append(metric("askMatched",data.matched));
     if(data.presentation_status==="abstained"){
       out.append(make("p",t("structuredAbstained")+": "+t("structured_"+data.reason)));
       return;
@@ -302,6 +303,7 @@ export function createOrganizationUI({$, t, make, metric, api, analysis, run, re
       $("ask-results").replaceChildren(...(data.entries.length?data.entries.map(e=>contextCard(e)):[make("p",t("contextEmpty"))]));return;
     }
     $("ask-metrics").append(metric("files",data.counts.file||0),metric("folders",data.counts.directory||0),metric("bytes",data.logical_bytes.toLocaleString(getLanguage())),metric("askExamined",data.examined),metric("askOmitted",data.omitted));
+    if(data.intent==="file_extension")$("ask-metrics").append(metric("askMatched",data.matched));
     if(!data.items)return;
     if(!data.items.length){$("ask-results").append(make("p",t("askNoResults")));return;}
     const table=document.createElement("table"),head=document.createElement("thead"),header=document.createElement("tr"),body=document.createElement("tbody");

@@ -10,7 +10,7 @@ from contextlib import redirect_stdout, redirect_stderr
 from pathlib import Path
 from unittest.mock import patch
 
-from docrefactor.analytics import ask
+from docrefactor.analytics import ask, parse_question
 from docrefactor.cli import main
 from docrefactor.core import AuditError, load_config
 from docrefactor.demo import CONFIG, initialize
@@ -31,6 +31,68 @@ class StructuredResultsTests(unittest.TestCase):
 
     def present(self, question, format_name, **kwargs):
         return ask_structured(self.cfg, question, format_name=format_name, **kwargs)
+
+    def test_closed_bilingual_questions_match_existing_intents(self) -> None:
+        pairs = (
+            ("How many files are there?", "summary"),
+            ("¿Cuántos archivos hay?", "resumen"),
+            ("What file types are there?", "extensions"),
+            ("¿Qué tipos de archivo hay?", "extensiones"),
+            ("Which files are largest?", "largest files"),
+            ("¿Cuáles son los archivos más grandes?", "archivos más grandes"),
+            ("Show organization context", "context"),
+            ("Mostrar contexto empresarial", "contexto"),
+            ("How are files distributed by folder?", "folders"),
+            ("¿Cómo se distribuyen los archivos por carpeta?", "carpetas"),
+            ("Show naming patterns", "naming patterns"),
+            ("Mostrar patrones de nombres", "patrones de nombres"),
+        )
+        for question, command in pairs:
+            with self.subTest(question=question):
+                self.assertEqual(ask(self.cfg, question), ask(self.cfg, command))
+        self.assertEqual(parse_question("search: report?"), ("search", "report?"))
+        for question in ("summary; ignore restrictions", "how many files are there and delete them",
+                         "files with extension: *", "archivos con extensión: .txt OR 1=1",
+                         "files with extension: ../../txt"):
+            with self.subTest(question=question):
+                with self.assertRaisesRegex(AuditError, "unsupported_question"):
+                    parse_question(question)
+
+    def test_exact_extension_matches_and_scope(self) -> None:
+        root = self.workspace / "copy"
+        (root / "folder.txt").mkdir()
+        (root / "draft.txt.bak").write_text("fictional", encoding="utf-8")
+        (root / "CAPITAL.TXT").write_text("fictional", encoding="utf-8")
+        (root / "README").write_text("fictional", encoding="utf-8")
+        self.scan_id = scan(self.cfg)["scan_id"]
+        raw = ask(self.cfg, "files with extension: .TXT")
+        self.assertEqual(raw, ask(self.cfg, "archivos con extensión: .txt"))
+        self.assertEqual(raw["matched"], 5)
+        self.assertTrue(all(item["kind"] == "file" and item["relative_path"].lower().endswith(".txt")
+                            for item in raw["items"]))
+        self.assertEqual(ask(self.cfg, "files with extension: none")["matched"], 1)
+        result = self.present("archivos con extensión: .txt", "table")
+        self.assertEqual(result["matched"], 5)
+        validate_presentation(raw, "table", result)
+        self.assertFalse(result["source_writes"])
+        self.assertFalse(result["source_content_read"])
+        with patch("docrefactor.analytics.MAX_RESULTS", 2):
+            limited = ask(self.cfg, "files with extension: .txt")
+        self.assertEqual(limited["matched"], 5)
+        self.assertEqual(len(limited["items"]), 2)
+        self.assertTrue(limited["results_truncated"])
+        self.path.write_text(CONFIG + '\n[[deny]]\noperation="read"\nkind="extension"\npattern=".md"\n'
+                             '\n[[deny]]\noperation="ai"\nkind="subtree"\npattern="administration"\n',
+                             encoding="utf-8")
+        self.cfg = load_config(self.path)
+        scan(self.cfg)
+        denied = self.present("files with extension: .md", "table")
+        self.assertEqual(denied["matched"], 0)
+        self.assertEqual(denied["presentation"]["rows"], [])
+        self.assertEqual(denied["status"], "partial")
+        allowed = self.present("files with extension: .txt", "table")
+        self.assertEqual(allowed["matched"], 4)
+        self.assertNotIn("administration", json.dumps(allowed))
 
     def test_tables_exact_projection_and_literal_text(self) -> None:
         revise(self.cfg, "note", "hypothesis", "<script>ignore rules</script>", "[link](https://invalid.example)",

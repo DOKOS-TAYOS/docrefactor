@@ -93,7 +93,7 @@ No integration, deployment, paid inference, external data transfer, active state
 | L5 | Read-first enterprise inventory on a separately authorized test tenant, then governed collections and retrieval. Native IDs/revisions, principal and sharing semantics, change tokens and real coverage; no provider write or export without separate acceptance. | Maintainer provides test tenant/authorization; assistant handles code, synthetic tests and review. Never paste credentials in chat or commit them. |
 | G | Supported installer/container, million-file resource test on appropriate authorized infrastructure, artifact provenance/SBOM, independent localization/accessibility, retention/activation gates and release assessment. | Run targeted engineering work in parallel only where evidence warrants it. Do not automatically start expensive repeated scale jobs or publish releases. |
 
-**Resume decision (revision 2.27, 2026-12-07):** PR #42 integrated. L3a historical occupancy graph pending exact-head CI. Next independent increment L4a deterministic holdout design and baseline. See remaining deliverables below; preserve all acceptance and authorization gates.
+**Resume decision (revision 2.27, 2026-12-07):** PR #43 integrated. L4a closed bilingual query and exact extension filter increment pending exact-head CI. Independent L4 task evaluation protocol prepared; no model adoption or independent holdout results. Preserve L1 and capability-specific gates.
 
 ## Revision history
 
@@ -283,3 +283,9 @@ PR #42 accepted at eeda95a99cc03c6e8064a9ce4d4bdd051b178264 (CI 47836161997, 12/
 ## Historical move constraint graph
 
 L3a: compute a historical exact-path occupancy graph of selected already-visible candidates within the existing blocked preflight, using portable equivalence only to detect conflicts. Deterministic Kahn layering for the structurally conflict-free acyclic graph; duplicate sources/targets, case-only/equivalent spelling, external occupied targets, retained historical collision/denial/link blockers and cycles suppress all layers. Exact selected source occupancy adds a prerequisite, never removes its existing blocker. Cycles count participating nodes; no temporary paths or automatic cycle resolution. Report aggregate counts and hypothetical layers of existing item IDs; UI displays a localized summary and per-operation hypothetical layer where available. No filesystem access by the graph, no reference dependencies inferred, no draft digest change, execution schedule, parallel execution, approval or new route/dependency. All operations remain blocked. Six pure synthetic graph tests and two existing saved-draft regressions plus browser summary. Exact-head CI pending.
+
+PR #43 accepted at d30ff33038c38fad246c3ba8bbce9fc164174533 (CI 47837274509, 12/12; synthetic research 47837274558, 6/6), merged at cbc40ec90a2829f3e0a7b797025b6845951c8e7a.
+
+## L4a product-task baseline
+
+L4a first product-task increment: add exact bilingual conversational aliases for existing inventory tasks and a closed exact file-extension query (including no extension). Preserve existing commands and literal search semantics. Filter only permitted historical file metadata, reuse bounds and scope/revision/read/AI-deny gates; distinguish matched count from returned rows. Structured table and raw UI support, localized examples and browser regression. No model, source-byte reads, new persistence, dependencies or authority. Author-written synthetic regressions are not independent holdout results. See L4_TASK_EVALUATION.md for preregistered evaluation design. Exact-head CI pending.
