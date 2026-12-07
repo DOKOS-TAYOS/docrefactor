@@ -548,3 +548,10 @@ PR #37 accepted at 4f2b1dccf6719b63c4857952486deee0cbac22fe (push 47815986330, P
 ## L1 consolidation and next gate (revision 2.25)
 
 L1 engineering remediation is consolidated through PR #37; L1 operator acceptance remains OPEN. Compare the actual rendered interfaces and execute the renewed independent synthetic journey in OPERATOR_GUIDE_ES.md before additional speculative UI features. If the operator reports a reproducible defect, prioritize its correction. While waiting for independent evidence, only design L2 admission/restoration tests; see L2_RECOVERY_ACCEPTANCE_DESIGN.md. No source-file backup, retention, restoration, executor, actual model or provider capability is authorized by this design. L2/L3 implementation gates are unchanged.
+
+
+## Current remote checkpoint (revision 2.26, 2026-12-07)
+
+Main is at `14b66e6136eea2f68c0941bd55a041776e7ff03f`; no pull requests were open at the time of this check. PR #38 merged at `21196cd879e9898b49700bf57885cca46a31c67f` after exact-head CI run 47820124601 passed all 18 jobs on `9bd6eb3bb38f2093d48709181eddc2b7335a607c`. PR #33 merged at `14b66e6136eea2f68c0941bd55a041776e7ff03f` after the exact-head runs passed: CI 47821521716 (12/12), Distribution and scale 47821521792 (2/2), and Synthetic research comparisons 47821521789 (6/6) on `db4081ea8d0c5a66b739add81168c40292aa67be`. Main-push runs also passed: CI 47822307691 (12/12), Distribution and scale 47822307509 (2/2), and Synthetic research comparisons 47822307608 (6/6).
+
+The Actions change limits main-push workflows and separates path-filtered synthetic research comparisons; it does not change application runtime behavior. L1 engineering work is complete through PR #37, but independent operator acceptance remains open. Next required evidence is the operator's rendered comparison and renewed synthetic journey; use the documented result format, then fix reproducible defects. L2 remains at design only, pending the L1 report and explicit agreement on the recovery profile and persistence, retention and isolation boundaries. No new source-write, recovery, inference or data-transfer capability is authorized.
