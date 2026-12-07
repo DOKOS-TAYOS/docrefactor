@@ -131,3 +131,7 @@ El selector Tema de la cabecera permite cambiar entre claro y oscuro tanto en au
 ### Resultado requerido para cerrar la evaluación L1
 
 Completa las secciones 5 y 6 con el checkout revisado que incluya el PR #37. Prueba también el tema oscuro, zoom, desplazamiento y anchura del inspector. Registra el SHA, sistema, versión de Python, resultado por tarea, comparación con Marketing, errores exactos sanitizados y verificación del manifiesto. Indica si el flujo es ahora comprensible sin guía o qué pasos siguen impidiendo su uso. No se presupone aceptación ni se requiere evaluar datos reales. Si las capturas no se generan, registra ese hecho; no sustituyas la comparación por los resultados de CI. La etapa de recuperación L2 permanece bloqueada hasta acordar sus límites de autorización, persistencia y aislamiento.
+
+## Revisión 2.27: resultado parcial y continuidad
+
+El operador ha confirmado que el servidor funciona y ha mostrado las vistas principales en tema oscuro. Ha pedido iconos, mejores estados hover y navegación más intuitiva, sin detener el desarrollo funcional por el pulido visual. No se ha recibido todavía el recorrido completo ni la comparación de huellas. Se mantienen pendientes la aceptación L1 y las garantías de seguridad. Las mejoras de interfaz se agrupan con el desarrollo normal; no es necesario repetir la evaluación tras cada PR. En L1 solo se emplean datos ficticios. El trabajo no mutante puede continuar sin habilitar copias ni movimientos reales.
