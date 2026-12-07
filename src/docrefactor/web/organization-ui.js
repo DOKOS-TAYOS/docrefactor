@@ -357,7 +357,12 @@ export function createOrganizationUI({$, t, make, metric, api, analysis, run, re
   });
   $("ask-form").addEventListener("input",clearAnswer);
   $("ask-form").addEventListener("submit",event=>{event.preventDefault();run(askInventory);});
-  document.querySelectorAll(".ask-example").forEach(button=>button.addEventListener("click",()=>{$("ask-question").value=button.dataset.query;run(askInventory);}));
+  document.querySelectorAll(".ask-example").forEach(button=>button.addEventListener("click",()=>{
+    if(button.disabled||getOperation()!==null||getJob()?.state==="active"||!getScanId())return;
+    $("ask-question").value=button.dataset.query;
+    if(button.dataset.format==="table")$("ask-format").value="table";
+    run(askInventory);
+  }));
   
   function updateControls(busy, active, lastReport) {
     $("context-load").disabled=busy||active;
