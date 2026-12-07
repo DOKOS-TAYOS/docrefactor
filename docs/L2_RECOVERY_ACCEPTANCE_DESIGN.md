@@ -24,7 +24,7 @@ Restoration would write only into a new isolated, explicitly approved destinatio
 
 ## 3. Admission and restoration test design
 
-All fixtures must be generated locally from known bytes and independently recorded metadata. Run the approved future implementation on native Windows and Linux. Platform-specific unsupported cases must return explicit blockers, not silently pass. No tests here have been implemented or executed.
+All fixtures must be generated locally from known bytes and independently recorded metadata. Run the approved future implementation on native Windows and Linux. Platform-specific unsupported cases must return explicit blockers, not silently pass. The full native backup/restore test matrix has not been implemented or executed; the later L2a pure prerequisite assessment is separately recorded below.
 
 | ID | Generated case / injected condition | Required result |
 |---|---|---|
@@ -87,3 +87,9 @@ Proposed first experiment, not an authorized capability: generated single-link r
 Proposed manifest envelope: format version, opaque exact scope/selection/approval binding, source identity/revision per entry, expected size and byte digest, protected recoverable native metadata representation and profile version, backup and restore destination bindings, resource limits, retention authority, per-entry verification results and completion state. Keep private metadata out of diagnostics. Require independent trusted binding and exclusive creation; a hash is not an authenticated approval. Incomplete manifests cannot authorize restoration; no overwrite, automated cleanup or active SQLite replacement. The manifest is a design, not an implemented schema or published format.
 
 Acceptance sequence: (1) agree exact generated-only scope, metadata profile, limits, retention, private destination and native durability requirements; (2) establish read-only source and destination isolation independently; (3) run A01–A07 and negative native metadata cases; (4) verify B01–B04 across interruption and corruption boundaries; (5) restore into a separately authorized empty location and verify R01–R06 against independently captured bytes and native metadata; (6) check T01/P01, no source changes, no actual user bytes in CI. Neither the generated-only experiment nor any numeric limits, persistence/retention authority or actual backup implementation is approved by this design. L1 acceptance remains open. Continue independent read-only work without repeatedly requesting decisions.
+
+## Recovery proposal and preflight readiness
+
+U2/L3a: expose the existing blocked preflight's six global unverified conditions and selected logical bytes in a localized summary, followed by every per-operation blocker already returned by the service. No new probes, permissions or source reads; reject unexpected positive global flags or invalid per-operation blocker arrays rather than displaying a misleading result. The selected logical bytes are historical, not storage capacity or backup size. The proposed L2 generated-only experiment is documented separately with explicit limits, private retention, platform metadata and acceptance sequence; not approved or implemented. Exact-head CI pending.
+
+See [L2_GENERATED_RECOVERY_PROPOSAL.md](L2_GENERATED_RECOVERY_PROPOSAL.md).

@@ -70,13 +70,22 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
     const out=$("plan-inspection-results");out.replaceChildren();
     if(inspection){
       out.append(make("p",t("planPreflightCaution"),"sub"));
+      const readiness=make("div","","plan-readiness");
+      readiness.append(make("h3",t("planRemainingChecks")));
+      const summary=make("p",t("planSelected")+": "+inspection.selected_count+" · "+t("planHistoricalBytes")+": "+inspection.selected_logical_bytes.toLocaleString(),"sub");
+      readiness.append(summary);
+      const checklist=make("ul","");
+      for(const key of ["planGateIdentity","planGateRights","planGateDependencies","planGateStorage","planGateRecovery","planGateDryRun"])
+        checklist.append(make("li",t(key)+": "+t("plan_check_unverified"),"context-text"));
+      readiness.append(checklist);
+      out.append(readiness);
       const graph=inspection.historical_move_graph,layers=new Map();
       if(graph){
         graph.layers.forEach((items,index)=>items.forEach(item=>layers.set(item,index+1)));
         out.append(make("p",t("planMoveGraph")+": "+t("plan_graph_"+graph.status)+" · "+t("planGraphEdges")+": "+graph.edge_count+" · "+t("planGraphConflicts")+": "+graph.conflict_count+" · "+t("planGraphCycleItems")+": "+graph.cycle_count,"sub"));
       }
       const table=document.createElement("table"),head=document.createElement("thead"),header=document.createElement("tr"),body=document.createElement("tbody");
-      for(const key of ["planBefore","planAfter","planSourceCheck","planTargetCheck","planProcessAccess","planDependencyImpact"]){const th=make("th",t(key));th.scope="col";header.append(th);}
+      for(const key of ["planBefore","planAfter","planSourceCheck","planTargetCheck","planProcessAccess","planDependencyImpact","planBlockers"]){const th=make("th",t(key));th.scope="col";header.append(th);}
       head.append(header);table.append(head,body);
       for(const item of inspection.operations){
         const tr=document.createElement("tr");
@@ -101,7 +110,9 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
           if(impact.outgoing_coverage)dep.append(make("div",t("planOutgoingCoverage")+": "+t("plan_coverage_"+impact.outgoing_coverage),"context-text"));
           else if(!impact.outgoing_observed)dep.append(make("div",t("planNoOutgoingObservation"),"context-text"));
         }
-        tr.append(cell,dep);body.append(tr);
+        const blocked=document.createElement("td"),reasons=document.createElement("ul");
+        for(const code of item.blockers)reasons.append(make("li",t("plan_"+code),"context-text"));
+        blocked.append(reasons);tr.append(cell,dep,blocked);body.append(tr);
       }
       out.append(table);
     }
@@ -192,7 +203,12 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
         if(!valid(stamp,selected,scan,scope))return;
         detailBinding(result,selected,scan,scope,digest);
         if(result.status!=="blocked"||result.actionable_count!==0||result.dry_run_complete!==false||
-           !Array.isArray(result.operations)||result.operations.length>128)
+           result.live_identity_verified!==false||result.effective_rights_verified!==false||
+           result.complete_dependencies_verified!==false||result.storage_verified!==false||result.recovery_verified!==false||
+           !Number.isSafeInteger(result.selected_logical_bytes)||result.selected_logical_bytes<0||
+           !Array.isArray(result.operations)||result.operations.length>128||result.selected_count!==result.operations.length||
+           result.operations.some(item=>item.status!=="blocked"||!Array.isArray(item.blockers)||!item.blockers.length||
+             item.blockers.length>32||item.blockers.some(code=>typeof code!=="string"||!/^[a-z_]{1,100}$/.test(code))))
           throw new Error("invalid_plan_result");
         inspection=result;renderDetails();
       }catch(error){if(valid(stamp,selected,scan,scope))clear();throw error;}
