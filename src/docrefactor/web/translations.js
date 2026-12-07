@@ -211,6 +211,16 @@ Object.assign(words.es,{
   mapSearchResults:"Resultados de búsqueda (sin jerarquía)",mapFolder:"Carpeta actual",mapOpenFolder:"Abrir carpeta",
   mapDiagnostics:"Diagnóstico de origen y directorio"
 });
+Object.assign(words.en,{
+  planMapHint:"Both sides show the same folder or search page. Select a document to compare its identity and recorded proposal. A missing counterpart on this page is not a deletion.",
+  planMapChoose:"Select a document in either map.",planShowBefore:"Show current folder",planShowAfter:"Show proposed folder",
+  planOnPage:"Visible on this page",planOffPage:"Not visible on this page",planUnchanged:"Unchanged location",planMapBlocked:"No operation authorized"
+});
+Object.assign(words.es,{
+  planMapHint:"Ambos lados muestran la misma carpeta o página de búsqueda. Selecciona un documento para comparar su identidad y propuesta guardada. Si su equivalente no aparece en esta página, no implica eliminación.",
+  planMapChoose:"Selecciona un documento en cualquiera de los mapas.",planShowBefore:"Mostrar carpeta actual",planShowAfter:"Mostrar carpeta propuesta",
+  planOnPage:"Visible en esta página",planOffPage:"No visible en esta página",planUnchanged:"Ubicación sin cambios",planMapBlocked:"Ninguna operación autorizada"
+});
 export function translateKey(language, key) {
   return words[language]?.[key] || key;
 }
