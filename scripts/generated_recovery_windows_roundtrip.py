@@ -12,6 +12,7 @@ import hashlib
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -627,7 +628,8 @@ def restore_approval(anchor: str, record: dict[str, object]) -> str:
 
 
 def restore(native: Native, workspace: Path, anchor: str, approval: str,
-            sid: str, interrupt: bool, *, stall: bool = False) -> None:
+            sid: str, interrupt: bool, *, stall: bool = False,
+            publication_interrupt: str | None = None) -> None:
     deadline = time.monotonic() + PHASE_SECONDS
     require(not os.path.lexists(workspace / "restore"), "restore_destination_exists")
     with ExitStack() as stack:
@@ -668,7 +670,8 @@ def restore(native: Native, workspace: Path, anchor: str, approval: str,
         require(time.monotonic() < deadline, "restore_deadline")
         record_write(native, stack, target / "restored.json",
                      {"version": 2, "backup": anchor, "approval": approval,
-                      "restore": identity(native, dirs[""]), "manifest": manifest.digest}, sid=sid)
+                      "restore": identity(native, dirs[""]), "manifest": manifest.digest},
+                     sid=sid, interrupt=publication_interrupt)
 
 
 class NativeCapacityRefusal(Exception):
@@ -765,9 +768,13 @@ def worker(native: Native, mode: str, workspace: Path, args: list[str]) -> None:
             raise RuntimeError("expected_stream_fault_not_observed")
         elif mode == "verify" and len(args) == 1:
             verified(native, stack, workspace, args[0], sid)
-        elif mode in ("restore", "interrupt-restore", "stall-restore") and len(args) == 2:
+        elif mode in ("restore", "interrupt-restore", "stall-restore",
+                      "interrupt-restore-before-publication",
+                      "interrupt-restore-after-publication") and len(args) == 2:
+            publication = {"interrupt-restore-before-publication": "before-publication",
+                           "interrupt-restore-after-publication": "after-publication"}.get(mode)
             restore(native, workspace, args[0], args[1], sid, mode == "interrupt-restore",
-                    stall=mode == "stall-restore")
+                    stall=mode == "stall-restore", publication_interrupt=publication)
         else:
             raise RuntimeError("invalid_invocation")
 
@@ -792,6 +799,8 @@ def parent(native: Native, capacity_phase: str | None = None) -> None:
                        for kind in ("short-write", "flush", "timeout"))
         phases = ("complete", "interrupt-backup", "interrupt-restore", "unsupported-stream",
                       "interrupt-publication", "interrupt-after-publication", "hardlink",
+                      "backup-hardlink", "restore-junction",
+                      "interrupt-restore-before-publication", "interrupt-restore-after-publication",
                       "manifest-change", "directory-dacl-change", "data-dacl-change",
                       "target-conflict", "state-conflict", "stale-review", "stall-backup", "stall-restore",
                       "fault-restore-metadata", "boundary", *faults)
@@ -979,6 +988,50 @@ def parent(native: Native, capacity_phase: str | None = None) -> None:
                     require(not (workspace / "restore").exists(), "changed_backup_created_restore")
                     print("L2b Windows " + phase + " refused before restore")
                     continue
+                if phase == "backup-hardlink":
+                    backup_file = workspace / "backup" / "data-02.bin"
+                    alias = workspace / "fixture-backup-alias.bin"
+                    os.link(backup_file, alias)
+                    with ExitStack() as check:
+                        try:
+                            native.handle(check, backup_file, READ)
+                        except RuntimeError as exc:
+                            require(str(exc) == "file_profile_unsupported", "backup_alias_refusal_unconfirmed")
+                        else:
+                            raise RuntimeError("backup_alias_not_detected")
+                    run("verify", anchor, exit_code=1)
+                    run("restore", anchor, reviewed, exit_code=1)
+                    require(not (workspace / "restore").exists()
+                            and os.path.samefile(backup_file, alias), "backup_alias_modified")
+                    print("L2b Windows backup hardlink refused before restore")
+                    continue
+                if phase == "restore-junction":
+                    # Controller creates only this fixed link in a private generated workspace.
+                    # Neither the source-offline tree nor its contents are modified.
+                    target = workspace / "restore"
+                    original = workspace / "source-offline"
+                    env = dict(os.environ, DOCREFACTOR_FIXTURE_LINK=str(target),
+                               DOCREFACTOR_FIXTURE_TARGET=str(original))
+                    result = subprocess.run(
+                        ["pwsh", "-NoProfile", "-NonInteractive", "-Command",
+                         "$ErrorActionPreference = 'Stop'; New-Item -ItemType Junction "
+                         "-Path $env:DOCREFACTOR_FIXTURE_LINK -Target $env:DOCREFACTOR_FIXTURE_TARGET "
+                         "| Out-Null"], env=env, stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL, timeout=15, check=False)
+                    require(result.returncode == 0 and bool(target.lstat().st_file_attributes & 0x400)
+                            and os.path.samefile(target, original), "restore_junction_fixture_unavailable")
+                    run("restore", anchor, reviewed, exit_code=1)
+                    with ExitStack() as check:
+                        for path, value in known.items():
+                            fd = native.handle(check, original / path, READ)
+                            require(native.compare_fixture(fd, original / path, *value) == expected[path],
+                                    "restore_alias_modified_source")
+                    require(bool(target.lstat().st_file_attributes & 0x400)
+                            and os.path.samefile(target, original)
+                            and not (original / "restored.json").exists(), "restore_alias_modified")
+                    run("verify", anchor)
+                    print("L2b Windows restore junction to original source refused")
+                    continue
                 if phase == "state-conflict":
                     target = workspace / "state"
                     target.mkdir()
@@ -1022,6 +1075,18 @@ def parent(native: Native, capacity_phase: str | None = None) -> None:
                     run("restore", anchor, reviewed, exit_code=1)
                     run("verify", anchor)
                     print("L2b Windows incomplete " + phase + " verified")
+                    continue
+                if phase in ("interrupt-restore-before-publication", "interrupt-restore-after-publication"):
+                    before = phase == "interrupt-restore-before-publication"
+                    run(phase, anchor, reviewed, exit_code=74 if before else 75)
+                    target = workspace / "restore"
+                    require((target / "restored.json.pending").exists() == before
+                            and (target / "restored.json").exists() != before,
+                            "restore_publication_interruption_not_observed")
+                    run("restore", anchor, reviewed, exit_code=1)
+                    run("verify", anchor)
+                    print("L2b Windows restore publication interrupted; no blind retry: " +
+                          ("before" if before else "after"))
                     continue
                 if phase == "interrupt-restore":
                     run(phase, anchor, reviewed, exit_code=73)
