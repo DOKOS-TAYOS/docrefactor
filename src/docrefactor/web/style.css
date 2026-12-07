@@ -244,7 +244,7 @@ section:has(#context-panel:not([hidden])) [data-start-for=context-panel],section
 .workspace-nav button[data-jump="plan-title"]{order:-3}
 .workspace-nav button[data-jump="ask-title"]{order:-2}
 .workspace-nav button[data-jump="overview-title"]{order:-1}
-.workspace-nav .auxiliary-nav:first-of-type{margin-inline-start:auto}
+.workspace-nav button[data-jump="batch-title"]{margin-inline-start:auto}
 .workspace-nav .auxiliary-nav{min-width:36px;justify-content:center}
 .workspace-nav .auxiliary-nav span[data-t]{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .all-sections .workspace-nav .auxiliary-nav span[data-t]{position:static;width:auto;height:auto;clip-path:none;white-space:nowrap;overflow:visible}
@@ -325,3 +325,5 @@ button.pair-remove{min-height:26px;min-width:26px;padding:0 5px;color:var(--mute
   .step-arrow{display:none}
   .outline-mode .doc-map-children,.outline-mode .doc-map-matches{margin-inline-start:4px;padding-inline-start:7px}
 }
+/* Programmatic navigation remains focusable without drawing a box around the entire heading for pointer users. */
+h2[tabindex="-1"]:focus:not(:focus-visible){outline:none}
