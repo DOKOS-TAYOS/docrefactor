@@ -54,7 +54,10 @@ function selectView(view){
   for(const button of $("workspace-nav").querySelectorAll("[data-jump]"))
     button.setAttribute("aria-current",String(button.dataset.jump===view));
   $("all-sections").setAttribute("aria-pressed",String(view==="all"));
-  $("explore-diagnostics").open=view==="all";
+  const audit=view==="overview-title";
+  $(audit?"audit-diagnostics-slot":"explore-diagnostics-slot").append($("explore-diagnostics"));
+  $("explore-diagnostics").open=audit||view==="all";
+  diagnosticsUI.render();
   setMapMode(mapMode);
 }
 function setMapMode(mode){

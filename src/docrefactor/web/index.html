@@ -31,7 +31,7 @@
         <button id="logout" class="secondary" data-t="logout">Sign out</button>
       </div>
       <nav class="workspace-nav" aria-label="Workspace sections" id="workspace-nav">
-        <button type="button" class="secondary" data-jump="overview-title" data-t="overview"></button>
+        <button type="button" class="secondary" data-jump="overview-title" data-t="auditView"></button>
         <button type="button" class="secondary" data-jump="explore-title" data-t="explore"></button>
         <button type="button" class="secondary" data-jump="batch-title" data-t="batchTitle"></button>
         <button type="button" class="secondary" data-jump="organization-title" data-t="organizationTitle"></button>
@@ -66,6 +66,12 @@
         <p id="coverage" class="sub"></p>
         <p id="metadata-efficiency" class="sub" hidden></p>
         <p id="issues" class="sub"></p>
+        <div id="audit-overview" class="audit-overview">
+          <h3 data-t="auditScopedTitle">Audit selected source or folder</h3>
+          <p id="audit-scope" class="path"></p>
+          <p class="sub" data-t="auditScopeHint">Select a source above or open a folder in Explore. The summary above covers the entire inventory; the audit below uses the selected folder.</p>
+          <div id="audit-diagnostics-slot"></div>
+        </div>
         <div class="actions"><button id="job-events-load" class="secondary" data-t="jobEvents">Load job events</button></div>
         <p id="job-event-coverage" class="sub"></p>
         <div class="table-wrap"><table><thead><tr><th data-t="event">Event</th><th data-t="checkpoints">Checkpoint</th><th data-t="attempted">Attempted</th><th data-t="pending">Pending</th><th data-t="elapsedMs">Elapsed (ms)</th><th data-t="fallback">Fallback</th></tr></thead><tbody id="job-event-results"></tbody></table></div>
@@ -88,10 +94,13 @@
             <button id="clear" type="button" class="secondary" data-t="clear">Clear</button>
           </form>
         </div>
+        <div id="explore-diagnostics-slot">
         <details id="explore-diagnostics">
           <summary data-t="mapDiagnostics">Source and directory diagnostics</summary>
         <div class="actions"><button id="source-status-load" class="secondary" data-t="loadSourceStatus">Check source identity</button><button id="scoped-report-load" class="secondary" data-t="loadScopedReport">Load directory report</button></div>
         <p id="scoped-report-result" class="sub" role="status"></p>
+        <div id="audit-scoped-metrics" class="metrics" hidden></div>
+        <div id="audit-issue-chart" class="audit-issue-chart" hidden></div>
         <p id="scoped-report-note" class="sub" data-t="scopedReportHint" hidden>Historical subtree totals include the selected directory; status describes the whole inventory. ACL and content not scanned. In search mode, totals cover the selected source.</p>
         <div class="actions"><label><span data-t="issueCategoryFilter">Issue category (optional code)</span> <input id="issue-category" maxlength="64" placeholder="restricted"></label><button id="issue-load" class="secondary" data-t="loadIssues">Load directory issues</button></div>
         <p id="source-status-result" class="sub" role="status"></p>
@@ -102,6 +111,7 @@
         <button id="issue-more" class="secondary" data-t="more" hidden>Load more</button>
         <p id="format-capabilities" class="sub"></p>
         </details>
+        </div>
         <div class="explore-layout">
           <div class="explore-main">
             <div id="map-panel">

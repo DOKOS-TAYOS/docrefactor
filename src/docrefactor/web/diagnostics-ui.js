@@ -8,6 +8,7 @@ export function createDiagnosticsUI({$,t,make,api,analysis,run,getScanId,getJob,
     render();
   }
   function render(){
+    $("audit-scope").textContent=getScanId()?t("source")+" "+(Number($("root").value)+1)+" · "+(getTerm()?".":getParent()):t("noScan");
     $("source-status-result").textContent=source?
       t("sourceIdentity")+": "+t(source.identity_status)+" · "+t("identityCaution"):"";
     $("change-status-result").textContent=changeStatus?
@@ -21,6 +22,7 @@ export function createDiagnosticsUI({$,t,make,api,analysis,run,getScanId,getJob,
       t("status")+": "+t(summary.inventory_status)+" · "+
       t("issues")+": "+Object.values(summary.issues).reduce((a,b)=>a+b,0):"";
     $("scoped-report-note").hidden=!summary;
+    renderAudit();
     $("issue-location").textContent=issueContext?issueContext.parent:"";
     $("issue-results").replaceChildren(...issueRows.map(item=>{
       const row=document.createElement("tr");
@@ -39,6 +41,38 @@ export function createDiagnosticsUI({$,t,make,api,analysis,run,getScanId,getJob,
     $("job-event-coverage").textContent=eventInfo?t(eventInfo.history_complete?"eventFullWindow":"eventPartialWindow")+" · "+eventInfo.retained_events:"";
     $("job-event-more").hidden=eventNext===null;
   }
+  function renderAudit(){
+    const metrics=$("audit-scoped-metrics"),chart=$("audit-issue-chart");
+    metrics.hidden=chart.hidden=!summary;
+    metrics.replaceChildren();chart.replaceChildren();
+    if(!summary)return;
+    const entries=[["files",summary.counts.file||0],["folders",summary.counts.directory||0],
+      ["bytes",summary.logical_file_bytes],["issues",Object.values(summary.issues).reduce((a,b)=>a+b,0)]];
+    for(const [key,value] of entries){
+      const card=make("div","","metric");
+      card.append(make("span",t(key)),make("strong",String(value)));metrics.append(card);
+    }
+    const categories=Object.entries(summary.issues).filter(([,n])=>Number.isSafeInteger(n)&&n>0)
+      .sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]));
+    chart.append(make("h3",t("auditIssueTitle")),make("p",t("auditIssueHint"),"sub"));
+    if(!categories.length){chart.append(make("p",t("noRecordedIssues"),"sub"));return;}
+    const max=categories[0][1];
+    for(const [category,count] of categories){
+      const row=make("div","","audit-issue-row");
+      const button=make("button",category+" · "+count,"secondary");
+      button.type="button";button.dataset.auditCategory=category;
+      button.setAttribute("aria-label",t("auditFilterCategory")+": "+category+" ("+count+")");
+      button.setAttribute("aria-pressed",String($("issue-category").value.trim()===category));
+      button.addEventListener("click",()=>{
+        $("issue-category").value=category;
+        issueRows=[];issueNext=null;issueContext=null;render();
+        run(()=>loadIssues(true));
+      });
+      const bar=document.createElement("meter");
+      bar.min=0;bar.max=max;bar.value=count;bar.setAttribute("aria-label",category+": "+count);
+      row.append(button,bar);chart.append(row);
+    }
+  }
   function updateControls(busy){
     $("source-status-load").disabled=busy;
     $("change-status-load").disabled=busy;
@@ -46,6 +80,7 @@ export function createDiagnosticsUI({$,t,make,api,analysis,run,getScanId,getJob,
     $("issue-category").disabled=busy||!getScanId();
     $("issue-load").disabled=busy||!getScanId();
     $("issue-more").disabled=busy||issueNext===null;
+    $("audit-issue-chart").querySelectorAll("button").forEach(button=>{button.disabled=busy||!getScanId();});
     $("job-events-load").disabled=busy||!getJob();
     $("job-event-more").disabled=busy||eventNext===null;
   }

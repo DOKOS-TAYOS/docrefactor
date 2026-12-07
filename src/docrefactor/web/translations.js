@@ -221,6 +221,18 @@ Object.assign(words.es,{
   planMapChoose:"Selecciona un documento en cualquiera de los mapas.",planShowBefore:"Mostrar carpeta actual",planShowAfter:"Mostrar carpeta propuesta",
   planOnPage:"Visible en esta página",planOffPage:"No visible en esta página",planUnchanged:"Ubicación sin cambios",planMapBlocked:"Ninguna operación autorizada"
 });
+Object.assign(words.en,{
+  auditView:"Audit",auditScopedTitle:"Audit selected source or folder",
+  auditScopeHint:"Select a source above or open a folder in Explore. The summary above covers the entire inventory; the audit below uses the selected folder.",
+  auditIssueTitle:"Recorded coverage issues",auditIssueHint:"Select a category to load its historical records. Bars compare recorded counts, not severity or complete coverage.",
+  auditFilterCategory:"Filter recorded issues"
+});
+Object.assign(words.es,{
+  auditView:"Auditoría",auditScopedTitle:"Auditar origen o carpeta seleccionados",
+  auditScopeHint:"Selecciona un origen arriba o abre una carpeta en Explorar. El resumen superior abarca todo el inventario; la auditoría inferior utiliza la carpeta seleccionada.",
+  auditIssueTitle:"Incidencias de cobertura registradas",auditIssueHint:"Selecciona una categoría para cargar sus registros históricos. Las barras comparan recuentos registrados, no gravedad ni cobertura completa.",
+  auditFilterCategory:"Filtrar incidencias registradas"
+});
 export function translateKey(language, key) {
   return words[language]?.[key] || key;
 }

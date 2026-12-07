@@ -85,3 +85,7 @@ En Windows, si el lanzador de consola falla, utiliza `python -m docrefactor` en 
 ### Comparación visual de un borrador guardado
 
 Tras guardar el borrador bloqueado, pulsa Comparar árboles guardados. Ambas vistas comparten carpeta, búsqueda y página. Selecciona un documento para consultar sus dos rutas; Mostrar carpeta actual y Mostrar carpeta propuesta permiten localizar sus directorios. La ausencia de una tarjeta en la página no significa borrado. Puedes alternar mapa y lista. No se modifica ningún documento. Validación del incremento pendiente.
+
+### Auditoría visual
+
+En Auditoría, el resumen superior corresponde al inventario completo. Carga el informe del directorio seleccionado para ver los totales locales y las incidencias registradas. Selecciona una categoría de la gráfica para abrir su listado paginado; las rutas restringidas siguen ocultas. Los recuentos no miden gravedad ni garantizan cobertura completa. La misma inspección está disponible en los diagnósticos de Explorar. Validación del incremento pendiente.
