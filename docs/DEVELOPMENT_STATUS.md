@@ -559,3 +559,7 @@ The Actions change limits main-push workflows and separates path-filtered synthe
 ## Partial operator feedback and revised delivery (2.27)
 
 Operator feedback is partial, not acceptance. U1 addresses visible friction without changing APIs, storage or permission boundaries. Independent L1 acceptance remains open, but is no longer a blocker for read-only/pure engineering increments. See revision 2.27 for the new sequence. No recovery/write capability is introduced.
+
+## L2a pure recovery prerequisite assessment
+
+L2a internal pure assessment implemented in src/docrefactor/recovery_admission.py: 19 explicit hypothetical requirements and 12 reviewed/current binding fields, unknown/denied/unsupported/contradictory/malformed/stale states fail closed, stable sanitized blockers, executable always false. Six synthetic test methods enumerate missing and nonconfirmed evidence, binding changes and omissions, malformed values, extra fields, no disclosure and deterministic results. This is a prerequisite logic component, not evidence acquisition, positive native authorization, backup, recovery, executor or a public API. The actual generated-only profile, persistence/retention/isolation and native acceptance remain gated. Exact-head CI pending; no full local repository execution claimed.
