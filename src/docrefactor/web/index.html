@@ -150,6 +150,7 @@
             <div id="explore-results"></div>
           </aside>
         </div>
+        <div id="explore-dependency-graph"></div>
       </section>
       <section class="panel" id="batch-panel">
         <h2 id="batch-title" tabindex="-1" data-t="batchTitle">Extraction batches</h2>
@@ -418,7 +419,22 @@
         <label><span data-t="direction">Direction</span>
           <select id="dependencies-direction"><option value="incoming" data-t="incoming">Incoming</option><option value="outgoing" data-t="outgoing">Outgoing</option></select>
         </label>
-        <div class="table-wrap"><table><thead><tr><th data-t="sourceItem">Source item ID</th><th data-t="line">Line</th><th data-t="status">Status</th><th data-t="targetItem">Target item ID</th></tr></thead>
+        <div class="actions">
+          <button type="button" class="secondary" id="dependency-graph-mode" aria-pressed="true" data-t="dependencyGraph">Reference map</button>
+          <button type="button" class="secondary" id="dependency-table-mode" aria-pressed="false" data-t="dependencyTable">Reference table</button>
+        </div>
+        <div id="dependency-graph-view">
+          <p class="sub" data-t="dependencyGraphHint">Direct observed references on this page only. Arrows indicate reference direction, not folder containment. Unresolved references do not create document nodes.</p>
+          <p id="dependency-graph-count" class="sub" role="status"></p>
+          <div id="dependency-graph" class="dependency-graph" role="group" aria-label="Reference map"></div>
+          <div id="dependency-unresolved" class="sub" hidden></div>
+          <div id="dependency-neighbor-inspector" class="inspector-card" hidden>
+            <h3 data-t="dependencySelected">Selected connection</h3>
+            <p id="dependency-neighbor-path" class="path"></p>
+            <ul id="dependency-neighbor-lines"></ul>
+          </div>
+        </div>
+        <div id="dependency-table-view" class="table-wrap" hidden><table><thead><tr><th data-t="sourceItem">Source item ID</th><th data-t="line">Line</th><th data-t="status">Status</th><th data-t="targetItem">Target item ID</th></tr></thead>
           <tbody id="dependencies-entries"></tbody></table></div>
         <button id="dependencies-more" class="secondary" data-t="nextEvidencePage" hidden>Next page</button>
       </section>

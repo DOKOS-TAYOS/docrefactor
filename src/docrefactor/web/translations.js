@@ -233,6 +233,16 @@ Object.assign(words.es,{
   auditIssueTitle:"Incidencias de cobertura registradas",auditIssueHint:"Selecciona una categoría para cargar sus registros históricos. Las barras comparan recuentos registrados, no gravedad ni cobertura completa.",
   auditFilterCategory:"Filtrar incidencias registradas"
 });
+Object.assign(words.en,{
+  dependencyGraph:"Reference map",dependencyTable:"Reference table",dependencyGraphHint:"Direct observed references on this page only. Arrows indicate reference direction, not folder containment. Unresolved references do not create document nodes.",
+  dependencySelected:"Selected connection",dependencyPageEdges:"reference observations",dependencyNeighbors:"connected documents",dependencyMorePages:"More pages available",
+  dependencyUnresolved:"Unresolved references on this page",dependencyFocus:"Selected document",dependencyPathUnavailable:"Inventory label unavailable",dependencyFragment:"Fragment unverified"
+});
+Object.assign(words.es,{
+  dependencyGraph:"Mapa de referencias",dependencyTable:"Tabla de referencias",dependencyGraphHint:"Solo referencias directas observadas en esta página. Las flechas indican la dirección de la referencia, no pertenencia a carpetas. Las referencias sin resolver no crean nodos documentales.",
+  dependencySelected:"Conexión seleccionada",dependencyPageEdges:"observaciones de referencia",dependencyNeighbors:"documentos conectados",dependencyMorePages:"Hay más páginas",
+  dependencyUnresolved:"Referencias sin resolver en esta página",dependencyFocus:"Documento seleccionado",dependencyPathUnavailable:"Etiqueta de inventario no disponible",dependencyFragment:"Fragmento sin verificar"
+});
 export function translateKey(language, key) {
   return words[language]?.[key] || key;
 }

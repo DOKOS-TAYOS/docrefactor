@@ -115,3 +115,16 @@ h2[tabindex="-1"]{scroll-margin-top:70px}.doc-map-card[aria-current=true]{font-w
 .audit-issue-row button{text-align:left;overflow-wrap:anywhere;white-space:normal}
 .audit-issue-row meter{width:100%;height:18px;accent-color:var(--accent)}
 @media(max-width:600px){.audit-issue-row{grid-template-columns:minmax(0,1fr);gap:3px}}
+
+/* Direct historical reference neighborhood, distinct from folder containment. */
+#explore-dependency-graph>.panel{margin-top:12px}
+.dependency-graph{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:20px;align-items:center;background:#17263d;color:#eef4fb;border:1px solid #334964;border-radius:9px;padding:20px;max-height:520px;overflow:auto}
+.dependency-graph.dependency-incoming{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr)}
+.dependency-center{display:grid;gap:8px;align-self:center;background:#244367;color:#fff;border:1px solid #88abc9;border-radius:9px;padding:14px;overflow-wrap:anywhere;min-width:0}
+.dependency-center small{color:#dce9f7}.dependency-neighbors{display:grid;gap:10px;min-width:0}
+.dependency-relation{display:flex;align-items:center;gap:8px;min-width:0}
+.dependency-node{flex:1;min-width:0;display:grid;gap:6px;white-space:normal;overflow-wrap:anywhere;text-align:left;background:#176e78;color:#fff;border:1px solid #ffffff55;font-weight:650;border-radius:8px}
+.dependency-node small{color:#e4f6f7;font-weight:400}.dependency-node[aria-pressed=true]{background:#176e78;color:white;outline:2px solid #fff;outline-offset:2px}.dependency-node:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.dependency-arrow{font-size:1.55rem;color:#c2d8ef;flex:none}.dependency-empty{color:#dce9f7;overflow-wrap:anywhere}
+#dependency-unresolved,#dependency-neighbor-inspector{margin-top:10px}
+@media(max-width:600px){.dependency-graph,.dependency-graph.dependency-incoming{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:10px}.dependency-center{padding:8px}.dependency-relation{gap:4px}.dependency-node{padding:7px}.dependency-arrow{font-size:1.1rem}}

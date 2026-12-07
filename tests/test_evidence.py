@@ -57,6 +57,17 @@ class EvidenceTests(unittest.TestCase):
         out = dependencies(self.cfg, self.item, direction="outgoing")
         self.assertEqual([x["status"] for x in out["items"]],
                          ["observed_target", "observed_target", "not_observed"])
+        self.assertNotIn("source_path", out["items"][0])
+        with self.assertRaisesRegex(AuditError, "invalid_dependency_page"):
+            dependencies(self.cfg, self.item, include_paths=1)
+        named = dependencies(self.cfg, self.item, direction="outgoing", include_paths=True)
+        for edge in named["items"][:2]:
+            self.assertEqual(edge["source_path"], "engineering/project-a/notes.md")
+            self.assertEqual(edge["target_path"], "engineering/project-a/report.txt")
+        self.assertIsNone(named["items"][2]["target_path"])
+        self.assertNotIn("missing.txt", json.dumps(named))
+        self.assertFalse(named["absence_proven"])
+        self.assertFalse(named["eligible_for_removal"])
 
     def test_review_explicit_conservative_and_immutable(self) -> None:
         result = record(self.cfg, self.item, confirmed=True)

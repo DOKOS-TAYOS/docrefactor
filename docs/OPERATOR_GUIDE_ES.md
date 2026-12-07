@@ -89,3 +89,7 @@ Tras guardar el borrador bloqueado, pulsa Comparar árboles guardados. Ambas vis
 ### Auditoría visual
 
 En Auditoría, el resumen superior corresponde al inventario completo. Carga el informe del directorio seleccionado para ver los totales locales y las incidencias registradas. Selecciona una categoría de la gráfica para abrir su listado paginado; las rutas restringidas siguen ocultas. Los recuentos no miden gravedad ni garantizan cobertura completa. La misma inspección está disponible en los diagnósticos de Explorar. Validación del incremento pendiente.
+
+### Mapa de referencias observadas
+
+Selecciona un documento con evidencia registrada y abre Dependencias. Elige Entrantes o Salientes; las flechas muestran referencias directas de la página histórica, no pertenencia a carpetas. Selecciona una conexión para consultar sus líneas y cambia a la tabla si necesitas los identificadores. Las referencias sin resolver aparecen separadas y nunca representan documentos identificados. No implica cobertura completa ni autorización de movimiento. Validación pendiente.
