@@ -6,12 +6,9 @@ arbitrary SQL, filesystem browsing, external assets or model calls.
 
 from __future__ import annotations
 
-import getpass
 import hmac
 import secrets
-import os
 import sqlite3
-import sys
 import threading
 from contextlib import contextmanager
 from importlib.resources import files
@@ -24,6 +21,7 @@ from fastapi.responses import JSONResponse, Response
 from starlette.types import ASGIApp
 
 from .core import AuditError, Config, load_config
+from .startup import display_generated_token, startup_token
 from .duplicates import duplicates
 from .extraction import extract, extraction_capabilities
 from . import extraction_batch, taxonomy, plans
@@ -554,15 +552,13 @@ def create_app(config_path: Path, token: str, port: int = 8765) -> ASGIApp:
     return LocalGuard(app, port)
 
 
-def serve(config_path: Path, port: int) -> None:
+def serve(config_path: Path, port: int, *, generate_token: bool = False) -> None:
     import uvicorn
 
-    token = os.environ.get("DOCREFACTOR_UI_TOKEN")
-    if token is None:
-        if not sys.stdin.isatty():
-            raise AuditError("ui_token_required")
-        token = getpass.getpass("Enter an ASCII access token (32-256 characters): ")
+    token = startup_token(setup=False, generate=generate_token)
     app = create_app(config_path, token, port)
+    if generate_token:
+        display_generated_token(token, port, setup=False)
     uvicorn.run(
         app, host="127.0.0.1", port=port, access_log=False,
         proxy_headers=False, ws="none", limit_concurrency=16, timeout_keep_alive=5,

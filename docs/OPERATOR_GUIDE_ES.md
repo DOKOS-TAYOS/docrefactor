@@ -18,10 +18,10 @@ docrefactor demo synthetic-demo
 docrefactor check synthetic-demo/docrefactor.toml
 docrefactor scan synthetic-demo/docrefactor.toml
 docrefactor report synthetic-demo/docrefactor.toml
-docrefactor serve synthetic-demo/docrefactor.toml
+docrefactor serve synthetic-demo/docrefactor.toml --generate-token
 ```
 
-El directorio synthetic-demo no debe existir antes de la demo. La instalación puede descargar paquetes públicos; para instalación sin índice consulta el wheelhouse en README.md. No se necesita modelo, API de pago ni GPU. Introduce un token fuerte aleatorio de 32–256 caracteres ASCII en el prompt del servidor. Abre http://127.0.0.1:8765, inicia sesión y selecciona español. No expongas el servidor a la red ni uses un proxy inverso.
+El directorio synthetic-demo no debe existir antes de la demo. La instalación puede descargar paquetes públicos; para instalación sin índice consulta el wheelhouse en README.md. No se necesita modelo, API de pago ni GPU. Con `--generate-token`, el servidor genera un token hexadecimal aleatorio de 64 caracteres y lo muestra una vez en la salida de error de una terminal interactiva. Utiliza una terminal privada sin grabación, copia el token para iniciar sesión y no lo compartas ni lo reutilices. Si existe la variable DOCREFACTOR_UI_TOKEN, no uses esta opción. Sin la opción se mantiene el token de entorno o el prompt oculto de 32–256 caracteres ASCII. Abre http://127.0.0.1:8765, inicia sesión y selecciona español. No expongas el servidor a la red ni uses un proxy inverso.
 
 ## 2. Auditoría
 
@@ -135,3 +135,5 @@ Completa las secciones 5 y 6 con el checkout revisado que incluya el PR #37. Pru
 ## Revisión 2.27: resultado parcial y continuidad
 
 El operador ha confirmado que el servidor funciona y ha mostrado las vistas principales en tema oscuro. Ha pedido iconos, mejores estados hover y navegación más intuitiva, sin detener el desarrollo funcional por el pulido visual. No se ha recibido todavía el recorrido completo ni la comparación de huellas. Se mantienen pendientes la aceptación L1 y las garantías de seguridad. Las mejoras de interfaz se agrupan con el desarrollo normal; no es necesario repetir la evaluación tras cada PR. En L1 solo se emplean datos ficticios. El trabajo no mutante puede continuar sin habilitar copias ni movimientos reales.
+
+También se admite `--generate-token` en `serve-setup`, con una credencial independiente y sin transición automática de sesión. El texto visible puede quedar en el historial de la terminal; no utilices esta opción en una sesión grabada. Validación CI del incremento pendiente.

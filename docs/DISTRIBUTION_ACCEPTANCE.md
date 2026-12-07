@@ -41,3 +41,9 @@ Initial scan process write-transfer counters (Linux wchar / Windows write_transf
 - 248b4fdf5a5418ee2395f639dcd4c14c7aa48b60b6fbdd202149ae17b6369c74
 
 No artifact release, provenance/reproducibility proof or million-file execution. Product and release gates remain open.
+
+PR #48 accepted at 50b920161948be7aee35f327589746bb6309cbbc (CI 47848408243, 12/12; synthetic research 47848408269, 6/6), merged at 968cda25665a2bec717144523c42676bbb1d3d0c. Linux 146730310572 and Windows 146730310865 discovered 441 tests and passed the two benchmark regressions; browser 146730311529 passed 21 tests. On nine author-labeled known cases, the verified assertions imply folder 4 correct / 1 wrong / 4 abstained (precision 80%, coverage 55.6%); reference 2 correct / 1 wrong / 6 abstained (precision 66.7%, coverage 33.3%). One unknown truth excluded. This is development evidence, not independent holdout quality. Do not tune against these cases.
+
+## Local startup ergonomics
+
+G startup ergonomics: opt-in --generate-token on serve and serve-setup creates a fresh 256-bit random hexadecimal credential only when stdin and stderr are terminals and the corresponding environment variable is absent (including empty values). Display credential once on terminal stderr after app construction succeeds; no file, environment, URL, stdout or browser launch. Terminal recording/scrollback remains a disclosure risk; use a private unrecorded terminal, do not share or reuse the token. Preserve existing hidden prompt and environment behavior by default, distinct setup/audit credential roles, existing validation, localhost, session/CSRF/guards. No model, source operation, dependency or workflow. Six focused regression methods, exact-head CI pending. Distribution-scale evidence is unchanged; no release or independent L1 acceptance.

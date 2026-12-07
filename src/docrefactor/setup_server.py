@@ -6,9 +6,6 @@ The operator chooses a subset of explicitly supplied CLI candidate roots.
 
 from __future__ import annotations
 
-import getpass
-import os
-import sys
 import threading
 from importlib.resources import files
 from pathlib import Path
@@ -22,6 +19,7 @@ from starlette.types import ASGIApp
 
 from .api_models import Login
 from .core import AuditError
+from .startup import display_generated_token, startup_token
 from .http_security import LocalGuard, Sessions, SESSION_SECONDS
 from .sources import MAX_ROOTS, create, preview
 
@@ -152,15 +150,13 @@ def create_setup_app(workspace: Path, roots: Sequence[Path], token: str,
 
 
 def serve_setup(workspace: Path, roots: Sequence[Path], port: int, *,
-                max_depth: int, max_entries: int) -> None:
+                max_depth: int, max_entries: int, generate_token: bool = False) -> None:
     import uvicorn
 
-    token = os.environ.get("DOCREFACTOR_SETUP_TOKEN")
-    if token is None:
-        if not sys.stdin.isatty():
-            raise AuditError("setup_token_required")
-        token = getpass.getpass("Enter a separate ASCII setup token (32-256 characters): ")
+    token = startup_token(setup=True, generate=generate_token)
     app = create_setup_app(workspace, roots, token, port,
                            max_depth=max_depth, max_entries=max_entries)
+    if generate_token:
+        display_generated_token(token, port, setup=True)
     uvicorn.run(app, host="127.0.0.1", port=port, access_log=False,
                 proxy_headers=False, ws="none", limit_concurrency=16, timeout_keep_alive=5)
