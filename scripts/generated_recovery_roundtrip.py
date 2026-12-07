@@ -220,6 +220,8 @@ def source_context(stack: ExitStack, workspace: int) -> tuple[dict[str, int], Ge
     source = open_dir(stack, "source", workspace)
     require(owned_private_directory(source) and _mount_id(source) != _mount_id(workspace)
             and bool(os.fstatvfs(source).f_flag & os.ST_RDONLY), "source_not_read_only")
+    require(os.fstat(source).st_dev == os.fstat(workspace).st_dev,
+            "source_device_changed")
     expected = fixture()
     exact_tree(stack, source, set(expected))
     handles, entries = {}, []
