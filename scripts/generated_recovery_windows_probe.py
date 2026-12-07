@@ -108,6 +108,10 @@ class Native:
                                                         ptr, ptr, ptr, ptr], w.DWORD)
         self.get_dacl = bind(a, "GetSecurityDescriptorDacl",
                              [ptr, c.POINTER(w.BOOL), c.POINTER(ptr), c.POINTER(w.BOOL)])
+        self.get_sacl = bind(a, "GetSecurityDescriptorSacl",
+                             [ptr, c.POINTER(w.BOOL), c.POINTER(ptr), c.POINTER(w.BOOL)])
+        self.valid_acl = bind(a, "IsValidAcl", [ptr])
+        self.get_ace = bind(a, "GetAce", [ptr, w.DWORD, c.POINTER(ptr)])
         self.to_sddl = bind(a, "ConvertSecurityDescriptorToStringSecurityDescriptorW",
                             [ptr, w.DWORD, w.DWORD, c.POINTER(ptr), dp])
         self.from_sddl = bind(a, "ConvertStringSecurityDescriptorToSecurityDescriptorW",
@@ -200,18 +204,52 @@ class Native:
         require(bool(self.info(handle, c.byref(value))), "native_stat_failed")
         return value
 
-    def descriptor(self, handle: int, flags: int = 7) -> str:
+    def descriptor(self, handle: int, flags: int = 7, *, render_flags: int | None = None) -> str:
         value, output, length = c.c_void_p(), c.c_void_p(), w.DWORD()
         require(self.get_security(handle, 1, flags, None, None, None, None, c.byref(value)) == 0,
                 "security_descriptor_unavailable")
         try:
-            require(bool(self.to_sddl(value, 1, flags, c.byref(output), c.byref(length))),
+            require(bool(self.to_sddl(value, 1, flags if render_flags is None else render_flags,
+                                      c.byref(output), c.byref(length))),
                     "descriptor_conversion")
             require(0 < length.value <= 65536, "descriptor_limit")
             return c.wstring_at(output).rstrip("\x00")
         finally:
             if output.value:
                 self.local_free(output)
+            self.local_free(value)
+
+    def label(self, handle: int) -> str:
+        # Request only LABEL_SECURITY_INFORMATION, never the full SACL.
+        # A filtered descriptor without an explicit mandatory label is a
+        # valid observation; an empty SDDL string is not a conversion error.
+        value, acl, present, defaulted = c.c_void_p(), c.c_void_p(), w.BOOL(), w.BOOL()
+        require(self.get_security(handle, 1, 0x10, None, None, None, None,
+                                  c.byref(value)) == 0 and value.value,
+                "integrity_label_unavailable")
+        try:
+            require(bool(self.get_sacl(value, c.byref(present), c.byref(acl),
+                                       c.byref(defaulted))), "integrity_label_unavailable")
+            if not present.value or not acl.value:
+                return "no-explicit-label"
+            require(bool(self.valid_acl(acl)), "integrity_label_acl_invalid")
+            header = c.string_at(acl, 8)
+            size = int.from_bytes(header[2:4], "little")
+            count = int.from_bytes(header[4:6], "little")
+            require(8 <= size <= 65535 and count <= 1, "integrity_label_acl_unsupported")
+            if not count:
+                return "no-explicit-label"
+            ace = c.c_void_p()
+            require(bool(self.get_ace(acl, 0, c.byref(ace))) and ace.value,
+                    "integrity_label_ace_unavailable")
+            offset = ace.value - acl.value
+            require(8 <= offset <= size - 4, "integrity_label_ace_invalid")
+            ace_header = c.string_at(ace, 4)
+            ace_size = int.from_bytes(ace_header[2:4], "little")
+            require(ace_header[0] == 0x11 and 16 <= ace_size <= size - offset,
+                    "integrity_label_ace_unsupported")
+            return "explicit-label:" + c.string_at(ace, ace_size).hex()
+        finally:
             self.local_free(value)
 
     def dacl(self, handle: int, sddl: str) -> None:
