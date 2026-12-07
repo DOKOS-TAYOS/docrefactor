@@ -390,6 +390,9 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(outgoing["outgoing_relation_changes"], 0)
         self.assertEqual(outgoing["outgoing_unresolved_edges"], 1)
         self.assertTrue(outgoing["outgoing_observed"])
+        self.assertEqual(outgoing["outgoing_coverage"], "limited_reference_observed")
+        self.assertEqual(operations[report_id]["dependency_impact"]["outgoing_coverage"], "not_observed")
+        self.assertIn("historical_outgoing_not_observed", operations[report_id]["blockers"])
         self.assertEqual(operations[report_id]["dependency_impact"]["incoming_edges"], 1)
         self.assertEqual(operations[report_id]["dependency_impact"]["incoming_relation_changes"], 0)
         self.assertFalse(operations[report_id]["dependency_impact"]["outgoing_observed"])
@@ -413,12 +416,52 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(notes.read_text(encoding="utf-8"), text)
         self.assertEqual(list((root / "empty").iterdir()), [])
 
+        # Saved text evidence is not a reference coverage observation.
+        record(self.cfg, report_id, confirmed=True)
+        operations = inspect(last)
+        self.assertEqual(operations[report_id]["dependency_impact"]["outgoing_coverage"],
+                         "reference_not_evaluated")
+        self.assertIn("historical_outgoing_reference_not_evaluated", operations[report_id]["blockers"])
+
         with patch("docrefactor.plans.DEPENDENCY_SECONDS", 0):
             limited = inspect(last)
         self.assertTrue(all(op["dependency_impact"] == {"status": "limit"} for op in limited.values()))
         with patch("docrefactor.plans.MAX_DEPENDENCY_EDGES", 0):
             limited = inspect(last)
         self.assertEqual(limited[report_id]["dependency_impact"], {"status": "limit"})
+
+    def test_dependency_coverage_truncation_and_invalid_observation(self) -> None:
+        rules = [".md=records"]
+        taxonomy = preview_revision(self.cfg, rules, [])
+        approve_revision(self.cfg, rules, [], taxonomy["approval_digest"], confirmed=True)
+        proposal = self.draft()
+        note_id = next(c["item_id"] for c in proposal["placement"]["candidates"]
+                       if c["source_path"].endswith("notes.md"))
+        saved = self.save(proposal)
+        observation = record(self.cfg, note_id, confirmed=True)
+        # Simulate stored coverage metadata in the synthetic database only.
+        with database(self.cfg.state, create=False, config=self.cfg) as db:
+            row = db.execute("SELECT payload_json FROM document_evidence WHERE id=?",
+                             (observation["evidence_id"],)).fetchone()
+            payload = json.loads(row["payload_json"])
+            payload["references_truncated"] = True
+            db.execute("UPDATE document_evidence SET payload_json=? WHERE id=?",
+                       (json.dumps(payload), observation["evidence_id"]))
+        report = plans.preflight(self.cfg, saved["revision_digest"], confirmed=True)
+        operation = next(op for op in report["operations"] if op["item_id"] == note_id)
+        self.assertEqual(operation["dependency_impact"]["outgoing_coverage"], "reference_truncated")
+        self.assertIn("historical_outgoing_reference_truncated", operation["blockers"])
+        self.assertFalse(report["complete_dependencies_verified"])
+        self.assertEqual(report["actionable_count"], 0)
+        with database(self.cfg.state, create=False, config=self.cfg) as db:
+            payload["references_truncated"] = "invalid"
+            db.execute("UPDATE document_evidence SET payload_json=? WHERE id=?",
+                       (json.dumps(payload), observation["evidence_id"]))
+        report = plans.preflight(self.cfg, saved["revision_digest"], confirmed=True)
+        operation = next(op for op in report["operations"] if op["item_id"] == note_id)
+        self.assertEqual(operation["dependency_impact"], {"status": "unavailable"})
+        self.assertFalse(report["complete_dependencies_verified"])
+        self.assertEqual(report["actionable_count"], 0)
 
     def test_preflight_denial_never_probes_paths(self) -> None:
         self.path.write_text(CONFIG + '\n[[deny]]\noperation="move"\nkind="subtree"\npattern="empty"\n',

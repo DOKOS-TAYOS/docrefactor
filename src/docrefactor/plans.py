@@ -388,11 +388,29 @@ def _dependency_impact(db: sqlite3.Connection, config: Config, root_index: int,
     Report only counts, never additional endpoint names or raw references.
     """
     item_id = candidate["item_id"]
+    observation = db.execute(
+        "SELECT payload_json FROM document_evidence WHERE scan_id=? AND source_id=? AND item_id=? "
+        "ORDER BY id DESC LIMIT 1", (scan_id, source, item_id),
+    ).fetchone()
+    coverage = "not_observed"
+    if observation is not None:
+        try:
+            data = json.loads(observation["payload_json"])
+            if (not isinstance(data, dict)
+                    or not isinstance(data.get("reference_coverage"), str)
+                    or type(data.get("references_truncated")) is not bool):
+                return {"status": "unavailable"}
+            if data["reference_coverage"] != "limited_inline_markdown":
+                coverage = "reference_not_evaluated"
+            elif data["references_truncated"]:
+                coverage = "reference_truncated"
+            else:
+                coverage = "limited_reference_observed"
+        except (ValueError, TypeError):
+            return {"status": "unavailable"}
     result = {
-        "status": "partial", "outgoing_observed": db.execute(
-            "SELECT 1 FROM document_evidence WHERE scan_id=? AND source_id=? AND item_id=? LIMIT 1",
-            (scan_id, source, item_id),
-        ).fetchone() is not None,
+        "status": "partial", "outgoing_observed": observation is not None,
+        "outgoing_coverage": coverage,
         "incoming_edges": 0, "incoming_relation_changes": 0,
         "outgoing_resolved_edges": 0, "outgoing_relation_changes": 0,
         "outgoing_unresolved_edges": 0,
@@ -536,6 +554,8 @@ def preflight(config: Config, revision_digest: str, *, root_index: int = 0,
                 process_access = _process_access(db, config, root_index, scan_id, source, row, destination)
             impact = impacts[candidate["item_id"]]
             if impact["status"] == "partial":
+                if impact["outgoing_coverage"] != "limited_reference_observed":
+                    blockers.append("historical_outgoing_" + impact["outgoing_coverage"])
                 if impact["incoming_relation_changes"] or impact["outgoing_relation_changes"]:
                     blockers.append("historical_reference_relation_changed")
                 if impact["outgoing_unresolved_edges"]:

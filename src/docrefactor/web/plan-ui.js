@@ -91,7 +91,8 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
         if(impact.status==="partial"){
           for(const [key,value] of [["planIncomingEdges",impact.incoming_edges],["planIncomingChanges",impact.incoming_relation_changes],["planOutgoingEdges",impact.outgoing_resolved_edges],["planOutgoingChanges",impact.outgoing_relation_changes],["planUnresolvedEdges",impact.outgoing_unresolved_edges]])
             dep.append(make("div",t(key)+": "+value,"context-text"));
-          if(!impact.outgoing_observed)dep.append(make("div",t("planNoOutgoingObservation"),"context-text"));
+          if(impact.outgoing_coverage)dep.append(make("div",t("planOutgoingCoverage")+": "+t("plan_coverage_"+impact.outgoing_coverage),"context-text"));
+          else if(!impact.outgoing_observed)dep.append(make("div",t("planNoOutgoingObservation"),"context-text"));
         }
         tr.append(cell,dep);body.append(tr);
       }
