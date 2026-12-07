@@ -440,7 +440,7 @@ class PlanTests(unittest.TestCase):
         saved = self.save(proposal)
         observation = record(self.cfg, note_id, confirmed=True)
         # Simulate stored coverage metadata in the synthetic database only.
-        with database(self.cfg.state, create=False, config=self.cfg) as db:
+        with database(self.cfg.state, create=True) as db, db:
             row = db.execute("SELECT payload_json FROM document_evidence WHERE id=?",
                              (observation["evidence_id"],)).fetchone()
             payload = json.loads(row["payload_json"])
@@ -453,7 +453,7 @@ class PlanTests(unittest.TestCase):
         self.assertIn("historical_outgoing_reference_truncated", operation["blockers"])
         self.assertFalse(report["complete_dependencies_verified"])
         self.assertEqual(report["actionable_count"], 0)
-        with database(self.cfg.state, create=False, config=self.cfg) as db:
+        with database(self.cfg.state, create=True) as db, db:
             payload["references_truncated"] = "invalid"
             db.execute("UPDATE document_evidence SET payload_json=? WHERE id=?",
                        (json.dumps(payload), observation["evidence_id"]))
