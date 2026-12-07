@@ -299,6 +299,18 @@ Object.assign(words.es,{
   plan_portable_restricted:"Sin comprobar por restricciones",plan_portable_limit:"Límite de observación alcanzado",
   plan_portable_unavailable_or_changed:"No disponible o modificado",plan_portable_not_evaluated:"No evaluado"
 });
+Object.assign(words.en,{
+  planMoveGraph:"Historical move constraints (not executable)",planGraphEdges:"Prerequisites",planGraphConflicts:"Structural conflicts",
+  planGraphCycleItems:"Items in cycles",planGraphLayer:"Hypothetical layer",plan_graph_empty:"No selected moves",
+  plan_graph_limit:"Limit reached",plan_graph_invalid:"Invalid graph",plan_graph_structural_conflict:"No order due to conflicts",
+  plan_graph_cycle:"No order due to cycles",plan_graph_hypothetical_order:"Hypothetical layers only"
+});
+Object.assign(words.es,{
+  planMoveGraph:"Restricciones históricas de movimiento (no ejecutables)",planGraphEdges:"Precedencias",planGraphConflicts:"Conflictos estructurales",
+  planGraphCycleItems:"Elementos en ciclos",planGraphLayer:"Nivel hipotético",plan_graph_empty:"Sin movimientos seleccionados",
+  plan_graph_limit:"Límite alcanzado",plan_graph_invalid:"Grafo inválido",plan_graph_structural_conflict:"Sin orden por conflictos",
+  plan_graph_cycle:"Sin orden por ciclos",plan_graph_hypothetical_order:"Solo niveles hipotéticos"
+});
 export function translateKey(language, key) {
   return words[language]?.[key] || key;
 }

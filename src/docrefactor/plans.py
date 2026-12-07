@@ -22,6 +22,7 @@ from .duplicates import fingerprint, matches, verified_path
 from .permissions import matches_entry, windows_dacl_access
 from .query import _validate_relative
 from .inventory import now, source_id
+from .move_graph import historical_move_graph
 from .storage import assert_policy_current, database
 
 VERSION = 1
@@ -624,6 +625,7 @@ def preflight(config: Config, revision_digest: str, *, root_index: int = 0,
                             "status": "blocked", "blockers": blockers})
         report = {**_binding(revision), "status": "blocked", "live_metadata_read": attempted,
                   "selected_count": len(results), "actionable_count": 0, "operations": results,
+                  "historical_move_graph": historical_move_graph(selected),
                   "selected_logical_bytes": revision["validation"]["selected_logical_bytes"],
                   "effective_rights_verified": False, "complete_dependencies_verified": False,
                   "dependency_coverage": "latest_historical_edges_only",
