@@ -243,6 +243,12 @@ Object.assign(words.es,{
   dependencySelected:"Conexión seleccionada",dependencyPageEdges:"observaciones de referencia",dependencyNeighbors:"documentos conectados",dependencyMorePages:"Hay más páginas",
   dependencyUnresolved:"Referencias sin resolver en esta página",dependencyFocus:"Documento seleccionado",dependencyPathUnavailable:"Etiqueta de inventario no disponible",dependencyFragment:"Fragmento sin verificar"
 });
+Object.assign(words.en,{
+  askLocalMode:"Local · no model",askRecent:"Recent questions",askNew:"New conversation",askHistoryHint:"Last five completed queries in memory only. Questions are independent.",askHistoryEmpty:"No completed queries",askWelcome:"Explore your inventory",askWelcomeHint:"Choose a suggested question or enter a supported command below.",askResponse:"Inventory response",askSuggested:"Suggested questions"
+});
+Object.assign(words.es,{
+  askLocalMode:"Local · sin modelo",askRecent:"Preguntas recientes",askNew:"Nueva conversación",askHistoryHint:"Últimas cinco consultas completadas, solo en memoria. Las preguntas son independientes.",askHistoryEmpty:"No hay consultas completadas",askWelcome:"Explora tu inventario",askWelcomeHint:"Selecciona una pregunta sugerida o introduce un comando compatible abajo.",askResponse:"Respuesta del inventario",askSuggested:"Preguntas sugeridas"
+});
 export function translateKey(language, key) {
   return words[language]?.[key] || key;
 }

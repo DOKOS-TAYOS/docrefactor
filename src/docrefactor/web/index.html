@@ -326,9 +326,33 @@
         </div>
       </section>
       <section class="panel">
-        <h2 id="ask-title" tabindex="-1" data-t="askTitle">Model-free query console</h2>
+        <div class="heading"><h2 id="ask-title" tabindex="-1" data-t="askTitle">Model-free query console</h2><span class="ask-mode" data-t="askLocalMode">Local · no model</span></div>
         <p class="sub" data-t="askHint">Use supported commands: summary, extensions, largest files, folders, naming patterns, search: TERM, context. No model or document content read. Results are historical, scoped metadata, not live access verification.</p>
-        <form id="ask-form" class="rule-form">
+        <div class="ask-workspace">
+          <aside class="ask-sidebar">
+            <div class="heading"><h3 data-t="askRecent">Recent questions</h3><button type="button" class="secondary" id="ask-reset" data-t="askNew">New conversation</button></div>
+            <p class="sub" data-t="askHistoryHint">Last five completed queries in memory only. Questions are independent.</p>
+            <div id="ask-history"></div>
+          </aside>
+          <div class="ask-thread">
+            <div id="ask-welcome"><h3 data-t="askWelcome">Explore your inventory</h3><p class="sub" data-t="askWelcomeHint">Choose a suggested question or enter a supported command below.</p></div>
+            <div id="ask-answer" hidden>
+              <div class="ask-question-bubble"><span data-t="askQuestion">Question</span><p id="ask-displayed-question"></p></div>
+              <div class="ask-response"><h3 data-t="askResponse">Inventory response</h3>
+                <p id="ask-status" role="status"></p><div id="ask-metrics" class="metrics"></div>
+                <div id="ask-results"></div>
+              </div>
+            </div>
+            <h3 data-t="askSuggested">Suggested questions</h3>
+            <div class="actions ask-suggestions">
+          <button type="button" class="secondary ask-example" data-query="summary" data-t="askSummary">Summary</button>
+          <button type="button" class="secondary ask-example" data-query="extensions" data-t="askExtensions">Extensions</button>
+          <button type="button" class="secondary ask-example" data-query="largest files" data-t="askLargest">Largest files</button>
+          <button type="button" class="secondary ask-example" data-query="context" data-t="askContext">Context</button>
+          <button type="button" class="secondary ask-example" data-query="folders" data-t="askFolders">Folders</button>
+          <button type="button" class="secondary ask-example" data-query="naming patterns" data-t="askPatterns">Naming patterns</button>
+            </div>
+            <form id="ask-form" class="rule-form ask-composer">
           <label><span data-t="askQuestion">Question</span><input id="ask-question" maxlength="300" required autocomplete="off"></label>
           <label><span data-t="structuredFormat">Presentation</span><select id="ask-format">
             <option value="raw" data-t="structuredRaw">Default</option>
@@ -338,18 +362,8 @@
             <option value="markdown" data-t="structuredMarkdown">Markdown summary</option>
           </select></label>
           <button id="ask-submit" data-t="askSubmit">Ask</button>
-        </form>
-        <div class="actions">
-          <button type="button" class="secondary ask-example" data-query="summary" data-t="askSummary">Summary</button>
-          <button type="button" class="secondary ask-example" data-query="extensions" data-t="askExtensions">Extensions</button>
-          <button type="button" class="secondary ask-example" data-query="largest files" data-t="askLargest">Largest files</button>
-          <button type="button" class="secondary ask-example" data-query="context" data-t="askContext">Context</button>
-          <button type="button" class="secondary ask-example" data-query="folders" data-t="askFolders">Folders</button>
-          <button type="button" class="secondary ask-example" data-query="naming patterns" data-t="askPatterns">Naming patterns</button>
-        </div>
-        <div id="ask-answer" hidden>
-          <p id="ask-status" role="status"></p><div id="ask-metrics" class="metrics"></div>
-          <div id="ask-results"></div>
+            </form>
+          </div>
         </div>
       </section>
       <section class="panel" id="permissions-panel" hidden>
