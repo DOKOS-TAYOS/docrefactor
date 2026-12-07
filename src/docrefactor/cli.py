@@ -337,12 +337,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     server_parser = sub.add_parser("serve")
     server_parser.add_argument("path", type=Path)
     server_parser.add_argument("--port", type=int, default=8765)
+    server_parser.add_argument("--generate-token", action="store_true", help="Generate and show a fresh token in a private interactive terminal")
     setup_parser = sub.add_parser("serve-setup")
     setup_parser.add_argument("path", type=Path)
     setup_parser.add_argument("--root", type=Path, action="append", required=True)
     setup_parser.add_argument("--max-depth", type=int, default=64)
     setup_parser.add_argument("--max-entries", type=int, default=100000)
     setup_parser.add_argument("--port", type=int, default=8766)
+    setup_parser.add_argument("--generate-token", action="store_true", help="Generate and show a separate setup token in a private interactive terminal")
     args = parser.parse_args(argv)
     try:
         if args.command == "serve-setup":
@@ -350,14 +352,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                 from .setup_server import serve_setup
             except ImportError as exc:
                 raise AuditError("install_server_extra") from exc
-            serve_setup(args.path, args.root, args.port, max_depth=args.max_depth, max_entries=args.max_entries)
+            serve_setup(args.path, args.root, args.port, max_depth=args.max_depth, max_entries=args.max_entries,
+                        generate_token=args.generate_token)
             return 0
         if args.command == "serve":
             try:
                 from .server import serve
             except ImportError as exc:
                 raise AuditError("install_server_extra") from exc
-            serve(args.path, args.port)
+            serve(args.path, args.port, generate_token=args.generate_token)
             return 0
         if args.command in {"init", "demo"}:
             result = initialize(args.path, synthetic=args.command == "demo")
