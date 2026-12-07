@@ -14,7 +14,7 @@ D1 starts with operator-supplied extension-to-category taxonomy assessment throu
 
 For the current requirements ledger see [product acceptance review](docs/PRODUCT_ACCEPTANCE_REVIEW.md); for a Spanish walkthrough see [guía de operación](docs/OPERATOR_GUIDE_ES.md).
 
-**Current development plan:** [revision 2.29](docs/DEVELOPMENT_PLAN.md) is the authoritative delivery order. L2b generated-only recovery is approved for the bounded synthetic profile; no actual user-document backup or executor is available. The next native CI witness checks read-only mount enforcement and metadata reconstruction, not backup/restore acceptance. Historical milestone notes below are not current scheduling instructions; see DEVELOPMENT_STATUS.md for evidence.
+**Current development plan:** [revision 2.29](docs/DEVELOPMENT_PLAN.md) is the authoritative delivery order. L2b generated-only recovery is approved for the bounded synthetic profile; no actual user-document backup or executor is available. The native Linux feasibility witness passed; the first fixed generated-only backup/restore roundtrip is being tested in CI. Neither is product recovery acceptance. Historical milestone notes below are not current scheduling instructions; see DEVELOPMENT_STATUS.md for evidence.
 
 ## Quick start
 
