@@ -491,7 +491,8 @@ def restore_preview(workspace: int, anchor: str) -> str:
 
 
 def restore(workspace: int, anchor: str, approval: str, *, interrupt: bool = False,
-            stall: bool = False) -> None:
+            stall: bool = False, interrupt_before: bool = False,
+            interrupt_publication: bool = False) -> None:
     deadline = time.monotonic() + PHASE_SECONDS
     require(restore_preview(workspace, anchor) == approval, "restore_approval_changed")
     with ExitStack() as stack:
@@ -528,8 +529,11 @@ def restore(workspace: int, anchor: str, approval: str, *, interrupt: bool = Fal
         require(time.monotonic() < deadline, "restore_deadline")
         write_record(stack, target, "restored.json",
                      {"version": 2, "backup": anchor, "approval": approval,
-                      "restore": identity(target), "manifest": manifest.digest})
+                      "restore": identity(target), "manifest": manifest.digest},
+                     interrupt_before=interrupt_before)
         os.fsync(workspace)
+        if interrupt_publication:
+            os.kill(os.getpid(), signal.SIGKILL)
 
 
 def check_restored(workspace: int, anchor: str, approval: str) -> None:
@@ -624,8 +628,13 @@ def main() -> int:
                              stall=command == "stall-backup"))
             elif command == "restore-preview" and len(args) == 1:
                 print(restore_preview(fd, args[0]))
-            elif command in ("restore", "interrupt-restore", "stall-restore") and len(args) == 2:
-                restore(fd, *args, interrupt=command == "interrupt-restore", stall=command == "stall-restore")
+            elif command in ("restore", "interrupt-restore", "stall-restore",
+                             "interrupt-restore-before-publication",
+                             "interrupt-restore-after-publication") and len(args) == 2:
+                restore(fd, *args, interrupt=command == "interrupt-restore",
+                        stall=command == "stall-restore",
+                        interrupt_before=command == "interrupt-restore-before-publication",
+                        interrupt_publication=command == "interrupt-restore-after-publication")
                 print("L2b Linux multi-file fixture restored: independent bytes and native metadata matched")
             elif command in ("watchdog-backup", "watchdog-restore"):
                 prove_watchdog(command, workspace, args)
