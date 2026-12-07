@@ -206,7 +206,7 @@ export function createOrganizationUI({$, t, make, metric, api, analysis, run, re
     const labels={files:"files",directories:"folders",logical_bytes:"bytes",metric:"status",value:"structuredValue",
       entry_key:"contextKey",category:"contextCategory",statement:"contextStatement",provenance:"contextProvenance",
       relative_path:"name",kind:"kind",size_bytes:"size",folder:"askFolder",count:"askCount",bytes:"bytes",
-      extension:"askExtension",pattern:"askPattern"};
+      extension:"askExtension",pattern:"askPattern",suggested_category:"askSuggestedCategory",supporting_families:"askSupportingFamilies",reason:"askSuggestionReason"};
     return t(labels[code]||code);
   }
   function validPresentation(data,format){
@@ -215,13 +215,14 @@ export function createOrganizationUI({$, t, make, metric, api, analysis, run, re
        data.effective_acl_evaluated!==false||data.placement_authorized!==false||data.effective_policy!==false||
        data.model_calls!==0)return false;
     if(data.intent==="file_category"&&(!/^[1-9][0-9]{0,18}$/.test(data.taxonomy_revision_id)||typeof data.taxonomy_revision_id!=="string"||typeof data.category!=="string"||!/^[a-z][a-z0-9_-]{0,31}$/.test(data.category)||data.taxonomy_inferred!==false||!Number.isSafeInteger(data.matched)||data.matched<0||data.matched>25000))return false;
+    if(data.intent==="classification_suggestions"&&(typeof data.taxonomy_revision_id!=="string"||!/^[1-9][0-9]{0,18}$/.test(data.taxonomy_revision_id)||data.suggestion_method!=="same_parent_lexical_families_v1"||data.suggestions_approved!==false||data.taxonomy_inferred!==false||!Number.isSafeInteger(data.matched)||data.matched<0||data.matched>25000))return false;
     if(data.presentation_status==="abstained")return data.presentation===null&&["unsupported_intent_format","presentation_limit"].includes(data.reason);
     if(data.presentation_status!=="renderable"||data.reason!==null||!data.presentation)return false;
     const p=data.presentation, text=value=>typeof value==="string"&&value.length<=8192,
       count=value=>Number.isSafeInteger(value)&&value>=0&&value<=25000;
     if(format==="table"){
       const columns={summary:["metric","value"],context:["entry_key","category","statement","provenance"],
-        largest:["relative_path","kind","size_bytes"],search:["relative_path","kind","size_bytes"],file_extension:["relative_path","kind","size_bytes"],file_category:["relative_path","kind","size_bytes"],
+        largest:["relative_path","kind","size_bytes"],search:["relative_path","kind","size_bytes"],file_extension:["relative_path","kind","size_bytes"],file_category:["relative_path","kind","size_bytes"],classification_suggestions:["relative_path","suggested_category","supporting_families","reason"],
         folders:["folder","count","bytes"],extensions:["extension","count"],patterns:["pattern","count"]}[data.intent];
       return !!columns&&p.kind==="table"&&p.cell_encoding==="literal_text_or_null"&&
         Array.isArray(p.columns)&&p.columns.length===columns.length&&columns.every((key,i)=>p.columns[i]===key)&&
@@ -244,7 +245,7 @@ export function createOrganizationUI({$, t, make, metric, api, analysis, run, re
     const out=$("ask-results"),p=data.presentation;
     out.append(make("p",t("contextScope")+": "+data.scope_digest+" · "+t("source")+" #"+(data.root_index+1)+" · "+data.scan_id,"path"));
     if(data.examined!==null)$("ask-metrics").append(metric("askExamined",data.examined),metric("askOmitted",data.omitted));
-    if(["file_extension","file_category"].includes(data.intent)&&Number.isSafeInteger(data.matched)&&data.matched>=0)$("ask-metrics").append(metric("askMatched",data.matched));
+    if(["file_extension","file_category","classification_suggestions"].includes(data.intent)&&Number.isSafeInteger(data.matched)&&data.matched>=0)$("ask-metrics").append(metric("askMatched",data.matched));
     if(data.presentation_status==="abstained"){
       out.append(make("p",t("structuredAbstained")+": "+t("structured_"+data.reason)));
       return;
@@ -259,7 +260,7 @@ export function createOrganizationUI({$, t, make, metric, api, analysis, run, re
         row.forEach((value,i)=>{
           const key=p.columns[i];
           const label=value===null?"—":key==="metric"?structuredLabel(value):key==="pattern"?t("pattern_"+value):
-            key==="category"?t("context_"+value):key==="kind"?t(value):value;
+            key==="category"?t("context_"+value):key==="kind"?t(value):key==="reason"&&data.intent==="classification_suggestions"?t("suggestion_"+value):value;
           tr.append(make("td",label,"context-text"));
         });
         body.append(tr);
@@ -300,20 +301,21 @@ export function createOrganizationUI({$, t, make, metric, api, analysis, run, re
     $("ask-status").textContent=t(data.context_only?"askContextOnly":"askHistorical")+" · "+t(data.status)+(data.row_limit_hit||data.results_truncated?" · "+t("askTruncated"):"");
     $("ask-metrics").append(metric("askModelCalls",data.model_calls));
     if(data.intent==="file_category")$("ask-status").append(" · "+t("askTaxonomyRevision")+": "+data.taxonomy_revision_id+" · "+t("askCategory")+": "+data.category);
+    if(data.intent==="classification_suggestions")$("ask-status").append(" · "+t("askTaxonomyRevision")+": "+data.taxonomy_revision_id+" · "+t("askSuggestionCaution"));
     if(data.presentation_version!==undefined){renderStructured(data);return;}
     if(data.context_only){
       $("ask-results").replaceChildren(...(data.entries.length?data.entries.map(e=>contextCard(e)):[make("p",t("contextEmpty"))]));return;
     }
     $("ask-metrics").append(metric("files",data.counts.file||0),metric("folders",data.counts.directory||0),metric("bytes",data.logical_bytes.toLocaleString(getLanguage())),metric("askExamined",data.examined),metric("askOmitted",data.omitted));
-    if(["file_extension","file_category"].includes(data.intent))$("ask-metrics").append(metric("askMatched",data.matched));
+    if(["file_extension","file_category","classification_suggestions"].includes(data.intent))$("ask-metrics").append(metric("askMatched",data.matched));
     if(!data.items)return;
     if(!data.items.length){$("ask-results").append(make("p",t("askNoResults")));return;}
     const table=document.createElement("table"),head=document.createElement("thead"),header=document.createElement("tr"),body=document.createElement("tbody");
-    const headers={extensions:["askExtension","askCount"],folders:["askFolder","askCount","size"],patterns:["askPattern","askCount"]};
+    const headers={extensions:["askExtension","askCount"],folders:["askFolder","askCount","size"],patterns:["askPattern","askCount"],classification_suggestions:["name","askSuggestedCategory","askSupportingFamilies","askSuggestionReason"]};
     for(const key of headers[data.intent]||["name","kind","size"])header.append(make("th",t(key)));
     head.append(header);table.append(head,body);
     for(const item of data.items){
-      const row=document.createElement("tr"),values=data.intent==="extensions"?[item.extension,item.count]:data.intent==="folders"?[item.folder,item.count,item.bytes]:data.intent==="patterns"?[t("pattern_"+item.pattern),item.count]:[item.relative_path,t(item.kind),item.size??"—"];
+      const row=document.createElement("tr"),values=data.intent==="extensions"?[item.extension,item.count]:data.intent==="folders"?[item.folder,item.count,item.bytes]:data.intent==="patterns"?[t("pattern_"+item.pattern),item.count]:data.intent==="classification_suggestions"?[item.relative_path,item.suggested_category??"—",item.supporting_families,t("suggestion_"+item.reason)]:[item.relative_path,t(item.kind),item.size??"—"];
       for(const value of values)row.append(make("td",String(value)));
       body.append(row);
     }

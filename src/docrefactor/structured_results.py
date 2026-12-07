@@ -67,6 +67,12 @@ def _table(answer: dict) -> dict:
         columns = ["entry_key", "category", "statement", "provenance"]
         rows = [[_text(item[key]) for key in columns]
                 for item in _items(answer, "entries", MAX_KEYS)]
+    elif intent == "classification_suggestions":
+        columns = ["relative_path", "suggested_category", "supporting_families", "reason"]
+        rows = [[_text(item["relative_path"]),
+                 None if item["suggested_category"] is None else _text(item["suggested_category"]),
+                 str(_count(item["supporting_families"])), _text(item["reason"])]
+                for item in _items(answer, "items", MAX_RESULTS)]
     elif intent in ("search", "largest", "file_extension", "file_category"):
         columns = ["relative_path", "kind", "size_bytes"]
         rows = [[_text(item["relative_path"]), _text(item["kind"]),
@@ -148,11 +154,15 @@ def _build(answer: dict, format_name: str) -> dict:
         "presentation": None,
     }
     try:
-        if intent in {"file_extension", "file_category"}:
+        if intent in {"file_extension", "file_category", "classification_suggestions"}:
             result["matched"] = _count(answer["matched"])
         if intent == "file_category":
             result.update(taxonomy_revision_id=_text(answer["taxonomy_revision_id"]),
                           category=_text(answer["category"]), taxonomy_inferred=False)
+        if intent == "classification_suggestions":
+            result.update(taxonomy_revision_id=_text(answer["taxonomy_revision_id"]),
+                          suggestion_method=_text(answer["suggestion_method"]),
+                          taxonomy_inferred=False, suggestions_approved=False)
         if format_name == "table":
             presentation = _table(answer)
         elif format_name == "chart" and intent in CHART_INTENTS:

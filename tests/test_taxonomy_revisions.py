@@ -71,6 +71,55 @@ class TaxonomyRevisionTests(unittest.TestCase):
         with self.assertRaisesRegex(AuditError, "current_approved_taxonomy_required"):
             ask(self.cfg, "unclassified files")
 
+    def test_classification_suggestions_unanimous_and_ambiguous(self) -> None:
+        root = self.workspace / "copy"
+        (root / "engineering/project-a/budget.txt").write_text("fictional", encoding="utf-8")
+        (root / "engineering/project-b/notes.md").write_text("fictional", encoding="utf-8")
+        (root / "empty/unknown.md").write_text("fictional", encoding="utf-8")
+        scan(self.cfg)
+        revision = self.approve([".txt=records"])
+        result = ask(self.cfg, "sugerencias de clasificación")
+        self.assertEqual(result["taxonomy_revision_id"], str(revision["revision"]["id"]))
+        self.assertEqual(result["matched"], 3)
+        rows = {item["relative_path"]: item for item in result["items"]}
+        self.assertEqual(rows["engineering/project-a/notes.md"]["suggested_category"], "records")
+        self.assertGreaterEqual(rows["engineering/project-a/notes.md"]["supporting_families"], 2)
+        for path in ("engineering/project-b/notes.md", "empty/unknown.md"):
+            self.assertIsNone(rows[path]["suggested_category"])
+            self.assertEqual(rows[path]["reason"], "insufficient_support")
+        self.assertFalse(result["suggestions_approved"])
+        self.assertFalse(result["placement_authorized"])
+        self.assertFalse(result["source_content_read"])
+        table = ask_structured(self.cfg, "classification suggestions", format_name="table")
+        validate_presentation(result, "table", table)
+        self.assertEqual(table["presentation"]["columns"],
+                         ["relative_path", "suggested_category", "supporting_families", "reason"])
+        self.assertFalse(table["suggestions_approved"])
+        self.assertEqual(current_revision(self.cfg)["revision"], revision["revision"])
+        (root / "engineering/project-a/calendar.csv").write_text("fictional", encoding="utf-8")
+        scan(self.cfg)
+        with self.assertRaisesRegex(AuditError, "current_approved_taxonomy_required"):
+            ask(self.cfg, "classification suggestions")
+        self.approve([".txt=records", ".csv=calendar"])
+        result = ask(self.cfg, "classification suggestions")
+        item = next(row for row in result["items"] if row["relative_path"] == "engineering/project-a/notes.md")
+        self.assertEqual(item["reason"], "mixed_categories")
+        self.assertIsNone(item["suggested_category"])
+
+    def test_classification_suggestions_abstain_on_partial_coverage(self) -> None:
+        self.path.write_text(CONFIG + '\n[[deny]]\noperation="ai"\nkind="subtree"\npattern="administration"\n',
+                             encoding="utf-8")
+        self.cfg = load_config(self.path)
+        scan(self.cfg)
+        self.approve([".txt=records"])
+        result = ask(self.cfg, "classification suggestions")
+        self.assertEqual(result["status"], "partial")
+        self.assertEqual(result["matched"], 1)
+        self.assertEqual(result["items"][0]["reason"], "partial_coverage")
+        self.assertIsNone(result["items"][0]["suggested_category"])
+        self.assertEqual(result["items"][0]["supporting_families"], 0)
+        self.assertNotIn("administration", json.dumps(result))
+
     def test_category_query_respects_denials(self) -> None:
         self.path.write_text(CONFIG + '\n[[deny]]\noperation="read"\nkind="extension"\npattern=".md"\n'
                              '\n[[deny]]\noperation="ai"\nkind="subtree"\npattern="administration"\n',
