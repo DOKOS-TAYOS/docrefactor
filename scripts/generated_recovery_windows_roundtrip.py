@@ -118,43 +118,53 @@ def controller_security_read(native: Native) -> Iterator[None]:
 
 
 def empty_sacl_observation(native: Native, handle: int) -> tuple[str, int, bool]:
-    """Read all security information and reject every nonempty SACL.
+    """Read the unfiltered descriptor and reject every nonempty SACL.
 
     No SACL contents are logged, persisted or reconstructed. Distinguish
     absent, null and empty ACLs, including relevant control flags.
     """
     advapi = c.WinDLL("advapi32", use_last_error=True)
+    query = bind(advapi, "GetKernelObjectSecurity",
+                 [w.HANDLE, w.DWORD, c.c_void_p, w.DWORD, c.POINTER(w.DWORD)])
+    valid = bind(advapi, "IsValidSecurityDescriptor", [c.c_void_p])
+    descriptor_length = bind(advapi, "GetSecurityDescriptorLength", [c.c_void_p], w.DWORD)
     control_info = bind(advapi, "GetSecurityDescriptorControl",
                         [c.c_void_p, c.POINTER(w.WORD), c.POINTER(w.DWORD)])
-    descriptor, acl = c.c_void_p(), c.c_void_p()
+    # Keep BACKUP_SECURITY_INFORMATION (all descriptor components). Do not
+    # fall back to a filtered SACL query. Query the kernel file handle
+    # directly: GetSecurityInfo's object-type dispatch rejected this flag.
+    raw, needed = c.create_string_buffer(65536), w.DWORD()
+    c.set_last_error(0)
+    ok = query(handle, 0x10000, raw, len(raw), c.byref(needed))
+    error = c.get_last_error()
+    require(bool(ok), "full_security_descriptor_query_error_" + str(error))
+    require(20 <= needed.value <= len(raw) and bool(valid(raw))
+            and 20 <= descriptor_length(raw) <= needed.value,
+            "full_security_descriptor_invalid")
+    acl = c.c_void_p()
     present, defaulted = w.BOOL(), w.BOOL()
-    # BACKUP_SECURITY_INFORMATION includes all descriptor components,
-    # including the audit, label, resource attribute and scope ACEs.
-    require(native.get_security(handle, 1, 0x10000, None, None, None, None,
-                                c.byref(descriptor)) == 0 and descriptor.value,
-            "full_security_descriptor_unavailable")
-    try:
-        control, revision = w.WORD(), w.DWORD()
-        require(bool(control_info(descriptor, c.byref(control), c.byref(revision)))
-                and revision.value == 1, "full_security_descriptor_invalid")
-        require(bool(native.get_sacl(descriptor, c.byref(present), c.byref(acl),
-                                    c.byref(defaulted))), "full_sacl_unavailable")
-        require(bool(control.value & 0x10) == bool(present.value), "full_sacl_presence_inconsistent")
-        flags = control.value & 0x2a30
-        if not present.value:
-            require(not acl.value, "full_sacl_presence_inconsistent")
-            return ("absent", flags, bool(defaulted.value))
-        if not acl.value:
-            return ("null", flags, bool(defaulted.value))
-        require(bool(native.valid_acl(acl)), "full_sacl_invalid")
-        header = c.string_at(acl, 8)
-        size = int.from_bytes(header[2:4], "little")
-        count = int.from_bytes(header[4:6], "little")
-        require(8 <= size <= 65535, "full_sacl_invalid")
-        require(count == 0, "nonempty_sacl_unsupported")
-        return ("empty", flags, bool(defaulted.value))
-    finally:
-        native.local_free(descriptor)
+    control, revision = w.WORD(), w.DWORD()
+    require(bool(control_info(raw, c.byref(control), c.byref(revision)))
+            and revision.value == 1 and control.value & 0x8000,
+            "full_security_descriptor_invalid")
+    require(bool(native.get_sacl(raw, c.byref(present), c.byref(acl),
+                                c.byref(defaulted))), "full_sacl_unavailable")
+    require(bool(control.value & 0x10) == bool(present.value), "full_sacl_presence_inconsistent")
+    flags = control.value & 0x2a30
+    if not present.value:
+        require(not acl.value, "full_sacl_presence_inconsistent")
+        return ("absent", flags, bool(defaulted.value))
+    if not acl.value:
+        return ("null", flags, bool(defaulted.value))
+    offset = acl.value - c.addressof(raw)
+    require(20 <= offset <= needed.value - 8, "full_sacl_invalid")
+    header = c.string_at(acl, 8)
+    size = int.from_bytes(header[2:4], "little")
+    count = int.from_bytes(header[4:6], "little")
+    require(8 <= size <= needed.value - offset and bool(native.valid_acl(acl)),
+            "full_sacl_invalid")
+    require(count == 0, "nonempty_sacl_unsupported")
+    return ("empty", flags, bool(defaulted.value))
 
 
 def observe_fixture_sacl(native: Native, workspace: Path, tree: str, relative: str,
