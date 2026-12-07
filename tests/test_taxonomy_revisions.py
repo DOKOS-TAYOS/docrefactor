@@ -10,6 +10,8 @@ from contextlib import closing, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
+from docrefactor.analytics import ask
+from docrefactor.structured_results import ask_structured, validate_presentation
 from docrefactor.cli import main
 from docrefactor.core import AuditError, load_config
 from docrefactor.demo import CONFIG, FIXTURE, initialize
@@ -38,6 +40,51 @@ class TaxonomyRevisionTests(unittest.TestCase):
         proposal = preview_revision(self.cfg, rules, naming, withdrawn=withdrawn, root_index=root_index)
         return approve_revision(self.cfg, rules, naming, proposal["approval_digest"],
                                 withdrawn=withdrawn, root_index=root_index, confirmed=True)
+
+    def test_query_current_approved_categories(self) -> None:
+        with self.assertRaisesRegex(AuditError, "current_approved_taxonomy_required"):
+            ask(self.cfg, "unclassified files")
+        approved = self.approve([".txt=records"])
+        result = ask(self.cfg, "archivos de categoría: records")
+        self.assertEqual(result["matched"], 4)
+        self.assertEqual(result["taxonomy_revision_id"], str(approved["revision"]["id"]))
+        self.assertFalse(result["taxonomy_inferred"])
+        self.assertFalse(result["source_writes"])
+        unclassified = ask(self.cfg, "archivos sin clasificar")
+        self.assertEqual(unclassified["matched"], 1)
+        self.assertTrue(unclassified["items"][0]["relative_path"].endswith("notes.md"))
+        table = ask_structured(self.cfg, "unclassified files", format_name="table")
+        validate_presentation(unclassified, "table", table)
+        self.assertEqual(table["matched"], 1)
+        self.assertEqual(table["taxonomy_revision_id"], result["taxonomy_revision_id"])
+        with self.assertRaisesRegex(AuditError, "unknown_taxonomy_category"):
+            ask(self.cfg, "files in category: invented")
+        with self.assertRaisesRegex(AuditError, "unsupported_question"):
+            ask(self.cfg, "files in category: records OR 1=1")
+        self.approve([".md=notes"])
+        self.assertEqual(ask(self.cfg, "unclassified files")["matched"], 4)
+        scan(self.cfg)
+        with self.assertRaisesRegex(AuditError, "current_approved_taxonomy_required"):
+            ask(self.cfg, "unclassified files")
+        self.approve()
+        self.approve([], [], withdrawn=True)
+        with self.assertRaisesRegex(AuditError, "current_approved_taxonomy_required"):
+            ask(self.cfg, "unclassified files")
+
+    def test_category_query_respects_denials(self) -> None:
+        self.path.write_text(CONFIG + '\n[[deny]]\noperation="read"\nkind="extension"\npattern=".md"\n'
+                             '\n[[deny]]\noperation="ai"\nkind="subtree"\npattern="administration"\n',
+                             encoding="utf-8")
+        self.cfg = load_config(self.path)
+        scan(self.cfg)
+        self.approve([".txt=records"])
+        result = ask_structured(self.cfg, "files in category: records", format_name="table")
+        self.assertEqual(result["matched"], 3)
+        self.assertEqual(result["status"], "partial")
+        self.assertNotIn("administration", json.dumps(result))
+        result = ask(self.cfg, "unclassified files")
+        self.assertEqual(result["matched"], 0)
+        self.assertEqual(result["items"], [])
 
     def test_revision_and_withdrawal_chain(self) -> None:
         self.assertEqual(current_revision(self.cfg)["status"], "not_configured")

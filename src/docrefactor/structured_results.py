@@ -67,7 +67,7 @@ def _table(answer: dict) -> dict:
         columns = ["entry_key", "category", "statement", "provenance"]
         rows = [[_text(item[key]) for key in columns]
                 for item in _items(answer, "entries", MAX_KEYS)]
-    elif intent in ("search", "largest", "file_extension"):
+    elif intent in ("search", "largest", "file_extension", "file_category"):
         columns = ["relative_path", "kind", "size_bytes"]
         rows = [[_text(item["relative_path"]), _text(item["kind"]),
                  None if item["size"] is None else _bytes(item["size"])]
@@ -148,8 +148,11 @@ def _build(answer: dict, format_name: str) -> dict:
         "presentation": None,
     }
     try:
-        if intent == "file_extension":
+        if intent in {"file_extension", "file_category"}:
             result["matched"] = _count(answer["matched"])
+        if intent == "file_category":
+            result.update(taxonomy_revision_id=_text(answer["taxonomy_revision_id"]),
+                          category=_text(answer["category"]), taxonomy_inferred=False)
         if format_name == "table":
             presentation = _table(answer)
         elif format_name == "chart" and intent in CHART_INTENTS:
