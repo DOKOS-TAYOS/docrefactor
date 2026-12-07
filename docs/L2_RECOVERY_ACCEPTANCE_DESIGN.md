@@ -137,3 +137,35 @@ PR #61 Windows four-file source-independent restore, allocation and both interru
 PR #62 passed exact-head CI 47874283168 (12/12) and research 47874283197 (6/6), merged at `f0015bf529b8147afed685179b6ea906ac6a7a93`. Native Linux 146821701426 and Windows 146821701185 both exercised source-unavailable recovery of 32 files, 64 MiB total, 16 MiB per file, eight-component paths, and refused unsupported Linux xattr / Windows alternate stream. This is native boundary evidence, not full L2 acceptance.
 
 Completion-publication interruption and Windows label/SACL-access observation prepared; exact-head CI pending. No full SACL absence, privilege elevation or power-loss evidence. Missing external completion anchor remains blocking even if the final completion filename exists. See DEVELOPMENT_STATUS for evidence. Full L2 and independent L1 acceptance remain open.
+
+## Current engineering evidence and residual gates (after PR #65)
+
+PR #65 accepted at `992ac666cf5518b08936fcdeab4ff736ed42adea` (CI 47880429219, 12/12), merged at `3026b0e0ccb418af27af66ad0bfff5810fde17da`. Linux job 146843367011 and Windows job 146843366814 explicitly verified six targeted stream faults each (partial write, injected flush failure and expired cooperative deadline in backup and restore). Retained incomplete state, no publication and refusal of blind retry; no hardware fault or power-loss claim.
+
+This ledger classifies evidence, not phase acceptance. The fixed CI-only generated profile has actual source-byte backup and source-independent restoration at its exact approved numerical limits on both OS (PRs #57–62). PR #63 adds publication interruptions and restricted Windows security observation; PR #64 adds identity, privacy and conflict refusal; PR #65 adds stream failure cases. Every row below remains subject to the complete acceptance design and independent native evidence. Partial evidence never promotes a row to accepted.
+
+| ID | Verified generated evidence | Residual blocking evidence |
+|---|---|---|
+| A01 | Native fixed and 32-file/64-MiB roundtrips, independent expected bytes/metadata | Full required metadata including Windows SACL/integrity and independently enforced scope/rights |
+| A02 | Fixed scope/retention, exact digest checks, pure admission evaluator | Independent operational purpose, grant, retention and principal authority; no generic writer |
+| A03 | Wrong digests, Linux stale review, pure binding cases | Native changed Windows revision and all relevant policy/identity bindings |
+| A04 | Linux hardlink/symlink, Windows hardlink, native handle/mount/reparse checks | Remaining native reparse, cross-device, same-device external alias evidence |
+| A05 | Exclusive fixed target, protected DACL/mode, absence checks | Independent destination provenance, disjointness and effective rights for full profile |
+| A06 | Linux xattr, Windows ADS and DACL refusal; native flags/layout and metadata checks | Full SACL/integrity, unsupported native attributes and effective rights matrix |
+| A07 | Exact maximum limits, pure overflow cases, native allocation, injected deadline | Actual capacity denial and external watchdog kill/reap evidence |
+| B01 | Repeated source identity/revision and bytes checks; stale review | Controlled source-change-during-stream evidence or proof that isolation excludes it |
+| B02 | Actual process exits and native partial-write/injected flush failures | Remaining specific native failure boundaries and reconciliation |
+| B03 | Actual before/after publication interruptions; missing external anchor refuses | Defined durable commit/reconciliation guarantees, including ancestor namespace and storage limits |
+| B04 | Modified data, manifest, mode/DACL, invalid anchor refusals | Remaining replacement/alias and native metadata cases |
+| R01 | Isolated source-independent multi-file restore and exact independent checks | All required native metadata, authority and verified isolation |
+| R02 | Preexisting/intervening destination preserved | Remaining ancestor identity, alias and concurrent creation evidence |
+| R03 | Reconstructable supported Linux metadata and observed Windows descriptor/timestamps | Explicit metadata reconstruction denial and unsupported-class handling |
+| R04 | Abrupt exits and targeted stream faults during restore, no blind retry | Remaining publication/metadata fault boundaries |
+| R05 | Independent byte and native metadata comparison | Independent mismatched-metadata failure and complete metadata coverage |
+| R06 | Fixed distinct restore only; no original/state writer | Native alias and prohibited destination coverage |
+| T01 | Private incomplete outputs retained; no cleanup API | Actual retention authority and independent disposal/absence-of-automatic-deletion evidence |
+| P01 | Sanitized fixed categories, no artifact upload or product network dispatch | Independent diagnostic/argument/egress inspection across all paths |
+
+**Critical path:** do not expand the recovery engine or create a PR for every residual predicate. Resolve the specific Windows full-SACL verification decision without elevating the recovery worker; then consolidate the remaining native isolation/authority, metadata failure, capacity/watchdog and durability/reconciliation evidence into a coherent acceptance increment. If the agreed native profile cannot verify a required class, keep it blocked; no positive admission by omission. A trusted controller's fixture creation does not itself prove full SACL absence. Process exits and flush calls do not prove power-loss safety.
+
+Independent L1 operator acceptance and separately approved L3 copy operation remain prerequisites. While native acceptance is blocked, advance P5 installed-preview evidence and P1/P4 independently where authorized; no new model, real data, release or source operation. See the active plan and DEVELOPMENT_STATUS for exact-head evidence.

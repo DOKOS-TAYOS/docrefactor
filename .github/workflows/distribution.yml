@@ -6,11 +6,17 @@ on:
       - '.github/workflows/distribution.yml'
       - 'pyproject.toml'
       - 'src/docrefactor/scale_benchmark.py'
+      - 'scripts/distribution_evidence.py'
+      - 'scripts/dependency_inventory.py'
+      - 'tests/test_distribution_evidence.py'
   pull_request:
     paths:
       - '.github/workflows/distribution.yml'
       - 'pyproject.toml'
       - 'src/docrefactor/scale_benchmark.py'
+      - 'scripts/distribution_evidence.py'
+      - 'scripts/dependency_inventory.py'
+      - 'tests/test_distribution_evidence.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -54,9 +60,9 @@ jobs:
           WHEEL="${wheels[0]}"
           test -f "$WHEEL"
           python -c "import hashlib, pathlib, sys; p=pathlib.Path(sys.argv[1]); print('preview_wheel_sha256', hashlib.sha256(p.read_bytes()).hexdigest())" "$WHEEL"
-          "$PY" -m pip install --no-index --no-deps "$WHEEL"
-          "$PY" -m pip check
           mkdir distribution-smoke
+          "$PY" -m pip install --no-index --no-deps --report distribution-smoke/base-report.json "$WHEEL"
+          "$PY" -m pip check
           cd distribution-smoke
           "$PY" -I -c "import importlib.metadata as m; assert not m.requires('docrefactor') or all('extra ==' in r for r in m.requires('docrefactor')); print('installed_preview_version', m.version('docrefactor'))"
           "$CLI" --version
@@ -65,9 +71,11 @@ jobs:
           "$CLI" scan synthetic-demo/docrefactor.toml
           "$CLI" report synthetic-demo/docrefactor.toml
           VERSION=$("$PY" -I -c "from importlib.metadata import version; print(version('docrefactor'))")
-          "$PY" -m pip install --no-index --only-binary=:all: --find-links ../wheelhouse "docrefactor[server]==$VERSION"
+          "$PY" -m pip install --no-index --only-binary=:all: --find-links ../wheelhouse --report server-report.json "docrefactor[server]==$VERSION"
           "$PY" -m pip check
           "$PY" -I -c "from importlib.resources import files; import docrefactor.server, docrefactor.setup_server; w=files('docrefactor').joinpath('web'); names=('index.html','setup.html','app.js','translations.js','organization-ui.js','evidence-ui.js','versions-ui.js','diagnostics-ui.js','batch-ui.js','taxonomy-ui.js','plan-ui.js','setup.js','style.css'); assert all(w.joinpath(n).read_bytes() for n in names); print('installed_web_assets',len(names))"
+          cd ..
+          "$PY" -m scripts.distribution_evidence --wheelhouse wheelhouse --reports distribution-smoke/base-report.json distribution-smoke/server-report.json
       - name: Measure 100k synthetic scale with installed wheel
         shell: bash
         run: |
