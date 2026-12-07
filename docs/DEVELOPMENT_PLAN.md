@@ -1,4 +1,4 @@
-# DocRefactor development plan, revision 2.34
+# DocRefactor development plan, revision 2.35
 
 **Date:** 2026-12-07. Active engineering delivery plan; not release, deployment or new capability authorization.
 
@@ -48,7 +48,7 @@ The maintainer approved the specific generated-only profile on 2026-12-07: max 3
 
 **Consolidated round 1 checkpoint:** PRs #69–73 passed actual native capacity/watchdog, independent full-descriptor observation of fixed empty/absent/null SACL state, exclusive backup/restore publication interruptions, independent restored metadata mismatch refusal, state exclusion, source write-open denial and native alias refusals. PR #73 exact-head CI 47921872231 (12/12); post-integration CI 47922803657 pending at this checkpoint. The full fixed-profile acceptance matrix remains open. See [consolidated checkpoint](L2_RECOVERY_ACCEPTANCE_DESIGN.md#consolidated-round-1-checkpoint-2026-12-07) for precise evidence and limitations.
 
-Collect one human checkpoint now: (1) actual independent L1 operator report using section 5 of the Spanish guide, (2) explicit decision on the proposed narrow controller-only nonempty-SACL test fixture exception (currently unauthorized), (3) explicit decision whether process-level-only durability is an acceptable boundary for the synthetic experiment or stronger evidence is required. Then complete remaining indispensable fixed-profile authority/isolation, unsupported metadata and diagnostic evidence together; do not declare omitted requirements passed. Production, power-loss guarantees and general positive admission remain unestablished. Do not start L3 until independent L1/L2 acceptance and all applicable prerequisites are met; existing conditional authorization covers only the narrow synthetic replica operation. No speculative micro-increments or new general-purpose backup system.
+The maintainer accepted the narrow negative Windows SACL fixture exception and process-level durability boundary for the synthetic experiment on 2026-12-07. The grouped native increment implements the single negative audit-SACL case before recovery dispatch and foreign-device Linux mount refusal using the existing bounded volume. Exact-head CI pending. No broader worker rights, arbitrary paths or production guarantees. Review remaining applicable fixed-profile authority/isolation, metadata and disclosure evidence against the ledger after CI; do not mark omitted requirements passed. The independent L1 operator report (Spanish guide section 5) remains indispensable and has not been received. Do not start L3 until independent L1/L2 acceptance and all applicable prerequisites are met; existing conditional authorization covers only the narrow synthetic replica operation. No speculative micro-increments or new general-purpose backup system.
 
 ## 5. Beyond the local pilot
 
