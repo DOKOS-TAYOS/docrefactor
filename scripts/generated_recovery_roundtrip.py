@@ -5,6 +5,7 @@ Separate processes carry exact preview/commit digests through the trusted runner
 """
 from __future__ import annotations
 
+import errno
 import hashlib
 import os
 import signal
@@ -13,6 +14,7 @@ import sys
 import time
 from contextlib import ExitStack
 from pathlib import Path
+from unittest.mock import patch
 
 from docrefactor.generated_recovery import (
     BINDINGS, PHASE_SECONDS, GeneratedEntry, GeneratedManifest, build_manifest,
@@ -277,6 +279,53 @@ def stream_copy(source: int, destination: int, expected_sha: str, size: int, dea
     os.fsync(destination)
 
 
+class InjectedStreamFailure(Exception):
+    """Expected test-only fault reached through the actual copy path."""
+
+
+def fault_stream(fault: str):
+    original = stream_copy
+
+    def copy(source: int, destination: int, expected_sha: str, size: int, deadline: float) -> None:
+        if not size:
+            original(source, destination, expected_sha, size, deadline)
+            return
+        if fault == "short-write":
+            write = os.write
+            first = True
+
+            def partial(fd: int, data: bytes) -> int:
+                nonlocal first
+                require(fd == destination, "unexpected_fault_descriptor")
+                if first:
+                    first = False
+                    return write(fd, data[:max(1, len(data) // 2)])
+                return 0
+
+            with patch.object(os, "write", side_effect=partial):
+                try:
+                    original(source, destination, expected_sha, size, deadline)
+                except RuntimeError as exc:
+                    require(str(exc) == "short_write" and not first, "unexpected_short_write_result")
+                    raise InjectedStreamFailure(fault) from exc
+        elif fault == "flush":
+            with patch.object(os, "fsync", side_effect=OSError(errno.EIO, "injected flush")):
+                try:
+                    original(source, destination, expected_sha, size, deadline)
+                except OSError as exc:
+                    require(exc.errno == errno.EIO, "unexpected_flush_result")
+                    raise InjectedStreamFailure(fault) from exc
+        elif fault == "timeout":
+            try:
+                original(source, destination, expected_sha, size, time.monotonic() - 1)
+            except RuntimeError as exc:
+                require(str(exc) == "copy_deadline", "unexpected_timeout_result")
+                raise InjectedStreamFailure(fault) from exc
+        raise RuntimeError("expected_stream_fault_not_observed")
+
+    return copy
+
+
 def write_record(stack: ExitStack, parent: int, name: str, record: dict[str, object]) -> str:
     raw = encode(record)
     require(len(raw) <= MAX_RECORD, "manifest_limit")
@@ -482,12 +531,26 @@ def main() -> int:
             elif command in ("restore", "interrupt-restore") and len(args) == 2:
                 restore(fd, *args, interrupt=command == "interrupt-restore")
                 print("L2b Linux multi-file fixture restored: independent bytes and native metadata matched")
+            elif command.startswith(("fault-backup-", "fault-restore-")):
+                _, phase, fault = command.split("-", 2)
+                require(fault in {"short-write", "flush", "timeout"}, "invalid_fault")
+                with patch.object(sys.modules[__name__], "stream_copy", side_effect=fault_stream(fault)):
+                    if phase == "backup" and len(args) == 1:
+                        backup(fd, args[0])
+                    elif phase == "restore" and len(args) == 2:
+                        restore(fd, *args)
+                    else:
+                        raise RuntimeError("invalid_invocation")
+                raise RuntimeError("expected_stream_fault_not_observed")
             elif command == "verify-backup" and len(args) == 1:
                 verified_backup(stack, fd, args[0])
                 print("L2b Linux multi-file backup verified")
             else:
                 raise RuntimeError("invalid_invocation")
         return 0
+    except InjectedStreamFailure as exc:
+        print("L2b Linux injected stream fault observed: " + str(exc), file=sys.stderr)
+        return 76
     except (OSError, ValueError, RuntimeError, KeyError, TypeError, IndexError) as exc:
         # Fixed RuntimeError categories originate exclusively in this script.
         # Other exceptions may contain private native paths/IDs; never print them.

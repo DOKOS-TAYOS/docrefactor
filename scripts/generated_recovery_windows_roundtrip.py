@@ -16,6 +16,7 @@ import sys
 import tempfile
 import time
 from contextlib import ExitStack
+from unittest.mock import patch
 
 from docrefactor.generated_recovery import (
     BINDINGS, PHASE_SECONDS, GeneratedEntry, GeneratedManifest, build_manifest,
@@ -109,6 +110,52 @@ def stream(native: Native, source: int, out: int, size: int, expected: str,
     require(not read_bytes(native, source, 0) and seen.hexdigest() == expected,
             "source_bytes_changed")
     require(bool(native.flush(out)), "flush_failed")
+
+
+class InjectedStreamFailure(Exception):
+    """Expected test-only fault reached through the actual copy path."""
+
+
+def fault_stream(fault: str):
+    original = stream
+
+    def copy(native: Native, source: int, out: int, size: int, expected: str,
+             deadline: float) -> None:
+        if not size:
+            original(native, source, out, size, expected, deadline)
+            return
+        if fault == "short-write":
+            write = native.write
+            observed = False
+
+            def partial(handle, raw, count, written, overlapped):
+                nonlocal observed
+                require(handle == out and count > 1, "unexpected_fault_descriptor")
+                observed = True
+                return write(handle, raw, count // 2, written, overlapped)
+
+            with patch.object(native, "write", side_effect=partial):
+                try:
+                    original(native, source, out, size, expected, deadline)
+                except RuntimeError as exc:
+                    require(str(exc) == "short_write" and observed, "unexpected_short_write_result")
+                    raise InjectedStreamFailure(fault) from exc
+        elif fault == "flush":
+            with patch.object(native, "flush", return_value=False):
+                try:
+                    original(native, source, out, size, expected, deadline)
+                except RuntimeError as exc:
+                    require(str(exc) == "flush_failed", "unexpected_flush_result")
+                    raise InjectedStreamFailure(fault) from exc
+        elif fault == "timeout":
+            try:
+                original(native, source, out, size, expected, time.monotonic() - 1)
+            except RuntimeError as exc:
+                require(str(exc) == "copy_deadline", "unexpected_timeout_result")
+                raise InjectedStreamFailure(fault) from exc
+        raise RuntimeError("expected_stream_fault_not_observed")
+
+    return copy
 
 
 def allocation(native: Native, handle: int, size: int) -> int:
@@ -500,6 +547,18 @@ def worker(native: Native, mode: str, workspace: Path, args: list[str]) -> None:
                           "interrupt-publication": "before-publication",
                           "interrupt-after-publication": "after-publication"}
             backup(native, workspace, args[0], sid, interrupts.get(mode))
+        elif mode.startswith(("fault-backup-", "fault-restore-")):
+            _, phase, fault = mode.split("-", 2)
+            require(fault in {"short-write", "flush", "timeout"}, "invalid_fault")
+            with patch.object(sys.modules[__name__], "stream", side_effect=fault_stream(fault)):
+                if phase == "backup" and len(args) == 1:
+                    prove_sacl_access_denied(native, workspace)
+                    backup(native, workspace, args[0], sid, None)
+                elif phase == "restore" and len(args) == 2:
+                    restore(native, workspace, args[0], args[1], sid, False)
+                else:
+                    raise RuntimeError("invalid_invocation")
+            raise RuntimeError("expected_stream_fault_not_observed")
         elif mode == "verify" and len(args) == 1:
             verified(native, stack, workspace, args[0], sid)
         elif mode in ("restore", "interrupt-restore") and len(args) == 2:
@@ -524,10 +583,12 @@ def parent(native: Native) -> None:
         native.non_elevated(restricted)
         require(native.user_sid(restricted) == sid, "restricted_principal_changed")
         zero = "0" * 64
+        faults = tuple(f"fault-{phase}-{kind}" for phase in ("backup", "restore")
+                       for kind in ("short-write", "flush", "timeout"))
         for phase in ("complete", "interrupt-backup", "interrupt-restore", "unsupported-stream",
                       "interrupt-publication", "interrupt-after-publication", "hardlink",
                       "manifest-change", "directory-dacl-change", "data-dacl-change",
-                      "target-conflict", "boundary"):
+                      "target-conflict", "boundary", *faults):
             boundary = phase == "boundary"
             os.environ["DOCREFACTOR_L2_BOUNDARY"] = "1" if boundary else "0"
             known = fixture()
@@ -573,6 +634,16 @@ def parent(native: Native) -> None:
                     expected = {p: native.compare_fixture(fd, workspace / "source" / p, *known[p])
                                 for p, fd in sources.items()}
                     approval = manifest.digest
+                    if phase.startswith("fault-backup-"):
+                        run(phase, approval, exit_code=76)
+                        require((workspace / "backup" / "data-01.bin").is_file()
+                                and not (workspace / "backup" / "complete.json").exists(),
+                                "fault_backup_incomplete_not_observed")
+                        run("verify", zero, exit_code=1)
+                        run("restore", zero, zero, exit_code=1)
+                        require(not (workspace / "restore").exists(), "fault_backup_created_restore")
+                        print("L2b Windows incomplete " + phase + " verified")
+                        continue
                     if phase in ("interrupt-publication", "interrupt-after-publication"):
                         before = phase == "interrupt-publication"
                         run(phase, approval, exit_code=74 if before else 75)
@@ -654,6 +725,15 @@ def parent(native: Native) -> None:
                     run("verify", anchor)
                     print("L2b Windows intervening restore target preserved")
                     continue
+                if phase.startswith("fault-restore-"):
+                    run(phase, anchor, reviewed, exit_code=76)
+                    require((workspace / "restore" / "fictional.txt").is_file()
+                            and not (workspace / "restore" / "restored.json").exists(),
+                            "fault_restore_incomplete_not_observed")
+                    run("restore", anchor, reviewed, exit_code=1)
+                    run("verify", anchor)
+                    print("L2b Windows incomplete " + phase + " verified")
+                    continue
                 if phase == "interrupt-restore":
                     run(phase, anchor, reviewed, exit_code=73)
                     require(not (workspace / "restore" / "restored.json").exists(),
@@ -702,6 +782,9 @@ def main() -> int:
         else:
             raise RuntimeError("invalid_invocation")
         return 0
+    except InjectedStreamFailure as exc:
+        print("L2b Windows injected stream fault observed: " + str(exc), file=sys.stderr)
+        return 76
     except (OSError, ValueError, RuntimeError, KeyError, TypeError, IndexError) as exc:
         print("L2b Windows multi-file recovery refused: " +
               (str(exc) if type(exc) is RuntimeError else type(exc).__name__), file=sys.stderr)
