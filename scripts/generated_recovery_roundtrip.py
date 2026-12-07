@@ -21,7 +21,8 @@ from docrefactor.generated_recovery import (
 )
 from docrefactor.generated_recovery_metadata import ACL_NAME, LinuxRecoveryMetadata, observe_linux_metadata
 from docrefactor.generated_recovery_record import (
-    MAX_RECORD_BYTES, decode_verified_record, digest, encode, restore_confirmation, sha,
+    MAX_RECORD_BYTES, decode_verified_record, digest, encode, generated_fixture_files,
+    manifest_from_payload, manifest_payload, restore_confirmation, sha,
 )
 from docrefactor.generated_recovery_scope import _mount_id, minimum_copy_space
 from generated_recovery_probe import (
@@ -36,12 +37,8 @@ CHUNK = 64 * 1024
 def fixture() -> dict[str, tuple[bytes, LinuxRecoveryMetadata]]:
     named = expected_metadata()
     plain = LinuxRecoveryMetadata(named.uid, named.gid, 0o600, named.mtime_ns + 101, None)
-    return {
-        NAME: (DATA, named),
-        "empty.txt": (b"", plain),
-        "nested/a/b/c/d/e/f/deep.bin": (bytes(range(256)) * 513, plain),
-        "nested/second.txt": (b"Independent second generated document\n", named),
-    }
+    return {path: (data, named if path in {NAME, "nested/second.txt"} else plain)
+            for path, data in generated_fixture_files(DATA).items()}
 
 
 def set_metadata(fd: int, metadata: LinuxRecoveryMetadata) -> None:
@@ -235,21 +232,10 @@ def source_context(stack: ExitStack, workspace: int) -> tuple[dict[str, int], Ge
     return handles, build_manifest(tuple(entries), bindings)
 
 
-def persisted_manifest(manifest: GeneratedManifest) -> dict[str, object]:
-    return {"entries": [[e.relative_path, e.size, e.expected_sha256, e.source_revision]
-                        for e in manifest.entries], "bindings": dict(manifest.bindings),
-            "approval": manifest.digest}
-
-
 def restore_manifest(record: dict[str, object], workspace: int) -> GeneratedManifest:
     # The externally anchored record is authoritative for the original
     # manifest. The original source need not exist or be accessible.
-    raw = record["manifest"]
-    require(type(raw) is dict and set(raw) == {"entries", "bindings", "approval"},
-            "manifest_invalid")
-    entries = tuple(GeneratedEntry(*entry) for entry in raw["entries"])
-    manifest = build_manifest(entries, raw["bindings"])
-    require(check_manifest_binding(manifest, raw["approval"]), "manifest_approval_changed")
+    manifest = manifest_from_payload(record["manifest"])
     expected = fixture()
     require([(e.relative_path, e.size, e.expected_sha256) for e in manifest.entries]
             == [(p, len(d), sha(d)) for p, (d, _) in sorted(expected.items())],
@@ -259,12 +245,10 @@ def restore_manifest(record: dict[str, object], workspace: int) -> GeneratedMani
             and bindings["principal"] == principal()
             and bindings["metadata"] == digest({p: m.digest for p, (_, m) in expected.items()}),
             "manifest_workspace_changed")
-    require(persisted_manifest(manifest) == raw, "manifest_noncanonical")
     return manifest
 
 
-def stream_copy(source: int, destination: int, expected_sha: str, size: int) -> None:
-    deadline = time.monotonic() + PHASE_SECONDS
+def stream_copy(source: int, destination: int, expected_sha: str, size: int, deadline: float) -> None:
     revision = source_revision_digest(os.fstat(source))
     if size:
         os.posix_fallocate(destination, 0, size)
@@ -304,6 +288,7 @@ def preview(workspace: int) -> str:
 
 
 def backup(workspace: int, approval: str, *, interrupt: bool = False) -> str:
+    deadline = time.monotonic() + PHASE_SECONDS
     require(os.listdir(workspace) == ["source"], "workspace_not_fresh")
     with ExitStack() as stack:
         sources, manifest = source_context(stack, workspace)
@@ -326,7 +311,7 @@ def backup(workspace: int, approval: str, *, interrupt: bool = False) -> str:
             data, meta = expected[entry.relative_path]
             source = sources[entry.relative_path]
             out = new_file(stack, target, name)
-            stream_copy(source, out, entry.expected_sha256, entry.size)
+            stream_copy(source, out, entry.expected_sha256, entry.size, deadline)
             reread = pinned_file(stack, target, name)
             private_file(reread)
             require(os.path.samestat(os.fstat(out), os.fstat(reread))
@@ -345,10 +330,11 @@ def backup(workspace: int, approval: str, *, interrupt: bool = False) -> str:
         _, current = source_context(stack, workspace)
         require(current == manifest, "source_manifest_changed")
         record = {"version": 2, "profile": "fixed-linux-generated-only",
-                  "manifest": persisted_manifest(manifest), "workspace": identity(workspace),
+                  "manifest": manifest_payload(manifest), "workspace": identity(workspace),
                   "backup": identity(target), "files": records,
                   "reservation_revision": source_revision_digest(os.fstat(reservation)),
                   "reservation_size": reserve_size}
+        require(time.monotonic() < deadline, "backup_deadline")
         result = write_record(stack, target, "complete.json", record)
         os.fsync(workspace)
         return result
@@ -384,7 +370,7 @@ def verified_backup(stack: ExitStack, workspace: int, anchor: str
                       "metadata": metadata_record(meta)})
         handles[entry.relative_path] = (data, metadata_from_record(record["files"][i]["metadata"], meta))
     expected_record = {"version": 2, "profile": "fixed-linux-generated-only",
-                       "manifest": persisted_manifest(manifest), "workspace": identity(workspace),
+                       "manifest": manifest_payload(manifest), "workspace": identity(workspace),
                        "backup": identity(target), "files": files,
                        "reservation_revision": source_revision_digest(os.fstat(reservation)),
                        "reservation_size": reserve_size}
@@ -400,6 +386,7 @@ def restore_preview(workspace: int, anchor: str) -> str:
 
 
 def restore(workspace: int, anchor: str, approval: str, *, interrupt: bool = False) -> None:
+    deadline = time.monotonic() + PHASE_SECONDS
     require(restore_preview(workspace, anchor) == approval, "restore_approval_changed")
     with ExitStack() as stack:
         manifest, files, backup_id = verified_backup(stack, workspace, anchor)
@@ -413,7 +400,7 @@ def restore(workspace: int, anchor: str, approval: str, *, interrupt: bool = Fal
             parent = walk_parent(stack, target, entry.relative_path, create=True)
             name = entry.relative_path.split("/")[-1]
             out = new_file(stack, parent, name)
-            stream_copy(data, out, entry.expected_sha256, entry.size)
+            stream_copy(data, out, entry.expected_sha256, entry.size, deadline)
             set_metadata(out, meta)
             reread = pinned_file(stack, parent, name)
             require(os.path.samestat(os.fstat(out), os.fstat(reread)), "restore_identity_changed")
@@ -426,6 +413,7 @@ def restore(workspace: int, anchor: str, approval: str, *, interrupt: bool = Fal
                 os.kill(os.getpid(), signal.SIGKILL)
         exact_tree(stack, target, set(expected))
         verified_backup(stack, workspace, anchor)
+        require(time.monotonic() < deadline, "restore_deadline")
         write_record(stack, target, "restored.json",
                      {"version": 2, "backup": anchor, "approval": approval,
                       "restore": identity(target), "manifest": manifest.digest})

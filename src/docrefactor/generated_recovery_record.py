@@ -8,6 +8,10 @@ from __future__ import annotations
 import hashlib
 import json
 
+from .generated_recovery import (
+    MAX_FILES, GeneratedEntry, GeneratedManifest, build_manifest, check_manifest_binding,
+)
+
 MAX_RECORD_BYTES = 1024 * 1024
 
 
@@ -40,3 +44,34 @@ def restore_confirmation(anchor: str, workspace: object, backup: object,
                          approval: str) -> str:
     """Bind the specific completed backup and distinct fixed restore purpose."""
     return digest(["generated-only-restore-v1", anchor, workspace, backup, approval])
+
+
+def manifest_payload(manifest: GeneratedManifest) -> dict[str, object]:
+    return {"entries": [[e.relative_path, e.size, e.expected_sha256, e.source_revision]
+                        for e in manifest.entries], "bindings": dict(manifest.bindings),
+            "approval": manifest.digest}
+
+
+def manifest_from_payload(raw: object) -> GeneratedManifest:
+    """Rebuild the exact original selection without opening a source path."""
+    if type(raw) is not dict or set(raw) != {"entries", "bindings", "approval"}:
+        raise ValueError("manifest_invalid")
+    entries, bindings = raw["entries"], raw["bindings"]
+    if (type(entries) is not list or not 1 <= len(entries) <= MAX_FILES
+            or type(bindings) is not dict
+            or any(type(entry) is not list or len(entry) != 4 for entry in entries)):
+        raise ValueError("manifest_invalid")
+    try:
+        manifest = build_manifest(tuple(GeneratedEntry(*entry) for entry in entries), bindings)
+    except TypeError as exc:
+        raise ValueError("manifest_invalid") from exc
+    if not check_manifest_binding(manifest, raw["approval"]) or manifest_payload(manifest) != raw:
+        raise ValueError("manifest_approval_changed")
+    return manifest
+
+
+def generated_fixture_files(primary: bytes) -> dict[str, bytes]:
+    """The same bounded fictional path/size cases on both native platforms."""
+    return {"fictional.txt": primary, "empty.txt": b"",
+            "nested/a/b/c/d/e/f/deep.bin": bytes(range(256)) * 513,
+            "nested/second.txt": b"Independent second generated document\n"}
