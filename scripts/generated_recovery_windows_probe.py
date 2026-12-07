@@ -225,34 +225,36 @@ class Native:
         finally:
             self.local_free(value)
 
-    def streams(self, path: Path) -> None:
+    def streams(self, path: Path, expected_size: int = len(DATA)) -> None:
         value = StreamInfo()
         found = self.first_stream(str(path), 0, c.byref(value), 0)
         require(found not in (None, INVALID), "stream_enumeration_unavailable")
         try:
-            require(value.name == "::$DATA" and value.size == len(DATA), "unexpected_stream")
+            require(value.name == "::$DATA" and value.size == expected_size, "unexpected_stream")
             require(not self.next_stream(found, c.byref(value)) and c.get_last_error() == 38,
                     "additional_stream_or_error")
         finally:
             self.find_close(found)
 
-    def write_fixture(self, handle: int) -> None:
+    def write_fixture(self, handle: int, data: bytes = DATA, created: int = CREATED,
+                      modified: int = MODIFIED) -> None:
         count = w.DWORD()
-        require(bool(self.write(handle, DATA, len(DATA), c.byref(count), None))
-                and count.value == len(DATA), "fixture_short_write")
-        creation, modified = ft(CREATED), ft(MODIFIED)
-        require(bool(self.set_time(handle, c.byref(creation), None, c.byref(modified))),
+        if data:
+            require(bool(self.write(handle, data, len(data), c.byref(count), None))
+                    and count.value == len(data), "fixture_short_write")
+        creation, modification = ft(created), ft(modified)
+        require(bool(self.set_time(handle, c.byref(creation), None, c.byref(modification))),
                 "timestamp_write_failed")
         require(bool(self.flush(handle)), "flush_failed")
 
-    def compare_fixture(self, handle: int, path: Path) -> tuple:
-        data, count = c.create_string_buffer(len(DATA) + 1), w.DWORD()
+    def compare_fixture(self, handle: int, path: Path, expected: bytes = DATA,
+                        created: int = CREATED, modified: int = MODIFIED) -> tuple:
+        data, count = c.create_string_buffer(len(expected) + 1), w.DWORD()
         require(bool(self.read(handle, data, len(data), c.byref(count), None))
-                and data.raw[:count.value] == DATA, "fixture_bytes_changed")
+                and data.raw[:count.value] == expected, "fixture_bytes_changed")
         value = self.stat(handle)
         require((value.size_high, value.size_low, ticks(value.creation), ticks(value.write))
-                == (0, len(DATA), CREATED, MODIFIED), "fixture_metadata_changed")
-        self.streams(path)
+                == (0, len(expected), created, modified), "fixture_metadata_changed")
         # Exact owner/group/DACL including protected inheritance. SACL and
         # integrity are deliberately not accepted by this preliminary witness.
         return (value.volume, value.id_high, value.id_low, value.attributes, self.descriptor(handle))
