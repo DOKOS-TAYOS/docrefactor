@@ -8,7 +8,6 @@ from __future__ import annotations
 import ctypes as c
 from ctypes import wintypes as w
 import hashlib
-import json
 import os
 from pathlib import Path
 import shutil
@@ -18,6 +17,9 @@ import time
 from contextlib import ExitStack
 
 from docrefactor.generated_recovery import PHASE_SECONDS
+from docrefactor.generated_recovery_record import (
+    decode_verified_record, digest, encode, restore_confirmation, sha,
+)
 from generated_recovery_windows_probe import (
     DATA, NAME, CREATED, MODIFIED, READ, WRITE, WRITE_DAC, READ_CONTROL,
     SHARE_READ, SHARE_ALL, OPEN_EXISTING, OPEN_REPARSE, CREATE_NEW, INVALID,
@@ -27,18 +29,6 @@ from generated_recovery_windows_probe import (
 SCRIPT = Path(__file__).resolve()
 MAX_RECORD = 65536
 CHUNK = 16
-
-
-def encode(value: object) -> bytes:
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
-
-
-def sha(raw: bytes) -> str:
-    return hashlib.sha256(raw).hexdigest()
-
-
-def digest(value: object) -> str:
-    return sha(encode(value))
 
 
 def identity(native: Native, handle: int) -> list[int]:
@@ -164,9 +154,7 @@ def verified(native: Native, stack: ExitStack, workspace: Path, anchor: str
             "backup_incomplete_or_unexpected")
     manifest = native.handle(stack, target / "complete.json", READ, SHARE_READ)
     raw = read_bytes(native, manifest, MAX_RECORD)
-    require(sha(raw) == anchor, "backup_anchor_mismatch")
-    record = json.loads(raw)
-    require(type(record) is dict and encode(record) == raw, "manifest_encoding")
+    record = decode_verified_record(raw, anchor)
     data = native.handle(stack, target / "data.bin", READ, SHARE_READ)
     expected = {"approval": digest(current), "source": current,
                 "backup": identity(native, directory), "data": identity(native, data)}
@@ -178,7 +166,7 @@ def verified(native: Native, stack: ExitStack, workspace: Path, anchor: str
 
 
 def restore_approval(anchor: str, record: dict[str, object]) -> str:
-    return digest(["restore", anchor, record["backup"], record["source"]])
+    return restore_confirmation(anchor, record["source"]["workspace"], record["backup"], record["approval"])
 
 
 def restore(native: Native, workspace: Path, anchor: str, approval: str, sid: str) -> None:

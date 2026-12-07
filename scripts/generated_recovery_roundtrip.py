@@ -1,4 +1,4 @@
-"""First actual generated-only Linux backup/restore vertical slice.
+"""Bounded multi-file generated-only Linux backup/restore experiment.
 
 CI-only fixed fixture. No configurable source, product API or recovery authority.
 Separate processes carry exact preview/commit digests through the trusted runner.
@@ -6,7 +6,6 @@ Separate processes carry exact preview/commit digests through the trusted runner
 from __future__ import annotations
 
 import hashlib
-import json
 import os
 import signal
 import stat
@@ -20,27 +19,56 @@ from docrefactor.generated_recovery import (
     check_manifest_binding, directory_identity_digest, observe_source_handle,
     source_revision_digest,
 )
-from docrefactor.generated_recovery_metadata import LinuxRecoveryMetadata, observe_linux_metadata
+from docrefactor.generated_recovery_metadata import ACL_NAME, LinuxRecoveryMetadata, observe_linux_metadata
+from docrefactor.generated_recovery_record import (
+    MAX_RECORD_BYTES, decode_verified_record, digest, encode, restore_confirmation, sha,
+)
 from docrefactor.generated_recovery_scope import _mount_id, minimum_copy_space
 from generated_recovery_probe import (
-    DATA, NAME, assert_native, expected_metadata, open_dir, owned_private_directory,
-    require, set_metadata,
+    DATA, NAME, expected_metadata, open_dir, owned_private_directory,
+    require,
 )
 
-MAX_RECORD = 8192
-CHUNK = 16  # Exercise multiple actual reads/writes even for the small fixed fixture.
+MAX_RECORD = MAX_RECORD_BYTES
+CHUNK = 64 * 1024
 
 
-def sha(raw: bytes) -> str:
-    return hashlib.sha256(raw).hexdigest()
+def fixture() -> dict[str, tuple[bytes, LinuxRecoveryMetadata]]:
+    named = expected_metadata()
+    plain = LinuxRecoveryMetadata(named.uid, named.gid, 0o600, named.mtime_ns + 101, None)
+    return {
+        NAME: (DATA, named),
+        "empty.txt": (b"", plain),
+        "nested/a/b/c/d/e/f/deep.bin": (bytes(range(256)) * 513, plain),
+        "nested/second.txt": (b"Independent second generated document\n", named),
+    }
 
 
-def encode(value: object) -> bytes:
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
+def set_metadata(fd: int, metadata: LinuxRecoveryMetadata) -> None:
+    info = os.fstat(fd)
+    if (info.st_uid, info.st_gid) != (metadata.uid, metadata.gid):
+        os.fchown(fd, metadata.uid, metadata.gid)
+    os.fchmod(fd, metadata.mode)
+    if metadata.access_acl is None:
+        require(not os.listxattr(fd), "unexpected_inherited_acl")
+    else:
+        os.setxattr(fd, ACL_NAME, metadata.access_acl)
+    os.utime(fd, ns=(metadata.mtime_ns, metadata.mtime_ns))
+    os.fsync(fd)
 
 
-def digest(value: object) -> str:
-    return sha(encode(value))
+def assert_native(fd: int, expected: bytes, metadata: LinuxRecoveryMetadata) -> None:
+    info = os.fstat(fd)
+    require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+            and info.st_size == len(expected), "fixture_file_changed")
+    require((info.st_uid, info.st_gid, stat.S_IMODE(info.st_mode), info.st_mtime_ns)
+            == (metadata.uid, metadata.gid, metadata.mode, metadata.mtime_ns),
+            "fixture_metadata_changed")
+    names = os.listxattr(fd)
+    require(names == ([] if metadata.access_acl is None else [ACL_NAME]), "fixture_acl_changed")
+    if metadata.access_acl is not None:
+        require(os.getxattr(fd, ACL_NAME) == metadata.access_acl, "fixture_acl_changed")
+    require(os.pread(fd, len(expected) + 1, 0) == expected, "fixture_bytes_changed")
 
 
 def identity(fd: int) -> str:
@@ -113,15 +141,66 @@ def metadata_record(metadata: LinuxRecoveryMetadata) -> dict[str, object]:
             "access_acl": None if metadata.access_acl is None else metadata.access_acl.hex()}
 
 
-def metadata_from_record(record: dict[str, object]) -> LinuxRecoveryMetadata:
-    require(record == metadata_record(expected_metadata()), "manifest_metadata_changed")
+def metadata_from_record(record: dict[str, object],
+                         expected: LinuxRecoveryMetadata) -> LinuxRecoveryMetadata:
+    require(record == metadata_record(expected), "manifest_metadata_changed")
     acl = record["access_acl"]
-    require(isinstance(acl, str), "fixture_acl_missing")
     return LinuxRecoveryMetadata(int(record["uid"]), int(record["gid"]), int(record["mode"]),
-                                 int(record["mtime_ns"]), bytes.fromhex(acl))
+                                 int(record["mtime_ns"]), None if acl is None else bytes.fromhex(acl))
 
 
-def source_context(stack: ExitStack, workspace: int) -> tuple[int, GeneratedManifest]:
+def walk_parent(stack: ExitStack, root: int, relative: str, *, create: bool = False) -> int:
+    current = root
+    for part in relative.split("/")[:-1]:
+        if create:
+            try:
+                os.mkdir(part, 0o700, dir_fd=current)
+            except FileExistsError:
+                pass  # Only known shared ancestors in the fresh private tree.
+        child = open_dir(stack, part, current)
+        require(owned_private_directory(child) and _mount_id(child) == _mount_id(root),
+                "fixture_directory_unsupported")
+        if create:
+            os.fsync(current)
+        current = child
+    return current
+
+
+def exact_tree(stack: ExitStack, root: int, relative_paths: set[str]) -> None:
+    # Enumerate only the expected fixed tree; reject additional children.
+    def visit(parent: int, paths: set[str]) -> None:
+        children = {p.split("/")[0] for p in paths}
+        require(set(os.listdir(parent)) == children, "fixture_selection_changed")
+        for child in sorted(children):
+            rest = {p.split("/", 1)[1] for p in paths if p.startswith(child + "/")}
+            if rest:
+                fd = open_dir(stack, child, parent)
+                require(owned_private_directory(fd) and _mount_id(fd) == _mount_id(root),
+                        "fixture_directory_unsupported")
+                visit(fd, rest)
+    visit(root, relative_paths)
+
+
+def prepare(workspace: int) -> None:
+    require(not os.listdir(workspace), "fixture_workspace_not_empty")
+    with ExitStack() as stack:
+        source = private_dir(stack, workspace, "source", create=True)
+        for path, (data, metadata) in fixture().items():
+            parent = walk_parent(stack, source, path, create=True)
+            out = new_file(stack, parent, path.split("/")[-1])
+            write_all(out, data)
+            set_metadata(out, metadata)
+            assert_native(out, data, metadata)
+            os.fsync(parent)
+        os.fsync(source)
+        os.fsync(workspace)
+
+
+def principal() -> str:
+    return digest([os.getuid(), os.geteuid(), os.getegid(), sorted(os.getgroups())])
+
+
+def source_context(stack: ExitStack, workspace: int) -> tuple[dict[str, int], GeneratedManifest]:
     require(owned_private_directory(workspace), "workspace_not_private")
     require(os.access(".", os.W_OK | os.X_OK, dir_fd=workspace, effective_ids=True),
             "destination_create_rights_unconfirmed")
@@ -129,34 +208,66 @@ def source_context(stack: ExitStack, workspace: int) -> tuple[int, GeneratedMani
     source = open_dir(stack, "source", workspace)
     require(owned_private_directory(source) and _mount_id(source) != _mount_id(workspace)
             and bool(os.fstatvfs(source).f_flag & os.ST_RDONLY), "source_not_read_only")
-    require(os.listdir(source) == [NAME], "fixture_selection_changed")
-    fd = pinned_file(stack, source, NAME)
-    expected = expected_metadata()
-    observed = observe_linux_metadata(fd)
-    require(observed.metadata == expected and not observed.blockers, "source_metadata_unconfirmed")
-    info = os.fstat(fd)
-    entry = GeneratedEntry(NAME, len(DATA), sha(DATA), source_revision_digest(info))
-    native = observe_source_handle(fd, entry)
-    # This fixed external runner establishes provenance and reads only this
-    # fixture. Do not ignore new native blockers or claim general admission.
-    pending = {"source_path_provenance_unverified", "native_file_flags_unverified",
-               "metadata_restore_unverified", "durability_unverified"}
-    require(set(native.blockers) == pending, "source_native_prerequisite_failed")
+    expected = fixture()
+    exact_tree(stack, source, set(expected))
+    handles, entries = {}, []
+    for path, (data, metadata) in sorted(expected.items()):
+        parent = walk_parent(stack, source, path)
+        fd = pinned_file(stack, parent, path.split("/")[-1])
+        observed = observe_linux_metadata(fd)
+        require(observed.metadata == metadata and not observed.blockers, "source_metadata_unconfirmed")
+        info = os.fstat(fd)
+        entry = GeneratedEntry(path, len(data), sha(data), source_revision_digest(info))
+        native = observe_source_handle(fd, entry)
+        pending = {"source_path_provenance_unverified", "native_file_flags_unverified",
+                   "metadata_restore_unverified", "durability_unverified"}
+        require(set(native.blockers) == pending, "source_native_prerequisite_failed")
+        handles[path] = fd
+        entries.append(entry)
     parent = identity(workspace)
-    bindings = {key: digest(["fixed-generated-runner-v1", key]) for key in BINDINGS}
+    bindings = {key: digest(["fixed-generated-runner-v2", key]) for key in BINDINGS}
     bindings.update(
         source_root=identity(source), backup_parent=parent, restore_parent=parent,
-        principal=digest([os.getuid(), os.geteuid(), os.getegid(), sorted(os.getgroups())]),
+        principal=principal(),
         scope=digest([parent, _mount_id(workspace), identity(source), _mount_id(source)]),
-        metadata=expected.digest,
+        metadata=digest({path: meta.digest for path, (_, meta) in expected.items()}),
     )
-    return fd, build_manifest((entry,), bindings)
+    return handles, build_manifest(tuple(entries), bindings)
+
+
+def persisted_manifest(manifest: GeneratedManifest) -> dict[str, object]:
+    return {"entries": [[e.relative_path, e.size, e.expected_sha256, e.source_revision]
+                        for e in manifest.entries], "bindings": dict(manifest.bindings),
+            "approval": manifest.digest}
+
+
+def restore_manifest(record: dict[str, object], workspace: int) -> GeneratedManifest:
+    # The externally anchored record is authoritative for the original
+    # manifest. The original source need not exist or be accessible.
+    raw = record["manifest"]
+    require(type(raw) is dict and set(raw) == {"entries", "bindings", "approval"},
+            "manifest_invalid")
+    entries = tuple(GeneratedEntry(*entry) for entry in raw["entries"])
+    manifest = build_manifest(entries, raw["bindings"])
+    require(check_manifest_binding(manifest, raw["approval"]), "manifest_approval_changed")
+    expected = fixture()
+    require([(e.relative_path, e.size, e.expected_sha256) for e in manifest.entries]
+            == [(p, len(d), sha(d)) for p, (d, _) in sorted(expected.items())],
+            "manifest_fixture_changed")
+    bindings = dict(manifest.bindings)
+    require(bindings["backup_parent"] == bindings["restore_parent"] == identity(workspace)
+            and bindings["principal"] == principal()
+            and bindings["metadata"] == digest({p: m.digest for p, (_, m) in expected.items()}),
+            "manifest_workspace_changed")
+    require(persisted_manifest(manifest) == raw, "manifest_noncanonical")
+    return manifest
 
 
 def stream_copy(source: int, destination: int, expected_sha: str, size: int) -> None:
     deadline = time.monotonic() + PHASE_SECONDS
     revision = source_revision_digest(os.fstat(source))
-    os.posix_fallocate(destination, 0, size)
+    if size:
+        os.posix_fallocate(destination, 0, size)
     observed = hashlib.sha256()
     offset = 0
     while offset < size:
@@ -195,108 +306,142 @@ def preview(workspace: int) -> str:
 def backup(workspace: int, approval: str, *, interrupt: bool = False) -> str:
     require(os.listdir(workspace) == ["source"], "workspace_not_fresh")
     with ExitStack() as stack:
-        source, manifest = source_context(stack, workspace)
+        sources, manifest = source_context(stack, workspace)
         require(check_manifest_binding(manifest, approval), "backup_approval_changed")
-        assert_native(source, expected_metadata())
-        entry = manifest.entries[0]
+        expected = fixture()
+        for path, (data, meta) in expected.items():
+            assert_native(sources[path], data, meta)
         capacity = os.fstatvfs(workspace)
-        reserve_size = minimum_copy_space(entry.size, 1, capacity.f_frsize)
-        require(capacity.f_bavail * capacity.f_frsize >= reserve_size + 2 * capacity.f_frsize
-                and capacity.f_favail >= 20, "destination_capacity_insufficient")
+        reserve_size = minimum_copy_space(manifest.total_bytes, len(manifest.entries), capacity.f_frsize)
+        require(capacity.f_bavail * capacity.f_frsize >= 2 * reserve_size
+                and capacity.f_favail >= 2 * (len(manifest.entries) * 8 + 4),
+                "destination_capacity_insufficient")
         target = private_dir(stack, workspace, "backup", create=True)
         reservation = new_file(stack, target, "reservation.bin")
-        # Keep the actual reservation until the disposable environment is
-        # disposed. The output files additionally allocate their own blocks.
         os.posix_fallocate(reservation, 0, reserve_size)
         os.fsync(reservation)
-        data = new_file(stack, target, "data.bin")
-        stream_copy(source, data, entry.expected_sha256, entry.size)
-        reread = pinned_file(stack, target, "data.bin")
-        private_file(reread)
-        require(os.path.samestat(os.fstat(data), os.fstat(reread))
-                and exact_read(reread, entry.size) == DATA, "backup_reread_mismatch")
-        assert_native(source, expected_metadata())
-        require(source_revision_digest(os.fstat(source)) == entry.source_revision,
-                "source_revision_changed")
-        if interrupt:
-            os.fsync(target)
-            os.fsync(workspace)
-            os.kill(os.getpid(), signal.SIGKILL)
-        # Publication follows successful reread and unchanged-source check.
-        record = {"version": 1, "profile": "fixed-linux-generated-only",
-                  "approval": approval, "workspace": identity(workspace),
-                  "backup": identity(target), "source_revision": entry.source_revision,
-                  "bytes": entry.size, "sha256": entry.expected_sha256,
-                  "data_revision": source_revision_digest(os.fstat(reread)),
+        records = []
+        for i, entry in enumerate(manifest.entries):
+            name = f"data-{i:02d}.bin"
+            data, meta = expected[entry.relative_path]
+            source = sources[entry.relative_path]
+            out = new_file(stack, target, name)
+            stream_copy(source, out, entry.expected_sha256, entry.size)
+            reread = pinned_file(stack, target, name)
+            private_file(reread)
+            require(os.path.samestat(os.fstat(out), os.fstat(reread))
+                    and exact_read(reread, entry.size) == data, "backup_reread_mismatch")
+            assert_native(source, data, meta)
+            require(source_revision_digest(os.fstat(source)) == entry.source_revision,
+                    "source_revision_changed")
+            records.append({"name": name, "path": entry.relative_path,
+                            "revision": source_revision_digest(os.fstat(reread)),
+                            "metadata": metadata_record(meta)})
+            if interrupt and i == 0:
+                os.fsync(target)
+                os.fsync(workspace)
+                os.kill(os.getpid(), signal.SIGKILL)
+        # Recheck the whole source before publication, not just the last file.
+        _, current = source_context(stack, workspace)
+        require(current == manifest, "source_manifest_changed")
+        record = {"version": 2, "profile": "fixed-linux-generated-only",
+                  "manifest": persisted_manifest(manifest), "workspace": identity(workspace),
+                  "backup": identity(target), "files": records,
                   "reservation_revision": source_revision_digest(os.fstat(reservation)),
-                  "reservation_size": reserve_size, "metadata": metadata_record(expected_metadata())}
+                  "reservation_size": reserve_size}
         result = write_record(stack, target, "complete.json", record)
         os.fsync(workspace)
         return result
 
 
 def verified_backup(stack: ExitStack, workspace: int, anchor: str
-                    ) -> tuple[int, LinuxRecoveryMetadata, str]:
-    _, manifest = source_context(stack, workspace)
+                    ) -> tuple[GeneratedManifest, dict[str, tuple[int, LinuxRecoveryMetadata]], str]:
+    require(owned_private_directory(workspace), "workspace_not_private")
+    absent(workspace, "state")
     target = private_dir(stack, workspace, "backup")
-    require(set(os.listdir(target)) == {"data.bin", "complete.json", "reservation.bin"},
-            "backup_incomplete_or_unexpected")
     record_fd = pinned_file(stack, target, "complete.json")
     private_file(record_fd)
     raw = exact_read(record_fd, os.fstat(record_fd).st_size)
-    require(sha(raw) == anchor, "backup_anchor_mismatch")
-    record = json.loads(raw)
-    require(type(record) is dict and encode(record) == raw, "backup_record_invalid")
-    data = pinned_file(stack, target, "data.bin")
+    record = decode_verified_record(raw, anchor)
+    manifest = restore_manifest(record, workspace)
+    require(set(os.listdir(target)) == {"complete.json", "reservation.bin",
+                                       *(f"data-{i:02d}.bin" for i in range(len(manifest.entries)))},
+            "backup_incomplete_or_unexpected")
     reservation = pinned_file(stack, target, "reservation.bin")
-    private_file(data)
     private_file(reservation)
-    entry = manifest.entries[0]
-    expected_record = {"version": 1, "profile": "fixed-linux-generated-only",
-                       "approval": manifest.digest, "workspace": identity(workspace),
-                       "backup": identity(target), "source_revision": entry.source_revision,
-                       "bytes": entry.size, "sha256": entry.expected_sha256,
-                       "data_revision": source_revision_digest(os.fstat(data)),
+    reserve_size = minimum_copy_space(manifest.total_bytes, len(manifest.entries), os.fstatvfs(workspace).f_frsize)
+    require(os.fstat(reservation).st_size == reserve_size, "reservation_changed")
+    expected = fixture()
+    files, handles = [], {}
+    for i, entry in enumerate(manifest.entries):
+        name = f"data-{i:02d}.bin"
+        data = pinned_file(stack, target, name)
+        private_file(data)
+        known, meta = expected[entry.relative_path]
+        require(exact_read(data, entry.size) == known, "backup_integrity_failed")
+        files.append({"name": name, "path": entry.relative_path,
+                      "revision": source_revision_digest(os.fstat(data)),
+                      "metadata": metadata_record(meta)})
+        handles[entry.relative_path] = (data, metadata_from_record(record["files"][i]["metadata"], meta))
+    expected_record = {"version": 2, "profile": "fixed-linux-generated-only",
+                       "manifest": persisted_manifest(manifest), "workspace": identity(workspace),
+                       "backup": identity(target), "files": files,
                        "reservation_revision": source_revision_digest(os.fstat(reservation)),
-                       "reservation_size": minimum_copy_space(entry.size, 1, os.fstatvfs(workspace).f_frsize),
-                       "metadata": metadata_record(expected_metadata())}
+                       "reservation_size": reserve_size}
     require(record == expected_record, "backup_record_binding_changed")
-    require(exact_read(data, entry.size) == DATA and sha(DATA) == entry.expected_sha256
-            and os.fstat(reservation).st_size == record["reservation_size"], "backup_integrity_failed")
-    return data, metadata_from_record(record["metadata"]), identity(target)
+    return manifest, handles, identity(target)
 
 
 def restore_preview(workspace: int, anchor: str) -> str:
     absent(workspace, "restore")
     with ExitStack() as stack:
-        _, _, backup_id = verified_backup(stack, workspace, anchor)
-        return digest(["restore", identity(workspace), backup_id, anchor])
+        manifest, _, backup_id = verified_backup(stack, workspace, anchor)
+        return restore_confirmation(anchor, identity(workspace), backup_id, manifest.digest)
 
 
-def restore(workspace: int, anchor: str, approval: str) -> None:
+def restore(workspace: int, anchor: str, approval: str, *, interrupt: bool = False) -> None:
     require(restore_preview(workspace, anchor) == approval, "restore_approval_changed")
     with ExitStack() as stack:
-        data, metadata, backup_id = verified_backup(stack, workspace, anchor)
-        require(digest(["restore", identity(workspace), backup_id, anchor]) == approval,
+        manifest, files, backup_id = verified_backup(stack, workspace, anchor)
+        require(restore_confirmation(anchor, identity(workspace), backup_id, manifest.digest) == approval,
                 "restore_binding_changed")
         target = private_dir(stack, workspace, "restore", create=True)
         require(identity(target) != backup_id, "restore_destination_alias")
-        out = new_file(stack, target, NAME)
-        stream_copy(data, out, sha(DATA), len(DATA))
-        set_metadata(out, metadata)
-        reread = pinned_file(stack, target, NAME)
-        require(os.path.samestat(os.fstat(out), os.fstat(reread)), "restore_identity_changed")
-        assert_native(reread, expected_metadata())
-        require(observe_linux_metadata(reread).metadata == metadata, "restore_metadata_mismatch")
-        # Revalidate the unchanged backup and independent original source.
+        expected = fixture()
+        for i, entry in enumerate(manifest.entries):
+            data, meta = files[entry.relative_path]
+            parent = walk_parent(stack, target, entry.relative_path, create=True)
+            name = entry.relative_path.split("/")[-1]
+            out = new_file(stack, parent, name)
+            stream_copy(data, out, entry.expected_sha256, entry.size)
+            set_metadata(out, meta)
+            reread = pinned_file(stack, parent, name)
+            require(os.path.samestat(os.fstat(out), os.fstat(reread)), "restore_identity_changed")
+            assert_native(reread, expected[entry.relative_path][0], expected[entry.relative_path][1])
+            require(observe_linux_metadata(reread).metadata == meta, "restore_metadata_mismatch")
+            os.fsync(parent)
+            if interrupt and i == 0:
+                os.fsync(target)
+                os.fsync(workspace)
+                os.kill(os.getpid(), signal.SIGKILL)
+        exact_tree(stack, target, set(expected))
         verified_backup(stack, workspace, anchor)
-        source, _ = source_context(stack, workspace)
-        assert_native(source, expected_metadata())
         write_record(stack, target, "restored.json",
-                     {"version": 1, "backup": anchor, "approval": approval,
-                      "restore": identity(target), "bytes": len(DATA), "sha256": sha(DATA),
-                      "metadata": metadata.digest})
+                     {"version": 2, "backup": anchor, "approval": approval,
+                      "restore": identity(target), "manifest": manifest.digest})
         os.fsync(workspace)
+
+
+def check_offline_source(workspace: int) -> None:
+    # Independent test controller has moved the generated source aside;
+    # neither backup verification nor restoration uses it.
+    with ExitStack() as stack:
+        source = open_dir(stack, "source-offline", workspace)
+        expected = fixture()
+        exact_tree(stack, source, set(expected))
+        for path, (data, meta) in expected.items():
+            parent = walk_parent(stack, source, path)
+            assert_native(pinned_file(stack, parent, path.split("/")[-1]), data, meta)
 
 
 def main() -> int:
@@ -319,22 +464,26 @@ def main() -> int:
         with ExitStack() as stack:
             fd = open_dir(stack, workspace)
             require(owned_private_directory(fd), "workspace_not_private")
-            if command == "preview" and not args:
+            if command == "prepare" and not args:
+                prepare(fd)
+            elif command == "check-offline-source" and not args:
+                check_offline_source(fd)
+            elif command == "preview" and not args:
                 print(preview(fd))
             elif command in ("backup", "interrupt-backup") and len(args) == 1:
                 print(backup(fd, args[0], interrupt=command == "interrupt-backup"))
             elif command == "restore-preview" and len(args) == 1:
                 print(restore_preview(fd, args[0]))
-            elif command == "restore" and len(args) == 2:
-                restore(fd, *args)
-                print("L2b Linux fixed fixture restored: independent bytes and native metadata matched")
+            elif command in ("restore", "interrupt-restore") and len(args) == 2:
+                restore(fd, *args, interrupt=command == "interrupt-restore")
+                print("L2b Linux multi-file fixture restored: independent bytes and native metadata matched")
             elif command == "verify-backup" and len(args) == 1:
                 verified_backup(stack, fd, args[0])
-                print("L2b Linux fixed backup verified")
+                print("L2b Linux multi-file backup verified")
             else:
                 raise RuntimeError("invalid_invocation")
         return 0
-    except (OSError, ValueError, RuntimeError, KeyError, TypeError) as exc:
+    except (OSError, ValueError, RuntimeError, KeyError, TypeError, IndexError) as exc:
         # Fixed RuntimeError categories originate exclusively in this script.
         # Other exceptions may contain private native paths/IDs; never print them.
         print("L2b fixed recovery refused: " + (str(exc) if type(exc) is RuntimeError else type(exc).__name__),
