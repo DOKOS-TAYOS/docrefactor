@@ -82,3 +82,9 @@ PR #34 accepted at 58e4078bf033968ead74736ac4ac4a8e8a8d4695 (push 47812117176, P
 ## Adjustable Explorer layout
 
 Improve the focused Explorer layout using a native keyboard-accessible inspector width control with five bounded desktop proportions, and an expanded map option that still keeps the inspector visible below the map. Layout preferences are volatile, retained across workspace navigation, reset at logout, and never sent to the server. Narrow screens and All sections keep the stacked layout; no hidden evidence or changed selection. Width changes use CSS data attributes, without inline styles, new assets or dependencies. Extend the existing synthetic browser journey with keyboard, locale, viewport, selection and logout checks. Exact-head CI pending. Actual rendered comparison and independent L1 acceptance remain open.
+
+PR #35 accepted at 87f02a045d8c9520b70f92118077d9d0cab95964 (push 47813508599, PR 47813518591; 36/36 jobs), merged at 783cc699feff58d19d10b5f300c20beef27b1c2f. Both Chromium jobs 146609672839 and 146609707685 passed all 21 tests, including adjustable layout.
+
+## Explorer spatial navigation
+
+Improve Explorer spatial navigation with bounded 50–150% zoom in 5-point increments, native slider, zoom buttons and Ctrl+wheel inside the map; preserve approximate scroll-relative focal position. Mouse drag on non-interactive canvas background pans without changing cards, keyboard or native touch scrolling. Reset restores 100% and the initial scroll position; logout resets zoom and scope/map rebuilds reset scroll. Static CSS zoom values avoid inline styling and preserve the existing 180-card cap, lazy pages, selection and containment semantics. Extend synthetic browser journeys with slider, wheel, drag, reset, scope and mobile checks. No new API, dependencies, storage or permissions. Exact-head CI, actual visual comparison and independent L1 acceptance remain pending.

@@ -119,3 +119,7 @@ En las mismas resoluciones y con el mismo idioma, comprueba: mapa e inspector, c
 ### Ajuste del espacio de exploración
 
 En Explorar, con el mapa visual y una ventana de más de 1000 píxeles, usa el control de anchura del inspector (también con flechas, Inicio y Fin). Ampliar mapa desplaza el inspector debajo del lienzo; no elimina la selección ni oculta la evidencia. Restaurar vista lateral recupera la anchura elegida. En pantallas estrechas los paneles se apilan automáticamente. Los ajustes no se guardan y se restablecen al cerrar sesión. Validación de este incremento pendiente.
+
+### Zoom y desplazamiento del mapa
+
+Usa el deslizador, los botones o Ctrl + rueda sobre el mapa para ajustar el tamaño entre 50% y 150% en pasos de 5 puntos. Arrastra el fondo con el ratón para desplazar el lienzo sin seleccionar tarjetas; el desplazamiento nativo y por teclado sigue disponible. Restablecer tamaño vuelve al 100% y al origen del desplazamiento. No modifica el inventario ni sus límites. Validación pendiente.
