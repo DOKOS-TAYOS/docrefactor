@@ -76,6 +76,7 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
       for(const item of inspection.operations){
         const tr=document.createElement("tr");
         for(const value of [item.source_path,item.target_path,t("plan_check_"+item.source_state),t("plan_check_"+item.target_state)])tr.append(make("td",value,"context-text"));
+        if(item.portable_target_observation)tr.lastElementChild.append(make("div",t("planPortableTarget")+": "+t("plan_portable_"+item.portable_target_observation),"context-text"));
         const access=item.process_access||{status:"not_evaluated"},cell=document.createElement("td");
         cell.append(make("p",t("plan_access_"+access.status),"context-text"));
         if(access.status==="observed"){

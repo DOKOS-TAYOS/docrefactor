@@ -287,6 +287,18 @@ Object.assign(words.es,{
   plan_coverage_reference_not_evaluated:"Referencias no evaluadas",plan_coverage_reference_truncated:"Referencias Markdown limitadas, truncadas",
   plan_coverage_limited_reference_observed:"Observación Markdown limitada, no completa"
 });
+Object.assign(words.en,{
+  planPortableTarget:"Portable name check",plan_portable_not_observed:"No equivalent sibling observed",
+  plan_portable_equivalent_name:"Equivalent name observed",plan_portable_occupied:"Exact path occupied",
+  plan_portable_restricted:"Not checked under restrictions",plan_portable_limit:"Observation limit reached",
+  plan_portable_unavailable_or_changed:"Unavailable or changed",plan_portable_not_evaluated:"Not evaluated"
+});
+Object.assign(words.es,{
+  planPortableTarget:"Comprobación de nombre portable",plan_portable_not_observed:"Sin nombre equivalente observado",
+  plan_portable_equivalent_name:"Nombre equivalente observado",plan_portable_occupied:"Ruta exacta ocupada",
+  plan_portable_restricted:"Sin comprobar por restricciones",plan_portable_limit:"Límite de observación alcanzado",
+  plan_portable_unavailable_or_changed:"No disponible o modificado",plan_portable_not_evaluated:"No evaluado"
+});
 export function translateKey(language, key) {
   return words[language]?.[key] || key;
 }
