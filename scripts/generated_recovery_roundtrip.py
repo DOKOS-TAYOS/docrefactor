@@ -10,6 +10,7 @@ import hashlib
 import os
 import signal
 import stat
+import subprocess
 import sys
 import time
 from contextlib import ExitStack
@@ -340,6 +341,18 @@ def write_record(stack: ExitStack, parent: int, name: str, record: dict[str, obj
     return sha(raw)
 
 
+def require_capacity(workspace: int, manifest: GeneratedManifest, *, backup_phase: bool) -> int:
+    capacity = os.fstatvfs(workspace)
+    reserve = minimum_copy_space(manifest.total_bytes, len(manifest.entries), capacity.f_frsize)
+    # A two-copy reservation remains allocated. The actual output is
+    # allocated independently; check free capacity again before restoration.
+    needed = 2 * reserve if backup_phase else reserve // 2
+    inodes = (2 if backup_phase else 1) * (len(manifest.entries) * 8 + 4)
+    require(capacity.f_bavail * capacity.f_frsize >= needed and capacity.f_favail >= inodes,
+            "destination_capacity_insufficient")
+    return reserve
+
+
 def preview(workspace: int) -> str:
     require(os.listdir(workspace) == ["source"], "workspace_not_fresh")
     with ExitStack() as stack:
@@ -348,7 +361,7 @@ def preview(workspace: int) -> str:
 
 
 def backup(workspace: int, approval: str, *, interrupt: bool = False,
-           interrupt_publication: bool = False) -> str:
+           interrupt_publication: bool = False, stall: bool = False) -> str:
     deadline = time.monotonic() + PHASE_SECONDS
     require(os.listdir(workspace) == ["source"], "workspace_not_fresh")
     with ExitStack() as stack:
@@ -357,15 +370,12 @@ def backup(workspace: int, approval: str, *, interrupt: bool = False,
         expected = fixture()
         for path, (data, meta) in expected.items():
             assert_native(sources[path], data, meta)
-        capacity = os.fstatvfs(workspace)
-        reserve_size = minimum_copy_space(manifest.total_bytes, len(manifest.entries), capacity.f_frsize)
-        require(capacity.f_bavail * capacity.f_frsize >= 2 * reserve_size
-                and capacity.f_favail >= 2 * (len(manifest.entries) * 8 + 4),
-                "destination_capacity_insufficient")
+        reserve_size = require_capacity(workspace, manifest, backup_phase=True)
         target = private_dir(stack, workspace, "backup", create=True)
         reservation = new_file(stack, target, "reservation.bin")
         os.posix_fallocate(reservation, 0, reserve_size)
         os.fsync(reservation)
+        require(os.fstat(reservation).st_blocks * 512 >= reserve_size, "reservation_allocation_unconfirmed")
         records = []
         for i, entry in enumerate(manifest.entries):
             name = f"data-{i:02d}.bin"
@@ -383,6 +393,13 @@ def backup(workspace: int, approval: str, *, interrupt: bool = False,
             records.append({"name": name, "path": entry.relative_path,
                             "revision": source_revision_digest(os.fstat(reread)),
                             "metadata": metadata_record(meta)})
+            if stall and i == 0:
+                os.fsync(target)
+                os.fsync(workspace)
+                # Deliberately block inside the worker; only the external
+                # controller can terminate it. No completion or anchor.
+                time.sleep(120)
+                raise RuntimeError("watchdog_not_enforced")
             if interrupt and i == 0:
                 os.fsync(target)
                 os.fsync(workspace)
@@ -421,7 +438,8 @@ def verified_backup(stack: ExitStack, workspace: int, anchor: str
     reservation = pinned_file(stack, target, "reservation.bin")
     private_file(reservation)
     reserve_size = minimum_copy_space(manifest.total_bytes, len(manifest.entries), os.fstatvfs(workspace).f_frsize)
-    require(os.fstat(reservation).st_size == reserve_size, "reservation_changed")
+    require(os.fstat(reservation).st_size == reserve_size
+            and os.fstat(reservation).st_blocks * 512 >= reserve_size, "reservation_changed")
     expected = fixture()
     files, handles = [], {}
     for i, entry in enumerate(manifest.entries):
@@ -450,13 +468,15 @@ def restore_preview(workspace: int, anchor: str) -> str:
         return restore_confirmation(anchor, identity(workspace), backup_id, manifest.digest)
 
 
-def restore(workspace: int, anchor: str, approval: str, *, interrupt: bool = False) -> None:
+def restore(workspace: int, anchor: str, approval: str, *, interrupt: bool = False,
+            stall: bool = False) -> None:
     deadline = time.monotonic() + PHASE_SECONDS
     require(restore_preview(workspace, anchor) == approval, "restore_approval_changed")
     with ExitStack() as stack:
         manifest, files, backup_id = verified_backup(stack, workspace, anchor)
         require(restore_confirmation(anchor, identity(workspace), backup_id, manifest.digest) == approval,
                 "restore_binding_changed")
+        require_capacity(workspace, manifest, backup_phase=False)
         target = private_dir(stack, workspace, "restore", create=True)
         require(identity(target) != backup_id, "restore_destination_alias")
         expected = fixture()
@@ -472,6 +492,11 @@ def restore(workspace: int, anchor: str, approval: str, *, interrupt: bool = Fal
             assert_native(reread, expected[entry.relative_path][0], expected[entry.relative_path][1])
             require(observe_linux_metadata(reread).metadata == meta, "restore_metadata_mismatch")
             os.fsync(parent)
+            if stall and i == 0:
+                os.fsync(target)
+                os.fsync(workspace)
+                time.sleep(120)
+                raise RuntimeError("watchdog_not_enforced")
             if interrupt and i == 0:
                 os.fsync(target)
                 os.fsync(workspace)
@@ -495,6 +520,27 @@ def check_offline_source(workspace: int) -> None:
         for path, (data, meta) in expected.items():
             parent = walk_parent(stack, source, path)
             assert_native(pinned_file(stack, parent, path.split("/")[-1]), data, meta)
+
+
+def prove_watchdog(command: str, workspace: Path, args: list[str]) -> None:
+    require(command in {"watchdog-backup", "watchdog-restore"}, "invalid_watchdog")
+    mode = "stall-" + command.split("-", 1)[1]
+    require(len(args) == (1 if mode == "stall-backup" else 2), "invalid_watchdog")
+    child = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), mode,
+                              str(workspace), *args], stdin=subprocess.DEVNULL)
+    try:
+        try:
+            child.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            child.kill()
+            require(child.wait(timeout=10) == -signal.SIGKILL, "worker_reap_failed")
+        else:
+            raise RuntimeError("watchdog_not_reached")
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait(timeout=10)
+    print("L2b Linux external watchdog killed and reaped " + mode)
 
 
 def main() -> int:
@@ -523,14 +569,25 @@ def main() -> int:
                 check_offline_source(fd)
             elif command == "preview" and not args:
                 print(preview(fd))
-            elif command in ("backup", "interrupt-backup", "interrupt-publication") and len(args) == 1:
+            elif command in ("backup", "interrupt-backup", "interrupt-publication", "stall-backup") and len(args) == 1:
                 print(backup(fd, args[0], interrupt=command == "interrupt-backup",
-                             interrupt_publication=command == "interrupt-publication"))
+                             interrupt_publication=command == "interrupt-publication",
+                             stall=command == "stall-backup"))
             elif command == "restore-preview" and len(args) == 1:
                 print(restore_preview(fd, args[0]))
-            elif command in ("restore", "interrupt-restore") and len(args) == 2:
-                restore(fd, *args, interrupt=command == "interrupt-restore")
+            elif command in ("restore", "interrupt-restore", "stall-restore") and len(args) == 2:
+                restore(fd, *args, interrupt=command == "interrupt-restore", stall=command == "stall-restore")
                 print("L2b Linux multi-file fixture restored: independent bytes and native metadata matched")
+            elif command in ("watchdog-backup", "watchdog-restore"):
+                prove_watchdog(command, workspace, args)
+            elif command == "fault-restore-metadata" and len(args) == 2:
+                with patch.object(os, "utime", side_effect=OSError(errno.EPERM, "injected metadata denial")) as fault:
+                    try:
+                        restore(fd, *args)
+                    except OSError as exc:
+                        require(exc.errno == errno.EPERM and fault.call_count == 1, "unexpected_metadata_fault")
+                        raise InjectedStreamFailure("metadata") from exc
+                raise RuntimeError("expected_metadata_fault_not_observed")
             elif command.startswith(("fault-backup-", "fault-restore-")):
                 _, phase, fault = command.split("-", 2)
                 require(fault in {"short-write", "flush", "timeout"}, "invalid_fault")
