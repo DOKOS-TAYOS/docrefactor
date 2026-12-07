@@ -15,7 +15,8 @@ import shutil
 import sys
 import tempfile
 import time
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
+from collections.abc import Iterator
 from unittest.mock import patch
 
 from docrefactor.generated_recovery import (
@@ -54,6 +55,127 @@ def identity(native: Native, handle: int) -> list[int]:
     result = [value.volume, value.id_high, value.id_low]
     require(bool(value.id_high or value.id_low), "file_identity_unavailable")
     return result
+
+
+class Luid(c.Structure):
+    _fields_ = [("low", w.DWORD), ("high", w.LONG)]
+
+
+class SinglePrivilege(c.Structure):
+    _fields_ = [("count", w.DWORD), ("luid", Luid), ("attributes", w.DWORD)]
+
+
+@contextmanager
+def controller_security_read(native: Native) -> Iterator[None]:
+    """Only enable an existing privilege in the trusted fixture controller.
+
+    No worker launch, SACL mutation or filesystem write is allowed inside
+    this scope. Restore the exact prior token state even when opening fails.
+    """
+    advapi = c.WinDLL("advapi32", use_last_error=True)
+    lookup = bind(advapi, "LookupPrivilegeValueW", [w.LPCWSTR, w.LPCWSTR, c.POINTER(Luid)])
+    adjust = bind(advapi, "AdjustTokenPrivileges",
+                  [w.HANDLE, w.BOOL, c.c_void_p, w.DWORD, c.c_void_p, c.POINTER(w.DWORD)])
+    with ExitStack() as stack:
+        token = native.token(stack, 0x28)  # TOKEN_QUERY | TOKEN_ADJUST_PRIVILEGES
+        luid = Luid()
+        require(bool(lookup(None, "SeSecurityPrivilege", c.byref(luid))),
+                "sacl_verifier_privilege_unavailable")
+        before = native.token_data(token, 3)
+        count = int.from_bytes(before.raw[:4], "little")
+        require(4 + count * 12 <= len(before), "sacl_verifier_token_layout")
+        matches = [int.from_bytes(before.raw[i + 8:i + 12], "little")
+                   for i in range(4, 4 + count * 12, 12)
+                   if before.raw[i:i + 8] == bytes(luid)]
+        require(len(matches) == 1, "sacl_verifier_privilege_unavailable")
+        require(not matches[0] & 2, "sacl_verifier_privilege_already_enabled")
+        requested, previous, length = SinglePrivilege(1, luid, 2), SinglePrivilege(), w.DWORD()
+        c.set_last_error(0)
+        changed = adjust(token, False, c.byref(requested), c.sizeof(previous),
+                         c.byref(previous), c.byref(length))
+        error = c.get_last_error()
+        try:
+            require(bool(changed) and error == 0 and previous.count == 1
+                    and (previous.attributes & 0x7fffffff) == (matches[0] & 0x7fffffff),
+                    "sacl_verifier_privilege_unavailable")
+            yield
+        finally:
+            if changed and previous.count:
+                c.set_last_error(0)
+                require(bool(adjust(token, False, c.byref(previous), 0, None, None))
+                        and c.get_last_error() == 0, "sacl_verifier_privilege_restore_failed")
+            after = native.token_data(token, 3)
+            # Ignore USED_FOR_ACCESS (0x80000000), an observation bit, not
+            # an enabled privilege. Require all privilege identities and
+            # enabled/default attributes to return to their prior state.
+            require(len(after) == len(before)
+                    and after.raw[:4] == before.raw[:4]
+                    and all(after.raw[i:i + 8] == before.raw[i:i + 8]
+                            and (int.from_bytes(after.raw[i + 8:i + 12], "little") & 0x7fffffff)
+                            == (int.from_bytes(before.raw[i + 8:i + 12], "little") & 0x7fffffff)
+                            for i in range(4, 4 + count * 12, 12)),
+                    "sacl_verifier_privilege_restore_failed")
+
+
+def empty_sacl_observation(native: Native, handle: int) -> tuple[str, int, bool]:
+    """Read all security information and reject every nonempty SACL.
+
+    No SACL contents are logged, persisted or reconstructed. Distinguish
+    absent, null and empty ACLs, including relevant control flags.
+    """
+    advapi = c.WinDLL("advapi32", use_last_error=True)
+    control_info = bind(advapi, "GetSecurityDescriptorControl",
+                        [c.c_void_p, c.POINTER(w.WORD), c.POINTER(w.DWORD)])
+    descriptor, acl = c.c_void_p(), c.c_void_p()
+    present, defaulted = w.BOOL(), w.BOOL()
+    # BACKUP_SECURITY_INFORMATION includes all descriptor components,
+    # including the audit, label, resource attribute and scope ACEs.
+    require(native.get_security(handle, 1, 0x10000, None, None, None, None,
+                                c.byref(descriptor)) == 0 and descriptor.value,
+            "full_security_descriptor_unavailable")
+    try:
+        control, revision = w.WORD(), w.DWORD()
+        require(bool(control_info(descriptor, c.byref(control), c.byref(revision)))
+                and revision.value == 1, "full_security_descriptor_invalid")
+        require(bool(native.get_sacl(descriptor, c.byref(present), c.byref(acl),
+                                    c.byref(defaulted))), "full_sacl_unavailable")
+        require(bool(control.value & 0x10) == bool(present.value), "full_sacl_presence_inconsistent")
+        flags = control.value & 0x2a30
+        if not present.value:
+            require(not acl.value, "full_sacl_presence_inconsistent")
+            return ("absent", flags, bool(defaulted.value))
+        if not acl.value:
+            return ("null", flags, bool(defaulted.value))
+        require(bool(native.valid_acl(acl)), "full_sacl_invalid")
+        header = c.string_at(acl, 8)
+        size = int.from_bytes(header[2:4], "little")
+        count = int.from_bytes(header[4:6], "little")
+        require(8 <= size <= 65535, "full_sacl_invalid")
+        require(count == 0, "nonempty_sacl_unsupported")
+        return ("empty", flags, bool(defaulted.value))
+    finally:
+        native.local_free(descriptor)
+
+
+def observe_fixture_sacl(native: Native, workspace: Path, tree: str, relative: str,
+                         ordinary: int) -> tuple[str, int, bool]:
+    """Independent controller only: exact regular files in its fixed fixture."""
+    fixed_workspace(workspace)
+    require(tree in {"source", "source-offline", "restore"} and relative in fixture(),
+            "sacl_verifier_scope_invalid")
+    path = workspace / tree / relative
+    expected_identity = identity(native, ordinary)
+    require(native.label(ordinary) == "no-explicit-label", "explicit_integrity_label_unsupported")
+    with ExitStack() as stack:
+        # Open the minimum security handle while privileged; drop the
+        # privilege before querying or any subsequent worker launch.
+        with controller_security_read(native):
+            handle = native.handle(stack, path, READ_CONTROL | 0x01000000, SHARE_READ)
+        require(identity(native, handle) == expected_identity, "sacl_verifier_identity_changed")
+        result = empty_sacl_observation(native, handle)
+        require(identity(native, handle) == expected_identity
+                and native.label(ordinary) == "no-explicit-label", "sacl_verifier_identity_changed")
+        return result
 
 
 def metadata(native: Native, handle: int) -> dict[str, object]:
@@ -674,6 +796,14 @@ def parent(native: Native) -> None:
                     expected = {p: native.compare_fixture(fd, workspace / "source" / p, *known[p])
                                 for p, fd in sources.items()}
                     approval = manifest.digest
+                    # Positive independent SACL evidence only on the exact
+                    # normal and boundary fixtures. Other scenarios remain
+                    # negative/engineering-only tests, not admission.
+                    sacls = {}
+                    if phase in {"complete", "boundary"}:
+                        sacls = {p: observe_fixture_sacl(native, workspace, "source", p, fd)
+                                 for p, fd in sources.items()}
+                        require(set(sacls) == set(known), "full_sacl_observation_incomplete")
                     if phase == "stall-backup":
                         run(phase, approval, watchdog=True)
                         require((workspace / "backup" / "data-00.bin").is_file()
@@ -723,6 +853,10 @@ def parent(native: Native) -> None:
                         run("backup", zero, exit_code=1)
                         require(not (workspace / "backup").exists(), "wrong_approval_created_output")
                     run("backup", approval)
+                    if sacls:
+                        require({p: observe_fixture_sacl(native, workspace, "source", p, fd)
+                                 for p, fd in sources.items()} == sacls,
+                                "full_sacl_changed_during_backup")
                     with ExitStack() as check:
                         expected_record, _ = observe_backup(native, check, workspace, manifest, meta,
                                                            sid=sid, completed=True)
@@ -818,7 +952,16 @@ def parent(native: Native) -> None:
                         original_handle = native.handle(check, original, READ)
                         require(native.compare_fixture(original_handle, original, *value) == before
                                 and metadata(native, original_handle) == meta[path], "source_changed")
+                        if sacls:
+                            require(observe_fixture_sacl(native, workspace, "restore", path, restored_handle)
+                                    == sacls[path]
+                                    and observe_fixture_sacl(native, workspace, "source-offline", path,
+                                                             original_handle) == sacls[path],
+                                    "independent_full_sacl_mismatch")
                 run("verify", anchor)
+                if sacls:
+                    print("L2b Windows independent full descriptor: nonempty SACL refused, "
+                          "exact empty/absent/null SACL state preserved on " + str(len(sacls)) + " files")
                 if boundary:
                     print("L2b Windows boundary recovery: 32 files, 64 MiB total, 16 MiB per file, source absent")
                 else:
@@ -828,7 +971,8 @@ def parent(native: Native) -> None:
                         os.fsync(output.fileno())
                     run("verify", anchor, exit_code=1)
                     print("L2b Windows multi-file restore with source absent, exact metadata, integrity-label observation, allocation and refusal checks observed")
-                    print("L2b Windows full SACL access denied under restricted worker; absence not verified")
+                    print("L2b Windows full SACL access denied under restricted worker; "
+                          "independent controller evidence only")
 
 
 def main() -> int:

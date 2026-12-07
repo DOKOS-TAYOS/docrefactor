@@ -19,7 +19,13 @@ Status: generated-only experiment profile explicitly approved by the maintainer 
  
 Classify access time, status-change time, birth time, directory metadata, ACL inheritance and native resolution explicitly before implementation; do not assume they are reproducible or claim complete preservation. If any required metadata cannot be enumerated or reconstructed without elevation, abstain. A copied security digest is not a reconstructable ACL. The first experiment may therefore reject many files, including all files on an unsupported platform. A platform skip is not acceptance.
 
-**Current scheduling:** [DEVELOPMENT_PLAN.md revision 2.29](DEVELOPMENT_PLAN.md) prioritizes native feasibility, then a coherent Linux backup/restore vertical slice, Windows feasibility and both-platform acceptance. The approved scope and matrix below are unchanged. The native witness is not a completed backup/restore.
+**Current scheduling:** [DEVELOPMENT_PLAN.md revision 2.31](DEVELOPMENT_PLAN.md) consolidates recovery closure. The original scope and matrix remain unchanged except for the explicit independent verifier exception below. Native engineering evidence is not complete L2 acceptance.
+
+## Explicit independent test verifier exception (2026-12-07)
+
+On 2026-12-07 the maintainer explicitly accepted the consolidated two-part authorization: (1) independent privileged SACL verification, exclusively read-only on the fixed generated test files; (2) one narrowly supported reversible operation on a synthetic replica after independent L1 and L2 acceptance, without overwrite or real documents. This is not authority for the recovery worker to enable privileges, set SACLs, inspect real files, perform a general source write, activate recovered state or release the product. The second authorization is conditional; implementation/execution of the new L3 operation remains gated.
+
+This exception applies only to the trusted CI controller's read-only observation of its own fixed generated regular files. It may temporarily enable an already assigned SeSecurityPrivilege solely to open READ_CONTROL | ACCESS_SYSTEM_SECURITY on a known identity; restore the prior token state before querying and launching any worker. No privilege assignment, SACL setting or elevation of the recovery worker. The first accepted file profile must have no nonempty SACL or explicit integrity label; independently compare absent/null/empty and applicable flags before backup, after backup and after restore. A missing privilege or unsupported observation blocks the evidence. No arbitrary path input or logging of security descriptors. This exception does not replace the ordinary product rule to abstain when required metadata cannot be enumerated or reconstructed without elevation. A controller's positive fixed-fixture observation does not establish a general non-elevated admission mechanism.
 
 ## Delivery sequence after approval
 
