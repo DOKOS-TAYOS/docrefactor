@@ -18,7 +18,7 @@ from .versions import name_key
 
 MAX_ROWS = 25_000
 MAX_RESULTS = 20
-INTENTS = ("summary", "extensions", "largest", "search", "context", "folders", "patterns", "file_extension", "file_category")
+INTENTS = ("summary", "extensions", "largest", "search", "context", "folders", "patterns", "file_extension", "file_category", "classification_suggestions")
 TAXONOMY_VERSION = 1
 MAX_TAXONOMY_RULES = 16
 EXTENSION = re.compile(r"(?:\.[a-z0-9]{1,12}|none)", re.ASCII)
@@ -50,6 +50,8 @@ def parse_question(question: str) -> tuple[str, str | None]:
     alias = " ".join(normalized.removeprefix("¿").removesuffix("?").split())
     if alias in aliases:
         return aliases[alias], None
+    if alias in {"classification suggestions", "sugerencias de clasificación"}:
+        return "classification_suggestions", None
     if alias in {"unclassified files", "archivos sin clasificar"}:
         return "file_category", "unclassified"
     for prefix in ("files in category: ", "archivos de categoría: "):
@@ -168,7 +170,7 @@ def _query(config: Config, intent: str, term: str | None, *,
             "egress_authorized": False, "effective_acl_evaluated": False,
             "freshness": "historical_inventory", "answer_language": "structured",
         }
-        if intent == "file_category":
+        if intent in {"file_category", "classification_suggestions"}:
             # Local import avoids a module initialization cycle with taxonomy.
             from . import taxonomy as approved_taxonomy
 
@@ -185,11 +187,12 @@ def _query(config: Config, intent: str, term: str | None, *,
                     raise ValueError
             except (ValueError, TypeError, AuditError) as exc:
                 raise AuditError("invalid_taxonomy_state") from exc
-            if term != "unclassified" and term not in taxonomy.values():
+            if intent == "file_category" and term != "unclassified" and term not in taxonomy.values():
                 raise AuditError("unknown_taxonomy_category")
             result.update(taxonomy_revision_id=str(revision["id"]),
-                          category=term, grouping="approved_extension_rules",
-                          taxonomy_inferred=False)
+                          grouping="approved_extension_rules", taxonomy_inferred=False)
+            if intent == "file_category":
+                result["category"] = term
         if intent == "context":
             result.update(status="completed", entries=current_entries(db, config, source),
                           context_only=True, coverage="operator_declared_context")
@@ -208,6 +211,8 @@ def _query(config: Config, intent: str, term: str | None, *,
         omitted = 0
         matched = 0
         items: list[dict[str, object]] = []
+        folder_categories: dict[str, set[str]] = {}
+        folder_families: dict[str, set[str]] = {}
         order = "size DESC,relative_path" if intent == "largest" else "relative_path"
         # The order is selected solely from a closed internal enum.
         rows = db.execute(
@@ -241,6 +246,10 @@ def _query(config: Config, intent: str, term: str | None, *,
                     category = taxonomy.get(ext or "none", "unclassified")
                     taxonomy_counts[category] += 1
                     taxonomy_bytes[category] += row["size"] or 0
+                    if intent == "classification_suggestions" and category != "unclassified":
+                        parent = str(PurePosixPath(path).parent)
+                        folder_categories.setdefault(parent, set()).add(category)
+                        folder_families.setdefault(parent, set()).add(name_key(path)[0])
                 if naming is not None:
                     violations = _naming_violations(path, naming)
                     naming_violations.update(violations)
@@ -271,7 +280,9 @@ def _query(config: Config, intent: str, term: str | None, *,
                     (intent == "file_extension" and row["kind"] == "file"
                      and (PurePosixPath(path).suffix.casefold() or "none") == term) or
                     (intent == "file_category" and row["kind"] == "file"
-                     and taxonomy.get(PurePosixPath(path).suffix.casefold() or "none", "unclassified") == term)):
+                     and taxonomy.get(PurePosixPath(path).suffix.casefold() or "none", "unclassified") == term) or
+                    (intent == "classification_suggestions" and row["kind"] == "file"
+                     and (PurePosixPath(path).suffix.casefold() or "none") not in taxonomy)):
                 matched += 1
                 if len(items) < MAX_RESULTS:
                     items.append(dict(row))
@@ -319,6 +330,29 @@ def _query(config: Config, intent: str, term: str | None, *,
             result["items"] = [{"pattern": code, "count": pattern_counts[code]} for code in codes]
             result["patterns_overlap"] = True
             result["taxonomy_inferred"] = False
+        elif intent == "classification_suggestions":
+            suggestions = []
+            for item in items:
+                path = item["relative_path"]
+                parent = str(PurePosixPath(path).parent)
+                categories = folder_categories.get(parent, set())
+                # Do not present supporting evidence counts under incomplete coverage.
+                support = len(folder_families.get(parent, set())) if result["status"] == "completed" else 0
+                proposed = None
+                if result["status"] != "completed":
+                    reason = "partial_coverage"
+                elif len(categories) > 1:
+                    reason = "mixed_categories"
+                elif len(categories) != 1 or support < 2:
+                    reason = "insufficient_support"
+                else:
+                    proposed = next(iter(categories))
+                    reason = "unanimous_folder_heuristic"
+                suggestions.append({"relative_path": path, "suggested_category": proposed,
+                                    "supporting_families": support, "reason": reason})
+            result.update(items=suggestions, matched=matched, results_truncated=matched > MAX_RESULTS,
+                          suggestion_method="same_parent_lexical_families_v1",
+                          suggestions_approved=False, placement_authorized=False)
         elif intent in {"search", "largest", "file_extension", "file_category"}:
             result.update(items=items, matched=matched, results_truncated=matched > MAX_RESULTS)
         return result
