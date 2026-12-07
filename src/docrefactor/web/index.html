@@ -38,15 +38,24 @@
       <nav class="workspace-nav" aria-label="Workspace sections" id="workspace-nav">
         <button type="button" class="secondary" data-jump="overview-title"><svg class="nav-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span data-t="auditView"></span></button>
         <button type="button" class="secondary" data-jump="explore-title"><svg class="nav-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5h7l2 2h9v13H3z"/></svg><span data-t="explore"></span></button>
-        <button type="button" class="secondary" data-jump="batch-title"><svg class="nav-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="4" width="14" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/></svg><span data-t="batchTitle"></span></button>
-        <button type="button" class="secondary" data-jump="organization-title"><svg class="nav-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="7" r="3"/><path d="M5 21v-3a7 7 0 0 1 14 0v3"/></svg><span data-t="organizationTitle"></span></button>
-        <button type="button" class="secondary" data-jump="taxonomy-title"><svg class="nav-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h9l9 9-8 8-10-10z"/><circle cx="8" cy="9" r="1"/></svg><span data-t="taxonomyTitle"></span></button>
-        <button type="button" class="secondary" data-jump="plan-title"><svg class="nav-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="6" height="6" rx="1"/><rect x="15" y="15" width="6" height="6" rx="1"/><path d="M9 6h9v9M15 12l3 3 3-3"/></svg><span data-t="planTitle"></span></button>
-        <button type="button" class="secondary" data-jump="ask-title"><svg class="nav-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h18v13H9l-6 4zM7 9h10M7 13h7"/></svg><span data-t="askTitle"></span></button>
-        <button type="button" class="secondary" data-jump="history-title"><svg class="nav-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/></svg><span data-t="historyTitle"></span></button>
-        <button type="button" class="secondary" data-jump="policies-title"><svg class="nav-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 5-4 8-8 10-4-2-8-5-8-10V6zM9 12l2 2 4-4"/></svg><span data-t="policiesTitle"></span></button>
-        <button type="button" class="secondary" id="all-sections"><svg class="nav-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16M4 12h16M4 19h16"/></svg><span data-t="allSections">All sections</span></button>
+        <button type="button" class="secondary auxiliary-nav" data-jump="batch-title"><svg class="nav-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="4" width="14" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/></svg><span data-t="batchTitle"></span></button>
+        <button type="button" class="secondary auxiliary-nav" data-jump="organization-title"><svg class="nav-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="7" r="3"/><path d="M5 21v-3a7 7 0 0 1 14 0v3"/></svg><span data-t="organizationTitle"></span></button>
+        <button type="button" class="secondary" data-jump="taxonomy-title"><svg class="nav-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h9l9 9-8 8-10-10z"/><circle cx="8" cy="9" r="1"/></svg><span data-t="workflowClassify"></span></button>
+        <button type="button" class="secondary" data-jump="plan-title"><svg class="nav-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="6" height="6" rx="1"/><rect x="15" y="15" width="6" height="6" rx="1"/><path d="M9 6h9v9M15 12l3 3 3-3"/></svg><span data-t="workflowPlan"></span></button>
+        <button type="button" class="secondary" data-jump="ask-title"><svg class="nav-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h18v13H9l-6 4zM7 9h10M7 13h7"/></svg><span data-t="workflowAsk"></span></button>
+        <button type="button" class="secondary auxiliary-nav" data-jump="history-title"><svg class="nav-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/></svg><span data-t="historyTitle"></span></button>
+        <button type="button" class="secondary auxiliary-nav" data-jump="policies-title"><svg class="nav-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 5-4 8-8 10-4-2-8-5-8-10V6zM9 12l2 2 4-4"/></svg><span data-t="policiesTitle"></span></button>
+        <button type="button" class="secondary auxiliary-nav" id="all-sections"><svg class="nav-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16M4 12h16M4 19h16"/></svg><span data-t="allSections">All sections</span></button>
       </nav>
+      <div id="operator-flow" class="operator-flow" hidden>
+        <span class="sub" data-t="workflowNext">Workflow</span>
+        <button type="button" class="secondary" data-go="explore-title"><span class="step-number">1</span><span data-t="explore"></span></button>
+        <span class="step-arrow" aria-hidden="true">›</span>
+        <button type="button" class="secondary" data-go="taxonomy-title"><span class="step-number">2</span><span data-t="workflowClassify"></span></button>
+        <span class="step-arrow" aria-hidden="true">›</span>
+        <button type="button" class="secondary" data-go="plan-title"><span class="step-number">3</span><span data-t="workflowPlan"></span></button>
+        <p id="workflow-status" class="sub" role="status"></p>
+      </div>
       <section class="panel" id="inventory-panel">
         <div class="heading">
           <h2 id="overview-title" tabindex="-1" data-t="overview">Inventory overview</h2>
@@ -85,6 +94,7 @@
       <section class="panel">
         <div class="heading"><h2 id="explore-title" tabindex="-1" data-t="explore">Explore</h2>
           <div class="actions explore-modes">
+            <button type="button" id="outline-mode" class="secondary" aria-pressed="false" data-t="mapOutline">Tree</button>
             <button type="button" id="map-mode" class="secondary" aria-pressed="true" data-t="mapVisual">Visual map</button>
             <button type="button" id="list-mode" class="secondary" aria-pressed="false" data-t="mapList">File list</button>
           </div>
@@ -121,7 +131,7 @@
           <div class="explore-main">
             <div id="map-panel">
               <div class="map-tools">
-                <strong data-t="mapVisual">Visual map</strong>
+                <strong id="map-view-title" data-t="mapVisual">Visual map</strong>
                 <span id="map-count" class="sub" role="status"></span>
                 <button type="button" id="map-smaller" class="secondary" data-t="mapSmaller">Smaller</button>
                 <button type="button" id="map-larger" class="secondary" data-t="mapLarger">Larger</button>
@@ -136,8 +146,8 @@
                   <button type="button" id="map-expand" class="secondary" aria-pressed="false" data-t="mapExpand">Expand map</button>
                 </div>
               </div>
-              <p class="sub" data-t="mapHint">Expand folders and select a document to inspect. Connectors are containment only; colors distinguish branches, not risk. Historical inventory, not live coverage.</p>
-              <p class="sub map-navigation-hint" data-t="mapNavigationHint">Drag the background to pan, or use scrollbars and keyboard scrolling. Ctrl + wheel changes map zoom.</p>
+              <details class="context-help operator-help"><summary data-t="mapHelp">Map help</summary><p class="sub" data-t="mapHint">Expand folders and select a document to inspect. Connectors are containment only; colors distinguish branches, not risk. Historical inventory, not live coverage.</p>
+              <p class="sub map-navigation-hint" data-t="mapNavigationHint">Drag the background to pan, or use scrollbars and keyboard scrolling. Ctrl + wheel changes map zoom.</p></details>
               <div id="map-canvas" class="map-canvas" data-zoom="100" tabindex="0" role="region" aria-label="Visual document map">
                 <div id="map-tree"></div>
               </div>
@@ -163,6 +173,7 @@
               </div>
             </div>
             <div id="explore-results"></div>
+            <div class="workflow-continuation"><button type="button" class="secondary" data-go="taxonomy-title" data-t="continueClassify">Classify files</button></div>
           </aside>
         </div>
         <div id="explore-dependency-graph"></div>
@@ -239,13 +250,25 @@
       <section class="panel">
         <div class="heading"><h2 id="taxonomy-title" tabindex="-1" data-t="taxonomyTitle">Taxonomy revisions</h2>
           <button id="taxonomy-load" type="button" data-t="taxonomyLoad">Load taxonomy</button></div>
-        <p class="sub" data-t="taxonomyHint">Historical metadata and operator preferences only. No classification of content, placement or write authorization.</p>
+        <details class="context-help operator-help"><summary data-t="workflowDetails">How it works</summary><p class="sub" data-t="taxonomyHint">Historical metadata and operator preferences only. No classification of content, placement or write authorization.</p></details>
         <div class="start-guidance" data-start-for="taxonomy-panel"><p data-t="taxonomyStartHint">Load taxonomy to define categories and naming preferences before drafting a plan.</p></div>
         <div id="taxonomy-panel" hidden>
           <p id="taxonomy-current" role="status"></p>
-          <p id="taxonomy-scope" class="path"></p>
+          <details class="technical-detail" open><summary data-t="workflowTechnical">Technical details</summary><p id="taxonomy-scope" class="path"></p></details>
           <form id="taxonomy-form" class="context-form">
-            <label class="context-wide"><span data-t="taxonomyRules">Rules (one extension=category per line, up to 16)</span><textarea id="taxonomy-rules" rows="5" maxlength="752" autocomplete="off"></textarea></label>
+            <div class="context-wide guided-editor">
+              <h3 data-t="workflowRules">File categories</h3>
+              <div class="guided-fields">
+                <label><span data-t="workflowExtension">File extension</span><input id="rule-extension" placeholder=".md" maxlength="16" autocomplete="off"></label>
+                <label><span data-t="workflowCategory">Category</span><input id="rule-category" placeholder="records" maxlength="48" autocomplete="off"></label>
+                <button type="button" id="rule-add" class="secondary" data-t="workflowAddRule">Add / update rule</button>
+              </div>
+              <div id="rule-pairs" class="guided-pairs"></div>
+              <p id="rule-editor-message" class="sub" role="status"></p>
+            </div>
+            <details class="context-wide advanced-editor" open><summary data-t="workflowAdvanced">Advanced editor</summary>
+              <label><span data-t="taxonomyRules">Rules (one extension=category per line, up to 16)</span><textarea id="taxonomy-rules" rows="5" maxlength="752" autocomplete="off"></textarea></label>
+            </details>
             <fieldset class="context-wide" id="taxonomy-naming"><legend data-t="taxonomyNaming">Naming preferences (not applied)</legend>
               <label><input type="checkbox" value="lowercase_ascii"> <span data-t="naming_lowercase_ascii">Lowercase ASCII</span></label>
               <label><input type="checkbox" value="no_whitespace"> <span data-t="naming_no_whitespace">No whitespace</span></label>
@@ -260,9 +283,10 @@
             <p id="taxonomy-summary" role="status"></p>
             <div id="taxonomy-counts" class="metrics"></div>
             <div id="taxonomy-groups"></div>
-            <p id="taxonomy-digest" class="path"></p>
+            <details class="technical-detail" open><summary data-t="workflowTechnical">Technical details</summary><p id="taxonomy-digest" class="path"></p></details>
             <button id="taxonomy-approve" type="button" data-t="taxonomyApprove">Approve exact revision</button>
           </div>
+          <div class="workflow-continuation"><button type="button" id="taxonomy-to-plan" data-go="plan-title" data-t="continuePlan" disabled>Choose destination folders</button></div>
           <div class="actions"><button id="taxonomy-history-load" type="button" class="secondary" data-t="contextHistory">Revision history</button>
             <button id="taxonomy-history-more" type="button" class="secondary" data-t="more" hidden>Load more</button></div>
           <div id="taxonomy-history"></div>
@@ -284,18 +308,36 @@
       <section class="panel">
         <div class="heading"><h2 id="plan-title" tabindex="-1" data-t="planTitle">Reorganization draft</h2>
           <button type="button" id="plan-load" data-t="planLoad">Load plan</button></div>
-        <p class="sub" data-t="planHint">Historical candidates only. Compare affected files, keep files in place, and save an immutable blocked draft. No operation is approved or executable.</p>
+        <p class="plan-safety-note" data-t="workflowBlocked">Draft only. No file moves are authorized.</p><details class="context-help operator-help"><summary data-t="workflowDetails">How it works</summary><p class="sub" data-t="planHint">Historical candidates only. Compare affected files, keep files in place, and save an immutable blocked draft. No operation is approved or executable.</p></details>
         <div class="start-guidance" data-start-for="plan-panel"><p data-t="planStartHint">Load the plan to assign categories to folders, preview changes and compare structures.</p></div>
         <div id="plan-panel" hidden>
-          <p id="plan-status" role="status"></p><p id="plan-binding" class="path"></p>
+          <p id="plan-status" role="status"></p><details class="technical-detail" open><summary data-t="workflowTechnical">Technical details</summary><p id="plan-binding" class="path"></p></details>
           <p id="plan-categories" class="sub"></p>
           <form id="plan-form" class="context-form">
-            <label class="context-wide"><span data-t="planTargets">Category=existing directory (one per line)</span>
-              <textarea id="plan-targets" rows="4" maxlength="3000" required autocomplete="off"></textarea></label>
+            <div class="context-wide guided-editor">
+              <h3 data-t="workflowDestinations">Destination folders</h3>
+              <div class="guided-fields">
+                <label><span data-t="workflowCategory">Category</span><select id="target-category"></select></label>
+                <label><span data-t="workflowFolder">Existing folder</span><select id="target-folder"></select></label>
+                <button type="button" id="target-add" class="secondary" data-t="workflowAssign">Assign folder</button>
+              </div>
+              <div class="actions folder-navigation">
+                <button type="button" id="target-folder-up" class="secondary" data-t="up">Up</button>
+                <button type="button" id="target-folder-open" class="secondary" data-t="mapOpenFolder">Open folder</button>
+                <button type="button" id="target-folder-more" class="secondary" data-t="more">Load more</button>
+                <span id="target-folder-path" class="path"></span>
+              </div>
+              <div id="target-pairs" class="guided-pairs"></div>
+              <p id="target-editor-message" class="sub" role="status"></p>
+            </div>
+            <details class="context-wide advanced-editor" open><summary data-t="workflowAdvanced">Advanced editor</summary>
+              <label><span data-t="planTargets">Category=existing directory (one per line)</span>
+                <textarea id="plan-targets" rows="4" maxlength="3000" autocomplete="off"></textarea></label>
+            </details>
             <div class="context-wide actions"><button id="plan-preview" data-t="planPreview">Preview draft</button>
               <button type="button" id="plan-save" disabled data-t="planSave">Save exact blocked draft</button></div>
           </form>
-          <p id="plan-digest" class="path"></p><div id="plan-summary" class="metrics"></div>
+          <details class="technical-detail" open><summary data-t="workflowTechnical">Technical details</summary><p id="plan-digest" class="path"></p></details><div id="plan-summary" class="metrics"></div>
           <div class="table-wrap" id="plan-comparison"></div>
           <div class="actions">
             <button type="button" class="secondary" id="plan-tree-open" data-t="planTreeOpen">Compare saved trees</button>
@@ -346,7 +388,7 @@
       </section>
       <section class="panel">
         <div class="heading"><h2 id="ask-title" tabindex="-1" data-t="askTitle">Model-free query console</h2><span class="ask-mode" data-t="askLocalMode">Local · no model</span></div>
-        <p class="sub" data-t="askHint">Use supported commands or listed questions: summary, extensions, largest files, folders, naming patterns, search: TERM, files with extension: .txt, files in category: records, unclassified files, classification suggestions, reference classification suggestions, context. Category queries require a current approved taxonomy. No model or document content read. Results are historical, scoped metadata, not live access verification.</p>
+        <details class="context-help operator-help"><summary data-t="workflowDetails">How it works</summary><p class="sub" data-t="askHint">Use supported commands or listed questions: summary, extensions, largest files, folders, naming patterns, search: TERM, files with extension: .txt, files in category: records, unclassified files, classification suggestions, reference classification suggestions, context. Category queries require a current approved taxonomy. No model or document content read. Results are historical, scoped metadata, not live access verification.</p></details>
         <div class="ask-workspace">
           <aside class="ask-sidebar">
             <div class="heading"><h3 data-t="askRecent">Recent questions</h3><button type="button" class="secondary" id="ask-reset" data-t="askNew">New conversation</button></div>
