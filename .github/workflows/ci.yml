@@ -227,6 +227,19 @@ jobs:
             sudo mount --bind "$workspace/source" "$workspace/source"
             trap 'sudo umount "$workspace/source"' EXIT
             sudo mount -o remount,bind,ro "$workspace/source"
+            # Open for writing without truncation or a write; the kernel must deny it.
+            python -c '
+          import errno, os, sys
+          try:
+              fd = os.open(sys.argv[1], os.O_WRONLY)
+          except OSError as exc:
+              if exc.errno != errno.EROFS:
+                  raise RuntimeError("unexpected_source_write_denial") from None
+          else:
+              os.close(fd)
+              raise RuntimeError("source_write_open_allowed")
+          ' "$workspace/source/fictional.txt"
+            echo "L2b Linux native read-only source denied write open"
             approval="$(run_recovery preview "$workspace")"
             refuse backup "$workspace" "$zero"
             test ! -e "$workspace/backup"
@@ -248,6 +261,16 @@ jobs:
             refuse restore "$workspace" "$anchor" "$reviewed"
             run_recovery check-offline-source "$workspace"
             run_recovery verify-backup "$workspace" "$anchor"
+            # Change only a generated restored file, never the source or backup.
+            chmod 400 "$workspace/restore/empty.txt"
+            rc=0
+            result="$(run_recovery check-restored "$workspace" "$anchor" "$reviewed" 2>&1)" || rc=$?
+            test "$rc" -eq 1
+            test "$result" = "L2b fixed recovery refused: fixture_metadata_changed"
+            test ! -s "$workspace/restore/empty.txt"
+            run_recovery verify-backup "$workspace" "$anchor"
+            run_recovery check-offline-source "$workspace"
+            echo "L2b Linux independent restored metadata mismatch refused with unchanged bytes"
             printf X | dd of="$workspace/backup/data-02.bin" bs=1 count=1 conv=notrunc status=none
             refuse verify-backup "$workspace" "$anchor"
             echo "L2b multi-file restore with source absent, approval, no-overwrite and corruption refusals observed"
@@ -310,7 +333,7 @@ jobs:
             )
           done
           # Additional negative cases use small generated fixtures, never the boundary data.
-          for fault in hardlink symlink stale-review manifest-change backup-mode target-conflict; do
+          for fault in hardlink symlink stale-review manifest-change backup-mode target-conflict state-conflict; do
             (
               workspace="$(mktemp -d "$RUNNER_TEMP/docrefactor-l2b-XXXXXXXX")"
               run_recovery prepare "$workspace"
@@ -357,6 +380,10 @@ jobs:
                     backup-mode)
                       chmod 400 "$workspace/backup/data-02.bin"
                       ;;
+                    state-conflict)
+                      mkdir -m 700 "$workspace/state"
+                      printf 'fictional state marker' > "$workspace/state/marker.txt"
+                      ;;
                     target-conflict)
                       mkdir -m 700 "$workspace/restore"
                       printf 'fictional intervening file' > "$workspace/restore/fixture-marker.txt"
@@ -371,6 +398,10 @@ jobs:
                     refuse verify-backup "$workspace" "$anchor"
                     refuse restore "$workspace" "$anchor" "$reviewed"
                     test ! -e "$workspace/restore"
+                    if [ "$fault" = state-conflict ]; then
+                      test "$(cat "$workspace/state/marker.txt")" = 'fictional state marker'
+                      test "$(ls -A "$workspace/state")" = marker.txt
+                    fi
                   fi
                 fi
               fi
