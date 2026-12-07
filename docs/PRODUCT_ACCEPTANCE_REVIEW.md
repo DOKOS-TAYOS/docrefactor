@@ -4,6 +4,8 @@ Reviewed against PRODUCT_SPECIFICATION.md at main 7fc58d4da50912db1f8a62cced6a46
 
 Updated at main b26c1307278dc7351b0c6b760661d02ca55ba14d after PR #26. PR #26 accepted at 354ff12269d02fcfd605ab253e5924f33d4349b5 (push 47688722291, PR 47688753828; 36/36 jobs), merged at b26c1307278dc7351b0c6b760661d02ca55ba14d. Four push core jobs 146206086240, 146206086320, 146206086351 and 146206086394 discovered 411 tests; native ACL-preservation, ACL-change refusal and actual process-termination/restart tests passed on Windows/Linux with Python 3.11/3.12. This accepts the fixed fictional scenario v2/intent v3 only: byte backup, observed ACL preservation, no metadata reconstruction or actual document move authorization.
 
+**Current delivery order:** see [DEVELOPMENT_PLAN.md revision 2.29](DEVELOPMENT_PLAN.md). The bounded L2b synthetic profile is approved; no positive recovery acceptance or actual source-operation authority. PRs #53–55 add prerequisite observations; their evidence and the next native feasibility witness are recorded in DEVELOPMENT_STATUS.md. Earlier scheduling decisions below are historical.
+
 This is a requirements/evidence review of the current README, plan, acceptance and applicable contracts, not an exhaustive source/security audit. A restricted feature is not a phase exit. All original requirements and safety gates are retained.
 
 | Requirement | Delivered evidence | Remaining functional acceptance |
