@@ -160,9 +160,10 @@ class Native:
                 enabled += 1
         require(enabled <= 1, "unexpected_enabled_privilege")
 
-    def launch(self, token: w.HANDLE, mode: str, workspace: Path) -> None:
+    def launch(self, token: w.HANDLE, mode: str, workspace: Path, *, script: Path | None = None,
+               args: tuple[str, ...] = (), expected_exit: int = 0) -> None:
         command = c.create_unicode_buffer(subprocess.list2cmdline(
-            [sys.executable, str(Path(__file__).resolve()), mode, str(workspace)]))
+            [sys.executable, str(script or Path(__file__).resolve()), mode, str(workspace), *args]))
         start, process = Startup(), Process()
         start.cb = c.sizeof(start)
         require(bool(self.create_process(token, sys.executable, command, None, None, False,
@@ -175,7 +176,7 @@ class Native:
                 require(self.wait(process.process, 10000) == 0, "worker_reap_failed")
                 raise RuntimeError("worker_watchdog")
             result = w.DWORD()
-            require(bool(self.exit_code(process.process, c.byref(result))) and result.value == 0,
+            require(bool(self.exit_code(process.process, c.byref(result))) and result.value == expected_exit,
                     "restricted_worker_failed")
         finally:
             self.close(process.thread)
