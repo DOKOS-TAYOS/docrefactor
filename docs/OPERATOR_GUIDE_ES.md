@@ -43,38 +43,54 @@ La guía no sustituye una evaluación independiente ni certifica accesibilidad. 
 
 ## 5. Evaluación independiente L1 (primero solo demo ficticia)
 
-Objetivo: comprobar la utilidad del flujo actual, no la aceptación del ejecutor. Utiliza un checkout actualizado de main que incluya el PR #37 y el plan de desarrollo vigente, y un entorno virtual limpio. Sigue los comandos de la sección 1. No introduzcas documentos reales, credenciales de proveedores ni modelos.
+Objetivo: comprobar la utilidad de la interfaz y del flujo de auditoría y planificación actual, sin habilitar el ejecutor. Utiliza un checkout actualizado de main que incluya este procedimiento, un entorno virtual limpio y una demo nueva. No introduzcas documentos reales, credenciales de proveedores ni modelos.
 
-Antes de abrir la aplicación, conserva una huella de los archivos ficticios. Ejemplo en PowerShell, desde el directorio que contiene synthetic-demo:
+Desde la raíz del checkout, con el entorno virtual activado:
 
-```powershell
-$before = Get-ChildItem synthetic-demo/copy -Recurse -File |
-    Get-FileHash -Algorithm SHA256 |
-    Sort-Object Path
+```sh
+python -m pip install ".[server]"
+python -m docrefactor demo synthetic-demo
+python -m scripts.l1_demo_check
+python -m docrefactor check synthetic-demo/docrefactor.toml
+python -m docrefactor scan synthetic-demo/docrefactor.toml
+python -m docrefactor report synthetic-demo/docrefactor.toml
+python -m docrefactor serve synthetic-demo/docrefactor.toml --generate-token
 ```
 
-En la interfaz, comprueba: iniciar sesión y alternar idioma sin perder la navegación; buscar notes.md; analizarlo y guardar evidencia; revisar dependencias y permisos; crear la regla .md=records y mapear records=empty; previsualizar, cambiar el nombre a notes-reviewed.md, volver a previsualizar y guardar; comparar árboles y realizar la inspección confirmada; comprobar que no existe ninguna operación ejecutable; cerrar sesión. Prueba también el recorrido con teclado. Si un paso no es posible, anota la causa, no lo marques como superado.
+El verificador solo admite la demo fija recién generada; no acepta rutas arbitrarias. Conserva el valor `source_fingerprint` de la primera respuesta JSON. Si el estado no es `verified`, no continúes con esa demo. El servidor permanece en primer plano: abre http://127.0.0.1:8765 y usa el token mostrado en la terminal privada.
 
-Al acabar:
+Completa este recorrido, sin necesidad de tomar capturas salvo para ilustrar un defecto ficticio:
 
-```powershell
-$after = Get-ChildItem synthetic-demo/copy -Recurse -File |
-    Get-FileHash -Algorithm SHA256 |
-    Sort-Object Path
-Compare-Object $before $after -Property Path, Hash
+| Paso | Tarea |
+|---|---|
+| 1 | Iniciar sesión, alternar idioma y tema, navegar por las vistas. |
+| 2 | Explorar el mapa, buscar notes.md y revisar el inspector; probar zoom y desplazamiento. |
+| 3 | Analizar notes.md, guardar evidencia y consultar dependencias y permisos. |
+| 4 | Aprobar la regla .md=records y mapear records=empty. |
+| 5 | Previsualizar, cambiar el nombre candidato a notes-reviewed.md, volver a previsualizar y guardar. |
+| 6 | Comparar árboles actual/propuesto y ejecutar la inspección confirmada; comprobar que no existe ninguna operación ejecutable. |
+| 7 | Probar una consulta local, la navegación con teclado y cerrar sesión. |
+
+Cuando termines, detén el servidor con Ctrl+C. Desde el mismo checkout ejecuta (sustituye HUELLA por el valor hexadecimal conservado):
+
+```sh
+python -m scripts.l1_demo_check --expect HUELLA
 ```
 
-La última orden no debe producir diferencias. Contrasta también el número de archivos y directorios con manifest.json y comprueba que empty sigue vacío. Esta comprobación de bytes/nombres no certifica por sí sola ACL, metadatos ni ausencia de escrituras transitorias.
+Debe devolver `status: verified` y `before_after_match: true`. Comprueba los cinco archivos, seis directorios, contenido esperado, manifiesto, configuración y huella de las observaciones de identidad y metadatos disponibles. No escribe en la demo. No certifica ACL nativas, protección de solo lectura por el SO, ausencia de escrituras transitorias ni seguridad frente a modificaciones concurrentes. El acceso a los archivos puede cambiar su atime.
 
-Devuelve únicamente el resumen siguiente, sin rutas ni tokens ni capturas con información privada:
+Devuelve un resumen sin rutas privadas, tokens ni contenido real:
 
-- SO, Python y SHA del checkout.
-- Instalación, auditoría, evidencia, dependencias, borrador, árbol, inspección, teclado y cierre de sesión: correcto / fallo / omitido, con causa.
-- Comparación de huellas y manifiesto: correcto / fallo.
-- Tiempo aproximado y dificultades concretas; reproducibilidad con datos ficticios.
-- ¿Se entiende que una inspección o un borrador no autorizan mover archivos?
+```text
+SO / Python / SHA del checkout:
+Pasos 1–7 (correcto / fallo / omitido, con causa):
+Huella antes/después (correcta / fallo):
+Tiempo aproximado y dificultades concretas:
+¿Se entiende que inspeccionar o guardar no autoriza mover archivos?
+¿El flujo es intuitivo respecto al visor de referencia?
+```
 
-Si todo funciona, registra el resultado antes de considerar una segunda evaluación sobre una copia preparada estática, expresamente autorizada y protegida por el SO. No uses el simple atributo de solo lectura como prueba de que el proceso no puede modificar, crear o eliminar entradas. No se autoriza esa segunda evaluación ni la ejecución de movimientos mediante esta guía.
+No marques una tarea omitida como correcta. Si la interfaz no resulta comprensible, señala qué acción no pudiste localizar o completar. La evaluación sigue siendo independiente y no puede sustituirse por CI. Una segunda evaluación sobre una copia preparada estática y protegida por el SO requiere autorización aparte.
 
 ## Interfaz visual (revisión 2.25, CI superada; aceptación independiente pendiente)
 
