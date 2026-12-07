@@ -12,7 +12,6 @@ import os
 from pathlib import Path
 import re
 import stat
-import sys
 import tomllib
 
 # Independent expected demo contract, deliberately not imported from the writer.
@@ -66,14 +65,27 @@ def bounded_read(path: Path, limit: int, *, volume: int) -> tuple[bytes, os.stat
             "fixture_size_or_volume_changed")
     with path.open("rb") as stream:
         opened = os.fstat(stream.fileno())
-        require(observation(opened) == observation(before)
-                and opened.st_size == before.st_size, "fixture_changed_during_read")
+        # Path and handle observations can expose different metadata on
+        # Windows. Bind the open handle to the exact file identity and size,
+        # then compare each observation with a second observation of its own
+        # kind. Do not equate path and handle timestamp representations.
+        require(bool(before.st_ino)
+                and (opened.st_dev, opened.st_ino, opened.st_size)
+                == (before.st_dev, before.st_ino, before.st_size)
+                and stat.S_ISREG(opened.st_mode) and opened.st_nlink == 1
+                and not getattr(opened, "st_file_attributes", 0) & 0x400,
+                "fixture_handle_identity_changed")
         data = stream.read(limit + 1)
         after = os.fstat(stream.fileno())
-    require(len(data) == before.st_size and observation(after) == observation(before)
-            and observation(checked_stat(path, directory=False)) == observation(before),
-            "fixture_changed_during_read")
-    return data, after
+        current = checked_stat(path, directory=False)
+        require(len(data) == before.st_size and after.st_size == opened.st_size
+                and current.st_size == before.st_size
+                and observation(after) == observation(opened)
+                and observation(current) == observation(before),
+                "fixture_changed_during_read")
+    # Use one consistent path-based representation for the before/after
+    # fingerprint on both OS; retain the handle stability check above.
+    return data, current
 
 
 def snapshot(workspace: Path) -> dict[str, object]:
