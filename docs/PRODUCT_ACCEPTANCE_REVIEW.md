@@ -107,3 +107,7 @@ L1 engineering remediation is consolidated through PR #37; L1 operator acceptanc
 PR #38 merged at `21196cd879e9898b49700bf57885cca46a31c67f`; its exact-head CI passed 18/18 jobs at `9bd6eb3bb38f2093d48709181eddc2b7335a607c` (run 47820124601). PR #33 merged at `14b66e6136eea2f68c0941bd55a041776e7ff03f`; exact-head CI, distribution and synthetic research passed 12/12, 2/2 and 6/6 jobs respectively, and the same three workflows passed on the main push. These checks validate engineering and workflow changes; they do not constitute independent L1 acceptance.
 
 L1 operator acceptance remains OPEN pending the local rendered comparison and renewed synthetic journey in OPERATOR_GUIDE_ES.md. L2_RECOVERY_ACCEPTANCE_DESIGN.md remains a proposed test design only. Do not implement source-content backup or restoration until the L1 report is received and the recovery purpose, persistence, retention, destination isolation, rights and platform metadata profile are explicitly agreed. L3 execution remains separately gated.
+
+## Partial operator feedback and revised delivery (2.27)
+
+Operator feedback is partial, not acceptance. U1 addresses visible friction without changing APIs, storage or permission boundaries. Independent L1 acceptance remains open, but is no longer a blocker for read-only/pure engineering increments. See revision 2.27 for the new sequence. No recovery/write capability is introduced.

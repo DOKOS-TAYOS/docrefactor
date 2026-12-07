@@ -291,6 +291,7 @@ async function run(task){
 function renderJob(){
   const active=job?.state==="active", busy=operation!==null;
   $("job-panel").hidden=!job;
+  $("job-panel").classList.toggle("job-active",active);
   $("scan").disabled=busy||active;
   diagnosticsUI.updateControls(busy);
   batchUI.updateControls(busy,active);
@@ -494,6 +495,7 @@ $("cancel").addEventListener("click",()=>run(cancelScan));
 $("duplicates").addEventListener("click",()=>{if(window.confirm(t("confirm")))run(()=>analysis(async()=>{renderDuplicates(await api("/api/duplicates",{confirmed:true}));focusResult("duplicate-title",$("duplicates"));}));});
 for(const button of $("workspace-nav").querySelectorAll("[data-jump]"))button.addEventListener("click",()=>{selectView(button.dataset.jump);focusResult(button.dataset.jump,button);});
 $("all-sections").addEventListener("click",()=>selectView("all"));
+$("batch-explore").addEventListener("click",()=>{selectView("explore-title");setMapMode("list");focusResult("explore-title",$("batch-explore"));});
 $("map-mode").addEventListener("click",()=>setMapMode("visual"));
 $("list-mode").addEventListener("click",()=>{clearMapSelection();setMapMode("list");});
 const inspectorSizes=["narrow","compact","normal","wide","widest"];

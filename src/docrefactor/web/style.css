@@ -208,3 +208,30 @@ fieldset{min-width:0;border-color:var(--line)}
 .map-canvas,.plan-map-visual,.dependency-graph{color-scheme:dark}
 .doc-map-card[aria-current=true]{border-color:#fff}
 @media(max-width:600px){.header-preferences{justify-content:flex-start;gap:8px}}
+
+/* Task-first refinement after partial operator review. All icons are decorative. */
+.workspace-nav button{display:inline-flex;align-items:center;gap:7px;min-height:36px;padding:7px 10px;border-color:transparent}
+.workspace-nav button[aria-current=true],.workspace-nav button[aria-pressed=true]{border-color:var(--selected-border)}
+.nav-icon{width:16px;height:16px;flex:none}
+button:not(:disabled){transition:background-color .12s,border-color .12s,filter .12s}
+button:not(.secondary):not(:disabled):hover{filter:brightness(1.13)}
+button.secondary:not(:disabled):hover{border-color:var(--selected-border);background:var(--light)}
+button.secondary:not(:disabled):active{filter:brightness(.92)}
+@media(prefers-reduced-motion:reduce){button{transition:none!important}}
+#inventory-panel .heading{gap:6px}
+.focused-explore #inventory-panel{padding:10px 12px;margin-bottom:10px}
+.focused-explore #inventory-panel .job-panel:not(.job-active){padding:4px 8px;margin:6px 0}
+.focused-explore #inventory-panel .job-panel:not(.job-active) h3,.focused-explore #inventory-panel .job-panel:not(.job-active) [data-t=lastFinished]{display:none}
+.focused-explore #inventory-panel .job-panel:not(.job-active) #job-progress{margin:0}
+.focused-explore #inventory-panel #metadata-efficiency,.focused-explore #inventory-panel #coverage,.focused-explore #inventory-panel #issues{margin:4px 0;font-size:.8rem}
+.focused-explore #inventory-panel .metric{padding:5px 10px}
+.start-guidance{display:flex;align-items:center;gap:12px;flex-wrap:wrap;border:1px dashed var(--line);border-radius:8px;padding:10px 14px;margin:10px 0;background:var(--surface-muted)}
+.start-guidance p{margin:0;color:var(--muted);max-width:76ch}
+section:has(#context-panel:not([hidden])) [data-start-for=context-panel],section:has(#taxonomy-panel:not([hidden])) [data-start-for=taxonomy-panel],section:has(#plan-panel:not([hidden])) [data-start-for=plan-panel]{display:none}
+#compare-form,#policy-form{max-width:1240px}
+#policy-form label,#compare-form label{min-width:0}
+#ask-welcome{padding-block:32px}
+#ask-question:focus-visible{outline:2px solid var(--focus)}
+.doc-map-card strong::before{content:"";display:inline-block;width:11px;height:9px;margin-right:6px;border:1px solid currentColor;border-radius:1px;vertical-align:baseline}
+.doc-map-card[data-kind=directory] strong::before{border-radius:2px;border-top-width:3px}
+.doc-map-card:not(:disabled):hover{filter:brightness(1.15);border-color:#fff}

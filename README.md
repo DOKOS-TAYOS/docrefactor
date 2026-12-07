@@ -707,3 +707,7 @@ PR #37 accepted at 4f2b1dccf6719b63c4857952486deee0cbac22fe (push 47815986330, P
 PR #38 was merged at 21196cd879e9898b49700bf57885cca46a31c67f after exact-head CI passed 18/18 jobs on 9bd6eb3bb38f2093d48709181eddc2b7335a607c (run 47820124601). It consolidates the L1 gate and adds a proposed L2 recovery acceptance design; it does not authorize implementation, source-byte retention or restoration. PR #33 was merged at 14b66e6136eea2f68c0941bd55a041776e7ff03f after all 20 exact-head PR jobs passed on db4081ea8d0c5a66b739add81168c40292aa67be (12 CI, 2 distribution, 6 synthetic research); the corresponding 20 main-push jobs also passed. Run IDs are recorded in docs/DEVELOPMENT_STATUS.md.
 
 L1 engineering remediation is consolidated through PR #37; independent L1 operator acceptance remains OPEN. Compare the rendered interfaces and complete the renewed synthetic journey in OPERATOR_GUIDE_ES.md before further UI work. If the operator reports a reproducible defect, prioritize its correction. While waiting for independent evidence, L2 work remains limited to test design. No source-file backup, retention, restoration, executor, actual model or provider capability is authorized.
+
+## Partial operator feedback and revised delivery (2.27)
+
+Operator feedback is partial, not acceptance. U1 addresses visible friction without changing APIs, storage or permission boundaries. Independent L1 acceptance remains open, but is no longer a blocker for read-only/pure engineering increments. See revision 2.27 for the new sequence. No recovery/write capability is introduced.

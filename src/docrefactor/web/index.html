@@ -36,18 +36,18 @@
         <button id="logout" class="secondary" data-t="logout">Sign out</button>
       </div>
       <nav class="workspace-nav" aria-label="Workspace sections" id="workspace-nav">
-        <button type="button" class="secondary" data-jump="overview-title" data-t="auditView"></button>
-        <button type="button" class="secondary" data-jump="explore-title" data-t="explore"></button>
-        <button type="button" class="secondary" data-jump="batch-title" data-t="batchTitle"></button>
-        <button type="button" class="secondary" data-jump="organization-title" data-t="organizationTitle"></button>
-        <button type="button" class="secondary" data-jump="taxonomy-title" data-t="taxonomyTitle"></button>
-        <button type="button" class="secondary" data-jump="plan-title" data-t="planTitle"></button>
-        <button type="button" class="secondary" data-jump="ask-title" data-t="askTitle"></button>
-        <button type="button" class="secondary" data-jump="history-title" data-t="historyTitle"></button>
-        <button type="button" class="secondary" data-jump="policies-title" data-t="policiesTitle"></button>
-        <button type="button" class="secondary" id="all-sections" data-t="allSections">All sections</button>
+        <button type="button" class="secondary" data-jump="overview-title"><svg class="nav-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span data-t="auditView"></span></button>
+        <button type="button" class="secondary" data-jump="explore-title"><svg class="nav-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5h7l2 2h9v13H3z"/></svg><span data-t="explore"></span></button>
+        <button type="button" class="secondary" data-jump="batch-title"><svg class="nav-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="4" width="14" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/></svg><span data-t="batchTitle"></span></button>
+        <button type="button" class="secondary" data-jump="organization-title"><svg class="nav-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="7" r="3"/><path d="M5 21v-3a7 7 0 0 1 14 0v3"/></svg><span data-t="organizationTitle"></span></button>
+        <button type="button" class="secondary" data-jump="taxonomy-title"><svg class="nav-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h9l9 9-8 8-10-10z"/><circle cx="8" cy="9" r="1"/></svg><span data-t="taxonomyTitle"></span></button>
+        <button type="button" class="secondary" data-jump="plan-title"><svg class="nav-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="6" height="6" rx="1"/><rect x="15" y="15" width="6" height="6" rx="1"/><path d="M9 6h9v9M15 12l3 3 3-3"/></svg><span data-t="planTitle"></span></button>
+        <button type="button" class="secondary" data-jump="ask-title"><svg class="nav-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h18v13H9l-6 4zM7 9h10M7 13h7"/></svg><span data-t="askTitle"></span></button>
+        <button type="button" class="secondary" data-jump="history-title"><svg class="nav-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/></svg><span data-t="historyTitle"></span></button>
+        <button type="button" class="secondary" data-jump="policies-title"><svg class="nav-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 5-4 8-8 10-4-2-8-5-8-10V6zM9 12l2 2 4-4"/></svg><span data-t="policiesTitle"></span></button>
+        <button type="button" class="secondary" id="all-sections"><svg class="nav-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16M4 12h16M4 19h16"/></svg><span data-t="allSections">All sections</span></button>
       </nav>
-      <section class="panel">
+      <section class="panel" id="inventory-panel">
         <div class="heading">
           <h2 id="overview-title" tabindex="-1" data-t="overview">Inventory overview</h2>
           <div class="actions">
@@ -170,6 +170,7 @@
       <section class="panel" id="batch-panel">
         <h2 id="batch-title" tabindex="-1" data-t="batchTitle">Extraction batches</h2>
         <p class="sub" data-t="batchHint">Select files from the current source. Preview does not read contents. Each confirmed step reads one approved file and records historical evidence. No automatic processing or clearance.</p>
+        <div class="start-guidance"><p class="sub" data-t="batchChooseHint">Choose files in Explore, then return here to preview and approve the batch.</p><button id="batch-explore" type="button" class="secondary" data-t="batchChooseFiles">Choose files in Explorer</button></div>
         <p id="batch-selection-count" role="status"></p>
         <ul id="batch-selection"></ul>
         <div class="actions">
@@ -197,8 +198,9 @@
       </section>
       <section class="panel">
         <div class="heading"><h2 id="organization-title" tabindex="-1" data-t="organizationTitle">Organization context</h2>
-          <button id="context-load" class="secondary" data-t="loadContext">Load context</button></div>
+          <button id="context-load" data-t="loadContext">Load context</button></div>
         <p class="sub" data-t="contextHint">Local operator declarations for the selected source. Facts are not independently verified; policy notes never change effective policies.</p>
+        <div class="start-guidance" data-start-for="context-panel"><p data-t="contextStartHint">Load context to record what your organization does and how its documents should be organized.</p></div>
         <div id="context-panel" hidden>
           <p id="context-scope" class="path"></p>
           <div id="context-entries"></div>
@@ -236,8 +238,9 @@
       </section>
       <section class="panel">
         <div class="heading"><h2 id="taxonomy-title" tabindex="-1" data-t="taxonomyTitle">Taxonomy revisions</h2>
-          <button id="taxonomy-load" type="button" class="secondary" data-t="taxonomyLoad">Load taxonomy</button></div>
+          <button id="taxonomy-load" type="button" data-t="taxonomyLoad">Load taxonomy</button></div>
         <p class="sub" data-t="taxonomyHint">Historical metadata and operator preferences only. No classification of content, placement or write authorization.</p>
+        <div class="start-guidance" data-start-for="taxonomy-panel"><p data-t="taxonomyStartHint">Load taxonomy to define categories and naming preferences before drafting a plan.</p></div>
         <div id="taxonomy-panel" hidden>
           <p id="taxonomy-current" role="status"></p>
           <p id="taxonomy-scope" class="path"></p>
@@ -280,8 +283,9 @@
       </section>
       <section class="panel">
         <div class="heading"><h2 id="plan-title" tabindex="-1" data-t="planTitle">Reorganization draft</h2>
-          <button type="button" class="secondary" id="plan-load" data-t="planLoad">Load plan</button></div>
+          <button type="button" id="plan-load" data-t="planLoad">Load plan</button></div>
         <p class="sub" data-t="planHint">Historical candidates only. Compare affected files, keep files in place, and save an immutable blocked draft. No operation is approved or executable.</p>
+        <div class="start-guidance" data-start-for="plan-panel"><p data-t="planStartHint">Load the plan to assign categories to folders, preview changes and compare structures.</p></div>
         <div id="plan-panel" hidden>
           <p id="plan-status" role="status"></p><p id="plan-binding" class="path"></p>
           <p id="plan-categories" class="sub"></p>

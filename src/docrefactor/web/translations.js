@@ -265,6 +265,18 @@ Object.assign(words.es,{
 });
 Object.assign(words.en,{themeLabel:"Theme",themeLight:"Light",themeDark:"Dark"});
 Object.assign(words.es,{themeLabel:"Tema",themeLight:"Claro",themeDark:"Oscuro"});
+Object.assign(words.en,{
+  batchChooseHint:"Choose files in Explore, then return here to preview and approve the batch.",batchChooseFiles:"Choose files in Explorer",
+  contextStartHint:"Load context to record what your organization does and how its documents should be organized.",
+  taxonomyStartHint:"Load taxonomy to define categories and naming preferences before drafting a plan.",
+  planStartHint:"Load the plan to assign categories to folders, preview changes and compare structures."
+});
+Object.assign(words.es,{
+  batchChooseHint:"Selecciona archivos en Explorar y vuelve aquí para previsualizar y aprobar el lote.",batchChooseFiles:"Elegir archivos en Explorar",
+  contextStartHint:"Carga el contexto para registrar la actividad de tu organización y cómo deben organizarse sus documentos.",
+  taxonomyStartHint:"Carga la taxonomía para definir categorías y preferencias de nombres antes de preparar un borrador.",
+  planStartHint:"Carga el borrador para asignar categorías a carpetas, previsualizar cambios y comparar estructuras."
+});
 export function translateKey(language, key) {
   return words[language]?.[key] || key;
 }
