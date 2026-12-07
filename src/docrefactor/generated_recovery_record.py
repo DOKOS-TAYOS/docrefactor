@@ -7,9 +7,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+from functools import lru_cache
 
 from .generated_recovery import (
-    MAX_FILES, GeneratedEntry, GeneratedManifest, build_manifest, check_manifest_binding,
+    MAX_FILES, MAX_FILE_BYTES, MAX_TOTAL_BYTES, GeneratedEntry, GeneratedManifest, build_manifest, check_manifest_binding,
 )
 
 MAX_RECORD_BYTES = 1024 * 1024
@@ -70,8 +71,20 @@ def manifest_from_payload(raw: object) -> GeneratedManifest:
     return manifest
 
 
-def generated_fixture_files(primary: bytes) -> dict[str, bytes]:
-    """The same bounded fictional path/size cases on both native platforms."""
-    return {"fictional.txt": primary, "empty.txt": b"",
-            "nested/a/b/c/d/e/f/deep.bin": bytes(range(256)) * 513,
-            "nested/second.txt": b"Independent second generated document\n"}
+@lru_cache(maxsize=2)
+def _fixture_items(primary: bytes, boundary: bool) -> tuple[tuple[str, bytes], ...]:
+    if not boundary:
+        return (("fictional.txt", primary), ("empty.txt", b""),
+                ("nested/a/b/c/d/e/f/deep.bin", bytes(range(256)) * 513),
+                ("nested/second.txt", b"Independent second generated document\n"))
+    count = MAX_TOTAL_BYTES // MAX_FILE_BYTES
+    names = ("nested/a/b/c/d/e/f/deep.bin", *(f"large-{i:02d}.bin" for i in range(1, count)))
+    large = tuple((name, bytes((j + i) % 256 for j in range(256)) * (MAX_FILE_BYTES // 256))
+                  for i, name in enumerate(names))
+    empty = tuple((f"empty-{i:02d}.txt", b"") for i in range(MAX_FILES - count))
+    return large + empty
+
+
+def generated_fixture_files(primary: bytes, *, boundary: bool = False) -> dict[str, bytes]:
+    """Fixed fictional small or exact-limit cases, never caller-selected paths."""
+    return dict(_fixture_items(primary, boundary))

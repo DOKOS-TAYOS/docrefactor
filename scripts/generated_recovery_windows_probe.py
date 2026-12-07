@@ -238,10 +238,11 @@ class Native:
 
     def write_fixture(self, handle: int, data: bytes = DATA, created: int = CREATED,
                       modified: int = MODIFIED) -> None:
-        count = w.DWORD()
-        if data:
-            require(bool(self.write(handle, data, len(data), c.byref(count), None))
-                    and count.value == len(data), "fixture_short_write")
+        for offset in range(0, len(data), 65536):
+            piece = data[offset:offset + 65536]
+            count = w.DWORD()
+            require(bool(self.write(handle, piece, len(piece), c.byref(count), None))
+                    and count.value == len(piece), "fixture_short_write")
         creation, modification = ft(created), ft(modified)
         require(bool(self.set_time(handle, c.byref(creation), None, c.byref(modification))),
                 "timestamp_write_failed")
@@ -249,9 +250,14 @@ class Native:
 
     def compare_fixture(self, handle: int, path: Path, expected: bytes = DATA,
                         created: int = CREATED, modified: int = MODIFIED) -> tuple:
-        data, count = c.create_string_buffer(len(expected) + 1), w.DWORD()
-        require(bool(self.read(handle, data, len(data), c.byref(count), None))
-                and data.raw[:count.value] == expected, "fixture_bytes_changed")
+        for offset in range(0, len(expected), 65536):
+            piece = expected[offset:offset + 65536]
+            data, count = c.create_string_buffer(len(piece)), w.DWORD()
+            require(bool(self.read(handle, data, len(piece), c.byref(count), None))
+                    and count.value == len(piece) and data.raw == piece, "fixture_bytes_changed")
+        end, count = c.create_string_buffer(1), w.DWORD()
+        require(bool(self.read(handle, end, 1, c.byref(count), None))
+                and count.value == 0, "fixture_bytes_changed")
         value = self.stat(handle)
         require((value.size_high, value.size_low, ticks(value.creation), ticks(value.write))
                 == (0, len(expected), created, modified), "fixture_metadata_changed")

@@ -131,3 +131,5 @@ PR #58 Windows feasibility passed CI 47867510543, job 146797722896. Fixed Window
 PR #59 fixed Windows roundtrip passed CI 47868721585, job 146801996214. The shared record binding and Linux multi-file/source-unavailable restore plus actual backup and restore interruption increment is pending CI. Windows multi-file, capacity, isolation, SACL/integrity and durability remain open; see DEVELOPMENT_STATUS.
 
 PR #60 Linux multi-file source-unavailable restore and interruption of both phases passed CI 47870639018 (job 146808821457). Windows corresponding multi-file experiment, protected source directories, allocation observation and shared manifest reconstruction prepared; exact-head CI pending. Full limits, native isolation/metadata/durability and acceptance matrix remain open.
+
+PR #61 Windows four-file source-independent restore, allocation and both interruption phases passed CI 47872824855 (job 146816579940). Exact-boundary native recovery and extra xattr/alternate-stream refusals prepared; exact-head CI pending. SACL/integrity, full isolation and durability, remaining A/B/R/T/P cases and independent L1 acceptance remain open. No broader authority.

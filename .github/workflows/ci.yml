@@ -279,6 +279,40 @@ jobs:
           done
 
 
+          (
+            export DOCREFACTOR_L2_BOUNDARY=1
+            workspace="$(mktemp -d "$RUNNER_TEMP/docrefactor-l2b-XXXXXXXX")"
+            run_recovery prepare "$workspace"
+            sudo mount --bind "$workspace/source" "$workspace/source"
+            trap 'sudo umount "$workspace/source"' EXIT
+            sudo mount -o remount,bind,ro "$workspace/source"
+            approval="$(run_recovery preview "$workspace")"
+            anchor="$(run_recovery backup "$workspace" "$approval")"
+            sudo umount "$workspace/source"
+            trap - EXIT
+            mv "$workspace/source" "$workspace/source-offline"
+            run_recovery verify-backup "$workspace" "$anchor"
+            reviewed="$(run_recovery restore-preview "$workspace" "$anchor")"
+            run_recovery restore "$workspace" "$anchor" "$reviewed"
+            run_recovery check-offline-source "$workspace"
+            run_recovery verify-backup "$workspace" "$anchor"
+            echo "L2b Linux boundary recovery: 32 files, 64 MiB total, 16 MiB per file, source absent"
+          )
+          (
+            workspace="$(mktemp -d "$RUNNER_TEMP/docrefactor-l2b-XXXXXXXX")"
+            run_recovery prepare "$workspace"
+            # External fixture controller creates intentionally unsupported metadata.
+            python -c 'import os,sys; os.setxattr(sys.argv[1], "user.fixture-extra", b"fictional")' "$workspace/source/fictional.txt"
+            sudo mount --bind "$workspace/source" "$workspace/source"
+            trap 'sudo umount "$workspace/source"' EXIT
+            sudo mount -o remount,bind,ro "$workspace/source"
+            refuse preview "$workspace"
+            refuse backup "$workspace" "$zero"
+            test ! -e "$workspace/backup"
+            echo "L2b Linux additional xattr refused before backup"
+          )
+
+
   linux-pdf-isolation:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

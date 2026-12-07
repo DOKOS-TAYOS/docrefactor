@@ -38,7 +38,8 @@ def fixture() -> dict[str, tuple[bytes, LinuxRecoveryMetadata]]:
     named = expected_metadata()
     plain = LinuxRecoveryMetadata(named.uid, named.gid, 0o600, named.mtime_ns + 101, None)
     return {path: (data, named if path in {NAME, "nested/second.txt"} else plain)
-            for path, data in generated_fixture_files(DATA).items()}
+            for path, data in generated_fixture_files(
+                DATA, boundary=os.environ.get('DOCREFACTOR_L2_BOUNDARY') == '1').items()}
 
 
 def set_metadata(fd: int, metadata: LinuxRecoveryMetadata) -> None:
@@ -65,7 +66,17 @@ def assert_native(fd: int, expected: bytes, metadata: LinuxRecoveryMetadata) -> 
     require(names == ([] if metadata.access_acl is None else [ACL_NAME]), "fixture_acl_changed")
     if metadata.access_acl is not None:
         require(os.getxattr(fd, ACL_NAME) == metadata.access_acl, "fixture_acl_changed")
-    require(os.pread(fd, len(expected) + 1, 0) == expected, "fixture_bytes_changed")
+    require(matches_data(fd, expected), "fixture_bytes_changed")
+
+
+def matches_data(fd: int, expected: bytes) -> bool:
+    if os.fstat(fd).st_size != len(expected):
+        return False
+    for offset in range(0, len(expected), CHUNK):
+        piece = expected[offset:offset + CHUNK]
+        if os.pread(fd, len(piece), offset) != piece:
+            return False
+    return not os.pread(fd, 1, len(expected))
 
 
 def identity(fd: int) -> str:
@@ -315,7 +326,7 @@ def backup(workspace: int, approval: str, *, interrupt: bool = False) -> str:
             reread = pinned_file(stack, target, name)
             private_file(reread)
             require(os.path.samestat(os.fstat(out), os.fstat(reread))
-                    and exact_read(reread, entry.size) == data, "backup_reread_mismatch")
+                    and matches_data(reread, data), "backup_reread_mismatch")
             assert_native(source, data, meta)
             require(source_revision_digest(os.fstat(source)) == entry.source_revision,
                     "source_revision_changed")
@@ -364,7 +375,7 @@ def verified_backup(stack: ExitStack, workspace: int, anchor: str
         data = pinned_file(stack, target, name)
         private_file(data)
         known, meta = expected[entry.relative_path]
-        require(exact_read(data, entry.size) == known, "backup_integrity_failed")
+        require(matches_data(data, known), "backup_integrity_failed")
         files.append({"name": name, "path": entry.relative_path,
                       "revision": source_revision_digest(os.fstat(data)),
                       "metadata": metadata_record(meta)})
