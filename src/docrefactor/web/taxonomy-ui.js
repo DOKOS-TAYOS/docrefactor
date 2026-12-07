@@ -1,5 +1,5 @@
 // Explicit local taxonomy revision preview, approval and scoped history.
-export function createTaxonomyUI({$, t, make, metric, api, analysis, run, renderJob, getOperation, getJob, getScanId, getLanguage}) {
+export function createTaxonomyUI({$, t, make, metric, api, analysis, run, renderJob, getOperation, getJob, getScanId, getLanguage, setPair, renderPairs}) {
   let current=null, proposal=null, acceptedBody=null, pageData=null, epoch=0, previewEpoch=0;
   let assessment=null, assessmentEpoch=0;
   const root=()=>Number($("root").value);
@@ -7,6 +7,8 @@ export function createTaxonomyUI({$, t, make, metric, api, analysis, run, render
   const rules=()=>$("taxonomy-rules").value.split("\n").map(line=>line.trim()).filter(Boolean);
   function resetEditor(revision=null){
     $("taxonomy-rules").value=Object.entries(revision?.rules||{}).map(([ext,category])=>ext+"="+category).join("\n");
+    $("rule-extension").value="";$("rule-category").value="";$("rule-editor-message").textContent="";
+    renderPairs("taxonomy-rules","rule-pairs");
     for(const input of $("taxonomy-naming").querySelectorAll("input"))input.checked=(revision?.naming_patterns||[]).includes(input.value);
   }
   function clearAssessment(){
@@ -66,6 +68,7 @@ export function createTaxonomyUI({$, t, make, metric, api, analysis, run, render
   }
   function render(){
     if(!current)return;
+    renderPairs("taxonomy-rules","rule-pairs");
     $("taxonomy-panel").hidden=false;
     $("taxonomy-current").textContent=t("taxonomy_"+current.status)+(current.revision?" · #"+current.revision.id:"");
     $("taxonomy-scope").textContent=t("contextScope")+": "+current.scope_digest+" · "+current.scan_id;
@@ -166,6 +169,11 @@ export function createTaxonomyUI({$, t, make, metric, api, analysis, run, render
     const locked=busy||active||!current;
     $("taxonomy-load").disabled=busy||active||!hasReport;
     $("taxonomy-preview").disabled=locked;$("taxonomy-rules").disabled=locked;
+    for(const id of ["rule-extension","rule-category","rule-add"])$(id).disabled=locked;
+    for(const button of $("rule-pairs").querySelectorAll("button"))button.disabled=locked;
+    const sameRules=JSON.stringify(rules().sort())===JSON.stringify(Object.entries(current?.revision?.rules||{}).map(([ext,category])=>ext+"="+category).sort());
+    const sameNaming=JSON.stringify(naming().sort())===JSON.stringify([...(current?.revision?.naming_patterns||[])].sort());
+    $("taxonomy-to-plan").disabled=locked||current?.status!=="current_historical"||!sameRules||!sameNaming||Boolean(proposal);
     $("taxonomy-naming").disabled=locked;
     $("taxonomy-withdraw").disabled=locked||!current?.revision||current.revision.withdrawn;
     $("taxonomy-approve").disabled=locked||!proposal;
@@ -173,7 +181,22 @@ export function createTaxonomyUI({$, t, make, metric, api, analysis, run, render
     $("naming-assessment-load").disabled=locked;
   }
   $("taxonomy-load").addEventListener("click",()=>run(load));
-  $("taxonomy-form").addEventListener("input",()=>{invalidate();renderJob();});
+  $("taxonomy-form").addEventListener("input",event=>{
+    invalidate();$("rule-editor-message").textContent="";
+    if(event.target.id==="taxonomy-rules")renderPairs("taxonomy-rules","rule-pairs");
+    renderJob();
+  });
+  $("rule-add").addEventListener("click",()=>{
+    if($("rule-add").disabled)return;
+    const raw=$("rule-extension").value.trim(),extension=raw.startsWith(".")?raw:"."+raw;
+    const category=$("rule-category").value.trim();
+    if(!raw||!/^\.[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(extension)||!category||/[=\r\n]/.test(category)||
+       !setPair("taxonomy-rules",extension.toLowerCase(),category)){
+      $("rule-editor-message").textContent=t("workflowInvalidRule");return;
+    }
+    $("rule-extension").value="";$("rule-category").value="";
+    $("rule-editor-message").textContent=t("workflowPreviewRule");
+  });
   $("taxonomy-form").addEventListener("submit",event=>{event.preventDefault();run(()=>preview(false));});
   $("taxonomy-withdraw").addEventListener("click",()=>run(()=>preview(true)));
   $("taxonomy-approve").addEventListener("click",()=>run(approve));
