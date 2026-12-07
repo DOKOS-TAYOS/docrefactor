@@ -93,3 +93,7 @@ En Auditoría, el resumen superior corresponde al inventario completo. Carga el 
 ### Mapa de referencias observadas
 
 Selecciona un documento con evidencia registrada y abre Dependencias. Elige Entrantes o Salientes; las flechas muestran referencias directas de la página histórica, no pertenencia a carpetas. Selecciona una conexión para consultar sus líneas y cambia a la tabla si necesitas los identificadores. Las referencias sin resolver aparecen separadas y nunca representan documentos identificados. No implica cobertura completa ni autorización de movimiento. Validación pendiente.
+
+### Espacio de consultas local
+
+En la consola de consultas, selecciona una pregunta sugerida o escribe un comando admitido y elige su presentación. Puedes volver a mostrar las últimas cinco respuestas de esta sesión sin repetir la petición. Las preguntas son independientes: no se interpretan referencias a turnos anteriores. Nueva conversación limpia el historial y el formulario; el historial no se guarda ni se transmite y se descarta al cambiar el ámbito. No hay modelo activo. Validación pendiente.
