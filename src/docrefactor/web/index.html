@@ -112,7 +112,7 @@
         <p id="format-capabilities" class="sub"></p>
         </details>
         </div>
-        <div class="explore-layout">
+        <div class="explore-layout" id="explore-layout" data-inspector-size="normal">
           <div class="explore-main">
             <div id="map-panel">
               <div class="map-tools">
@@ -121,6 +121,12 @@
                 <button type="button" id="map-smaller" class="secondary" data-t="mapSmaller">Smaller</button>
                 <button type="button" id="map-larger" class="secondary" data-t="mapLarger">Larger</button>
                 <button type="button" id="map-reset" class="secondary" data-t="mapReset">Reset size</button>
+                <div class="inspector-width-tools">
+                  <label for="inspector-width" data-t="inspectorWidth">Inspector width</label>
+                  <input type="range" id="inspector-width" min="0" max="4" step="1" value="2" aria-valuetext="Standard">
+                  <button type="button" id="inspector-reset" class="secondary" data-t="inspectorReset">Reset width</button>
+                  <button type="button" id="map-expand" class="secondary" aria-pressed="false" data-t="mapExpand">Expand map</button>
+                </div>
               </div>
               <p class="sub" data-t="mapHint">Expand folders and select a document to inspect. Connectors are containment only; colors distinguish branches, not risk. Historical inventory, not live coverage.</p>
               <div id="map-canvas" class="map-canvas" data-scale="normal" tabindex="0" role="region" aria-label="Visual document map">

@@ -249,6 +249,14 @@ Object.assign(words.en,{
 Object.assign(words.es,{
   askLocalMode:"Local · sin modelo",askRecent:"Preguntas recientes",askNew:"Nueva conversación",askHistoryHint:"Últimas cinco consultas completadas, solo en memoria. Las preguntas son independientes.",askHistoryEmpty:"No hay consultas completadas",askWelcome:"Explora tu inventario",askWelcomeHint:"Selecciona una pregunta sugerida o introduce un comando compatible abajo.",askResponse:"Respuesta del inventario",askSuggested:"Preguntas sugeridas"
 });
+Object.assign(words.en,{
+  inspectorWidth:"Inspector width",inspectorReset:"Reset width",mapExpand:"Expand map",mapRestore:"Restore side-by-side",
+  inspectorSize_narrow:"Narrow",inspectorSize_compact:"Compact",inspectorSize_normal:"Standard",inspectorSize_wide:"Wide",inspectorSize_widest:"Extra wide"
+});
+Object.assign(words.es,{
+  inspectorWidth:"Anchura del inspector",inspectorReset:"Restablecer anchura",mapExpand:"Ampliar mapa",mapRestore:"Restaurar vista lateral",
+  inspectorSize_narrow:"Estrecho",inspectorSize_compact:"Compacto",inspectorSize_normal:"Estándar",inspectorSize_wide:"Ancho",inspectorSize_widest:"Muy ancho"
+});
 export function translateKey(language, key) {
   return words[language]?.[key] || key;
 }
