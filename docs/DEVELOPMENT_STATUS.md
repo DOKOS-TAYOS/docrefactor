@@ -591,3 +591,7 @@ L4a first product-task increment: add exact bilingual conversational aliases for
 ## L4a approved taxonomy drill-down
 
 L4a category drill-down: query permitted historical files by the exact category of the current operator-approved extension taxonomy, including unclassified files. Read taxonomy and inventory in one policy-checked read snapshot, reject missing, withdrawn, stale, unsupported or unknown category requests, and identify the historical taxonomy revision in both raw and structured results. No inferred classification, changed approval digest, source content read, persistence, execution or new dependencies. Bounded results, matched counts, bilingual UI and synthetic regression coverage. Independent task holdout remains pending.
+
+PR #44 accepted at c92469caedda706b70f99296ffda62b631072094 (CI 47838893008, 12/12; synthetic research 47838893098, 6/6), merged at aebc641e8d890112adbdd210143d981a6bbc07b6. Chromium job 146696996963 passed 21 tests; Linux job 146696997114 and Windows job 146696997131 discovered 433 core tests and passed both new bilingual/extension regressions. Independent L4 holdout remains pending.
+
+Category drill-down exact-head CI pending. Historical category answers retain their original revision label in the in-memory conversation, not a live taxonomy claim; a subsequent request reads the current approved revision. No independent product acceptance claimed.
