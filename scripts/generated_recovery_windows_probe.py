@@ -200,12 +200,13 @@ class Native:
         require(bool(self.info(handle, c.byref(value))), "native_stat_failed")
         return value
 
-    def descriptor(self, handle: int, flags: int = 7) -> str:
+    def descriptor(self, handle: int, flags: int = 7, *, render_flags: int | None = None) -> str:
         value, output, length = c.c_void_p(), c.c_void_p(), w.DWORD()
         require(self.get_security(handle, 1, flags, None, None, None, None, c.byref(value)) == 0,
                 "security_descriptor_unavailable")
         try:
-            require(bool(self.to_sddl(value, 1, flags, c.byref(output), c.byref(length))),
+            require(bool(self.to_sddl(value, 1, flags if render_flags is None else render_flags,
+                                      c.byref(output), c.byref(length))),
                     "descriptor_conversion")
             require(0 < length.value <= 65536, "descriptor_limit")
             return c.wstring_at(output).rstrip("\x00")
@@ -213,6 +214,12 @@ class Native:
             if output.value:
                 self.local_free(output)
             self.local_free(value)
+
+    def label(self, handle: int) -> str:
+        # LABEL_SECURITY_INFORMATION can be queried with READ_CONTROL.
+        # The returned label is a SACL ACE; render only that returned ACL.
+        # An empty label observation is NOT proof that the full SACL is empty.
+        return self.descriptor(handle, 0x10, render_flags=8)
 
     def dacl(self, handle: int, sddl: str) -> None:
         value, acl, present, defaulted = c.c_void_p(), c.c_void_p(), w.BOOL(), w.BOOL()

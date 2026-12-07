@@ -58,7 +58,8 @@ def identity(native: Native, handle: int) -> list[int]:
 def metadata(native: Native, handle: int) -> dict[str, object]:
     info = native.stat(handle)
     return {"created": ticks(info.creation), "modified": ticks(info.write),
-            "attributes": info.attributes, "descriptor": native.descriptor(handle)}
+            "attributes": info.attributes, "descriptor": native.descriptor(handle),
+            "integrity_label": native.label(handle)}
 
 
 def revision(native: Native, handle: int) -> str:
@@ -162,6 +163,17 @@ def deny_writes(native: Native, path: Path, *, directory: bool) -> None:
         require(c.get_last_error() in (5, 32), "unexpected_source_denial")
 
 
+def prove_sacl_access_denied(native: Native, workspace: Path) -> None:
+    # Never request or enable SeSecurityPrivilege in a recovery worker.
+    path = workspace / "source" / sorted(fixture())[0]
+    handle = native.create_file(str(path), READ_CONTROL | 0x01000000, SHARE_ALL,
+                                None, OPEN_EXISTING, OPEN_REPARSE, None)
+    if handle not in (None, INVALID):
+        native.close(handle)
+        raise RuntimeError("unexpected_full_sacl_access")
+    require(c.get_last_error() in (5, 1314), "full_sacl_denial_unconfirmed")
+
+
 def tree_dirs(native: Native, stack: ExitStack, root: Path, volume: int,
               paths: set[str], *, locked: bool = False) -> dict[str, int]:
     dirs: dict[str, int] = {}
@@ -249,14 +261,40 @@ def source_context(native: Native, workspace: Path, stack: ExitStack, sid: str
     return handles, build_manifest(tuple(entries), bindings), native_metadata
 
 
-def record_write(native: Native, stack: ExitStack, path: Path, record: dict[str, object]) -> str:
+def record_write(native: Native, stack: ExitStack, path: Path, record: dict[str, object],
+                 *, interrupt: str | None = None) -> str:
     raw = encode(record)
-    handle = native.handle(stack, path, READ | WRITE, creation=CREATE_NEW)
-    write_bytes(native, handle, raw)
-    require(bool(native.flush(handle)), "manifest_flush_failed")
+    pending = path.with_name(path.name + ".pending")
+    require(not os.path.lexists(path), "completion_destination_exists")
+    with ExitStack() as staging:
+        handle = native.handle(staging, pending, READ | WRITE, creation=CREATE_NEW)
+        write_bytes(native, handle, raw)
+        require(bool(native.flush(handle)), "manifest_flush_failed")
+        check = native.handle(staging, pending, READ)
+        expected_id = identity(native, handle)
+        require(identity(native, check) == expected_id
+                and read_bytes(native, check, len(raw)) == raw, "manifest_reread_failed")
+    if interrupt == "before-publication":
+        os._exit(74)
+    # Same private directory, no replacement or cross-volume copying.
+    kernel = c.WinDLL("kernel32", use_last_error=True)
+    move = bind(kernel, "MoveFileExW", [w.LPCWSTR, w.LPCWSTR, w.DWORD])
+    require(bool(move(str(pending), str(path), 8)), "manifest_publication_failed")
     check = native.handle(stack, path, READ)
-    require(identity(native, check) == identity(native, handle)
-            and read_bytes(native, check, len(raw)) == raw, "manifest_reread_failed")
+    require(identity(native, check) == expected_id and read_bytes(native, check, len(raw)) == raw
+            and not os.path.lexists(pending), "manifest_publication_changed")
+    # Measure directory flush availability separately. This does not certify
+    # parent/ancestor namespace durability or hardware power-loss behavior.
+    try:
+        with ExitStack() as dirs:
+            parent = native.handle(dirs, path.parent, WRITE, directory=True)
+            directory_flushed = bool(native.flush(parent))
+    except RuntimeError:
+        directory_flushed = False
+    print("L2b Windows directory flush " + ("observed" if directory_flushed else "unavailable"),
+          flush=True)
+    if interrupt == "after-publication":
+        os._exit(75)
     return sha(raw)
 
 
@@ -296,7 +334,7 @@ def observe_backup(native: Native, stack: ExitStack, workspace: Path,
             "reservation_allocation": allocated, "reservation_revision": revision(native, reserved)}, handles
 
 
-def backup(native: Native, workspace: Path, approval: str, sid: str, interrupt: bool) -> None:
+def backup(native: Native, workspace: Path, approval: str, sid: str, interrupt: str | None) -> None:
     deadline = time.monotonic() + PHASE_SECONDS
     require(sorted(p.name for p in workspace.iterdir()) == ["source"], "workspace_not_fresh")
     with ExitStack() as stack:
@@ -327,13 +365,13 @@ def backup(native: Native, workspace: Path, approval: str, sid: str, interrupt: 
                        entry.expected_sha256, deadline)
             require(revision(native, sources[entry.relative_path]) == entry.source_revision,
                     "source_revision_changed")
-            if interrupt and i == 0:
+            if interrupt == "during-copy" and i == 0:
                 os._exit(73)
         _, after, after_meta = source_context(native, workspace, stack, sid)
         require(after == manifest and after_meta == native_metadata, "source_manifest_changed")
         record, _ = observe_backup(native, stack, workspace, manifest, native_metadata, completed=False)
         require(time.monotonic() < deadline, "backup_deadline")
-        record_write(native, stack, target / "complete.json", record)
+        record_write(native, stack, target / "complete.json", record, interrupt=interrupt)
 
 
 def verified(native: Native, stack: ExitStack, workspace: Path, anchor: str, sid: str
@@ -360,10 +398,11 @@ def verified(native: Native, stack: ExitStack, workspace: Path, anchor: str, sid
         item = record["files"][i]
         meta = item["metadata"]
         _, created, modified = known[entry.relative_path]
-        require(type(meta) is dict and set(meta) == {"created", "modified", "attributes", "descriptor"}
+        require(type(meta) is dict and set(meta) == {"created", "modified", "attributes", "descriptor", "integrity_label"}
                 and (meta["created"], meta["modified"]) == (created, modified)
                 and meta["attributes"] in (0x20, 0x80)
-                and type(meta["descriptor"]) is str and "D:P" in meta["descriptor"],
+                and type(meta["descriptor"]) is str and "D:P" in meta["descriptor"]
+                and type(meta["integrity_label"]) is str,
                 "manifest_metadata_invalid")
         native_metadata[entry.relative_path] = meta
     require(digest(native_metadata) == bindings["metadata"], "manifest_metadata_changed")
@@ -427,8 +466,13 @@ def worker(native: Native, mode: str, workspace: Path, args: list[str]) -> None:
         sid = native.user_sid(token)
         if mode in ("prepare", "prepare-ads") and not args:
             prepare(native, workspace, sid, extra_stream=mode == "prepare-ads")
-        elif mode in ("backup", "interrupt-backup") and len(args) == 1:
-            backup(native, workspace, args[0], sid, mode == "interrupt-backup")
+        elif mode in ("backup", "interrupt-backup", "interrupt-publication",
+                      "interrupt-after-publication") and len(args) == 1:
+            prove_sacl_access_denied(native, workspace)
+            interrupts = {"interrupt-backup": "during-copy",
+                          "interrupt-publication": "before-publication",
+                          "interrupt-after-publication": "after-publication"}
+            backup(native, workspace, args[0], sid, interrupts.get(mode))
         elif mode == "verify" and len(args) == 1:
             verified(native, stack, workspace, args[0], sid)
         elif mode in ("restore", "interrupt-restore") and len(args) == 2:
@@ -453,7 +497,8 @@ def parent(native: Native) -> None:
         native.non_elevated(restricted)
         require(native.user_sid(restricted) == sid, "restricted_principal_changed")
         zero = "0" * 64
-        for phase in ("complete", "interrupt-backup", "interrupt-restore", "unsupported-stream", "boundary"):
+        for phase in ("complete", "interrupt-backup", "interrupt-restore", "unsupported-stream",
+                      "interrupt-publication", "interrupt-after-publication", "boundary"):
             boundary = phase == "boundary"
             os.environ["DOCREFACTOR_L2_BOUNDARY"] = "1" if boundary else "0"
             known = fixture()
@@ -486,6 +531,21 @@ def parent(native: Native) -> None:
                     expected = {p: native.compare_fixture(fd, workspace / "source" / p, *known[p])
                                 for p, fd in sources.items()}
                     approval = manifest.digest
+                    if phase in ("interrupt-publication", "interrupt-after-publication"):
+                        before = phase == "interrupt-publication"
+                        run(phase, approval, exit_code=74 if before else 75)
+                        target = workspace / "backup"
+                        require((target / "complete.json.pending").exists() == before
+                                and (target / "complete.json").exists() != before,
+                                "publication_interruption_not_observed")
+                        # A controller must not mint a trusted anchor after an
+                        # interrupted worker merely because a file exists.
+                        run("verify", zero, exit_code=1)
+                        run("restore", zero, zero, exit_code=1)
+                        require(not (workspace / "restore").exists(),
+                                "unanchored_restore_created")
+                        print("L2b Windows interrupted publication refused without external anchor")
+                        continue
                     if phase == "interrupt-backup":
                         run(phase, approval, exit_code=73)
                         require((workspace / "backup" / "data-00.bin").is_file()
@@ -533,13 +593,16 @@ def parent(native: Native) -> None:
                 with ExitStack() as check:
                     for path, value in known.items():
                         dest = workspace / "restore" / path
-                        actual = native.compare_fixture(native.handle(check, dest, READ), dest, *value)
+                        restored_handle = native.handle(check, dest, READ)
+                        actual = native.compare_fixture(restored_handle, dest, *value)
+                        require(metadata(native, restored_handle) == meta[path], "independent_label_mismatch")
                         before = expected[path]
                         require(actual[0] == before[0] and actual[1:3] != before[1:3]
                                 and actual[3:] == before[3:], "independent_restore_mismatch")
                         original = workspace / "source-offline" / path
-                        require(native.compare_fixture(native.handle(check, original, READ),
-                                                       original, *value) == before, "source_changed")
+                        original_handle = native.handle(check, original, READ)
+                        require(native.compare_fixture(original_handle, original, *value) == before
+                                and metadata(native, original_handle) == meta[path], "source_changed")
                 run("verify", anchor)
                 if boundary:
                     print("L2b Windows boundary recovery: 32 files, 64 MiB total, 16 MiB per file, source absent")
@@ -549,7 +612,8 @@ def parent(native: Native) -> None:
                         output.flush()
                         os.fsync(output.fileno())
                     run("verify", anchor, exit_code=1)
-                    print("L2b Windows multi-file restore with source absent, exact metadata, allocation and refusal checks observed")
+                    print("L2b Windows multi-file restore with source absent, exact metadata, integrity-label observation, allocation and refusal checks observed")
+                    print("L2b Windows full SACL access denied under restricted worker; absence not verified")
 
 
 def main() -> int:

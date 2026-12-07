@@ -298,7 +298,8 @@ def preview(workspace: int) -> str:
         return manifest.digest
 
 
-def backup(workspace: int, approval: str, *, interrupt: bool = False) -> str:
+def backup(workspace: int, approval: str, *, interrupt: bool = False,
+           interrupt_publication: bool = False) -> str:
     deadline = time.monotonic() + PHASE_SECONDS
     require(os.listdir(workspace) == ["source"], "workspace_not_fresh")
     with ExitStack() as stack:
@@ -348,6 +349,10 @@ def backup(workspace: int, approval: str, *, interrupt: bool = False) -> str:
         require(time.monotonic() < deadline, "backup_deadline")
         result = write_record(stack, target, "complete.json", record)
         os.fsync(workspace)
+        if interrupt_publication:
+            # Completion bytes are present, but the independent controller
+            # never receives the trusted completion anchor from this worker.
+            os.kill(os.getpid(), signal.SIGKILL)
         return result
 
 
@@ -469,8 +474,9 @@ def main() -> int:
                 check_offline_source(fd)
             elif command == "preview" and not args:
                 print(preview(fd))
-            elif command in ("backup", "interrupt-backup") and len(args) == 1:
-                print(backup(fd, args[0], interrupt=command == "interrupt-backup"))
+            elif command in ("backup", "interrupt-backup", "interrupt-publication") and len(args) == 1:
+                print(backup(fd, args[0], interrupt=command == "interrupt-backup",
+                             interrupt_publication=command == "interrupt-publication"))
             elif command == "restore-preview" and len(args) == 1:
                 print(restore_preview(fd, args[0]))
             elif command in ("restore", "interrupt-restore") and len(args) == 2:
