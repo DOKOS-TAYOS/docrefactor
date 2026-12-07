@@ -2,7 +2,7 @@
 import unittest
 
 from docrefactor.generated_recovery_record import (
-    decode_verified_record, digest, encode, manifest_from_payload, manifest_payload,
+    decode_verified_record, digest, encode, generated_fixture_files, manifest_from_payload, manifest_payload,
     restore_confirmation, sha,
 )
 
@@ -42,3 +42,12 @@ class RecoveryRecordTests(unittest.TestCase):
                         {**raw, 'entries': [['a.txt', 0]]}):
             with self.assertRaises(ValueError):
                 manifest_from_payload(changed)
+
+    def test_exact_boundary_fixture(self) -> None:
+        from docrefactor.generated_recovery import MAX_COMPONENTS, MAX_FILES, MAX_FILE_BYTES, MAX_TOTAL_BYTES
+        files = generated_fixture_files(b'fictional', boundary=True)
+        self.assertEqual(len(files), MAX_FILES)
+        self.assertEqual(sum(map(len, files.values())), MAX_TOTAL_BYTES)
+        self.assertEqual(max(map(len, files.values())), MAX_FILE_BYTES)
+        self.assertEqual(max(len(path.split('/')) for path in files), MAX_COMPONENTS)
+        self.assertEqual(len({sha(data) for data in files.values() if data}), 4)

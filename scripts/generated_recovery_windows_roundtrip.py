@@ -44,7 +44,8 @@ class StandardInfo(c.Structure):
 
 def fixture() -> dict[str, tuple[bytes, int, int]]:
     return {path: (data, CREATED, MODIFIED + i)
-            for i, (path, data) in enumerate(sorted(generated_fixture_files(DATA).items()))}
+            for i, (path, data) in enumerate(sorted(generated_fixture_files(
+                DATA, boundary=os.environ.get('DOCREFACTOR_L2_BOUNDARY') == '1').items()))}
 
 
 def identity(native: Native, handle: int) -> list[int]:
@@ -71,6 +72,16 @@ def read_bytes(native: Native, handle: int, maximum: int) -> bytes:
     require(bool(native.read(handle, buf, maximum + 1, c.byref(count), None))
             and count.value <= maximum, "read_failed_or_over_limit")
     return buf.raw[:count.value]
+
+
+def matches_data(native: Native, handle: int, expected: bytes) -> bool:
+    for offset in range(0, len(expected), CHUNK):
+        piece = expected[offset:offset + CHUNK]
+        raw, count = c.create_string_buffer(len(piece)), w.DWORD()
+        if (not native.read(handle, raw, len(piece), c.byref(count), None)
+                or count.value != len(piece) or raw.raw != piece):
+            return False
+    return not read_bytes(native, handle, 0)
 
 
 def write_bytes(native: Native, handle: int, raw: bytes) -> None:
@@ -182,7 +193,7 @@ def make_parents(native: Native, stack: ExitStack, root: Path, path: str,
             created[relative] = create_dir(native, stack, root / relative, sid, volume)
 
 
-def prepare(native: Native, workspace: Path, sid: str) -> None:
+def prepare(native: Native, workspace: Path, sid: str, *, extra_stream: bool = False) -> None:
     require(not list(workspace.iterdir()), "workspace_not_empty")
     with ExitStack() as stack:
         root = native.handle(stack, workspace, READ_CONTROL, directory=True)
@@ -195,6 +206,13 @@ def prepare(native: Native, workspace: Path, sid: str) -> None:
                 handle = native.handle(file_stack, source / path, READ | WRITE | WRITE_DAC,
                                        creation=CREATE_NEW)
                 native.write_fixture(handle, data, created, modified)
+                if extra_stream and path == 'fictional.txt':
+                    # Intentionally unsupported synthetic fixture only.
+                    with Path(str(source / path) + ':fixture-extra').open('xb') as alternate:
+                        alternate.write(b'fictional alternate stream')
+                    creation, modification = ft(created), ft(modified)
+                    require(bool(native.set_time(handle, c.byref(creation), None, c.byref(modification))),
+                            'fixture_timestamp_failed')
                 native.dacl(handle, readonly_dacl(sid))
         for path in sorted(dirs, key=lambda p: p.count("/"), reverse=True):
             native.dacl(dirs[path], readonly_dacl(sid, directory=True))
@@ -267,7 +285,7 @@ def observe_backup(native: Native, stack: ExitStack, workspace: Path,
         native.streams(path, entry.size)
         require(identity(native, check) == identity(native, handle)
                 and identity(native, handle)[0] == backup_id[0]
-                and read_bytes(native, check, entry.size) == known[entry.relative_path][0],
+                and matches_data(native, check, known[entry.relative_path][0]),
                 "backup_corrupt")
         files.append({"name": name, "path": entry.relative_path, "revision": revision(native, handle),
                       "metadata": native_metadata[entry.relative_path]})
@@ -407,8 +425,8 @@ def worker(native: Native, mode: str, workspace: Path, args: list[str]) -> None:
         token = native.token(stack)
         native.non_elevated(token)
         sid = native.user_sid(token)
-        if mode == "prepare" and not args:
-            prepare(native, workspace, sid)
+        if mode in ("prepare", "prepare-ads") and not args:
+            prepare(native, workspace, sid, extra_stream=mode == "prepare-ads")
         elif mode in ("backup", "interrupt-backup") and len(args) == 1:
             backup(native, workspace, args[0], sid, mode == "interrupt-backup")
         elif mode == "verify" and len(args) == 1:
@@ -435,8 +453,10 @@ def parent(native: Native) -> None:
         native.non_elevated(restricted)
         require(native.user_sid(restricted) == sid, "restricted_principal_changed")
         zero = "0" * 64
-        known = fixture()
-        for phase in ("complete", "interrupt-backup", "interrupt-restore"):
+        for phase in ("complete", "interrupt-backup", "interrupt-restore", "unsupported-stream", "boundary"):
+            boundary = phase == "boundary"
+            os.environ["DOCREFACTOR_L2_BOUNDARY"] = "1" if boundary else "0"
+            known = fixture()
             with ExitStack() as scenario:
                 workspace = Path(tempfile.mkdtemp(prefix="docrefactor-l2b-win-", dir=root))
                 folder = native.handle(scenario, workspace, READ_CONTROL | WRITE_DAC, directory=True)
@@ -446,6 +466,20 @@ def parent(native: Native) -> None:
                     native.launch(restricted, mode, workspace, script=SCRIPT,
                                   args=args, expected_exit=exit_code)
 
+                if phase == "unsupported-stream":
+                    run("prepare-ads")
+                    with ExitStack() as check:
+                        try:
+                            source_context(native, workspace, check, sid)
+                        except RuntimeError as exc:
+                            require(str(exc) in {"unexpected_stream", "additional_stream_or_error"},
+                                    "unexpected_stream_fixture_refusal")
+                        else:
+                            raise RuntimeError("unsupported_stream_not_detected")
+                    run("backup", zero, exit_code=1)
+                    require(not (workspace / "backup").exists(), "unsupported_stream_created_backup")
+                    print("L2b Windows additional stream refused before backup")
+                    continue
                 run("prepare")
                 with ExitStack() as source_locks:
                     sources, manifest, meta = source_context(native, workspace, source_locks, sid)
@@ -462,8 +496,9 @@ def parent(native: Native) -> None:
                         require(not (workspace / "restore").exists(), "interrupted_restore_created")
                         print("L2b Windows incomplete backup refused after abrupt process exit")
                         continue
-                    run("backup", zero, exit_code=1)
-                    require(not (workspace / "backup").exists(), "wrong_approval_created_output")
+                    if not boundary:
+                        run("backup", zero, exit_code=1)
+                        require(not (workspace / "backup").exists(), "wrong_approval_created_output")
                     run("backup", approval)
                     with ExitStack() as check:
                         expected_record, _ = observe_backup(native, check, workspace, manifest, meta,
@@ -472,16 +507,18 @@ def parent(native: Native) -> None:
                         completion = native.handle(check, workspace / "backup" / "complete.json", READ)
                         require(read_bytes(native, completion, MAX_RECORD_BYTES) == encode(expected_record),
                                 "independent_manifest_mismatch")
-                    run("verify", anchor)
+                    if not boundary:
+                        run("verify", anchor)
                 # Independent fixture controller simulates a missing original.
                 # All source handles are closed; the worker never moves source.
                 (workspace / "source").rename(workspace / "source-offline")
                 require(not (workspace / "source").exists(), "source_still_available")
                 run("verify", anchor)
-                run("verify", zero, exit_code=1)
                 reviewed = restore_approval(anchor, expected_record)
-                run("restore", anchor, zero, exit_code=1)
-                require(not (workspace / "restore").exists(), "wrong_restore_created_output")
+                if not boundary:
+                    run("verify", zero, exit_code=1)
+                    run("restore", anchor, zero, exit_code=1)
+                    require(not (workspace / "restore").exists(), "wrong_restore_created_output")
                 if phase == "interrupt-restore":
                     run(phase, anchor, reviewed, exit_code=73)
                     require(not (workspace / "restore" / "restored.json").exists(),
@@ -491,7 +528,8 @@ def parent(native: Native) -> None:
                     print("L2b Windows incomplete restore refused after abrupt process exit")
                     continue
                 run("restore", anchor, reviewed)
-                run("restore", anchor, reviewed, exit_code=1)
+                if not boundary:
+                    run("restore", anchor, reviewed, exit_code=1)
                 with ExitStack() as check:
                     for path, value in known.items():
                         dest = workspace / "restore" / path
@@ -503,12 +541,15 @@ def parent(native: Native) -> None:
                         require(native.compare_fixture(native.handle(check, original, READ),
                                                        original, *value) == before, "source_changed")
                 run("verify", anchor)
-                with (workspace / "backup" / "data-02.bin").open("r+b") as output:
-                    output.write(b"X")
-                    output.flush()
-                    os.fsync(output.fileno())
-                run("verify", anchor, exit_code=1)
-                print("L2b Windows multi-file restore with source absent, exact metadata, allocation and refusal checks observed")
+                if boundary:
+                    print("L2b Windows boundary recovery: 32 files, 64 MiB total, 16 MiB per file, source absent")
+                else:
+                    with (workspace / "backup" / "data-02.bin").open("r+b") as output:
+                        output.write(b"X")
+                        output.flush()
+                        os.fsync(output.fileno())
+                    run("verify", anchor, exit_code=1)
+                    print("L2b Windows multi-file restore with source absent, exact metadata, allocation and refusal checks observed")
 
 
 def main() -> int:
