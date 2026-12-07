@@ -257,6 +257,12 @@ Object.assign(words.es,{
   inspectorWidth:"Anchura del inspector",inspectorReset:"Restablecer anchura",mapExpand:"Ampliar mapa",mapRestore:"Restaurar vista lateral",
   inspectorSize_narrow:"Estrecho",inspectorSize_compact:"Compacto",inspectorSize_normal:"Estándar",inspectorSize_wide:"Ancho",inspectorSize_widest:"Muy ancho"
 });
+Object.assign(words.en,{
+  mapZoom:"Map zoom",mapNavigationHint:"Drag the background to pan, or use scrollbars and keyboard scrolling. Ctrl + wheel changes map zoom."
+});
+Object.assign(words.es,{
+  mapZoom:"Zoom del mapa",mapNavigationHint:"Arrastra el fondo para desplazarte, o usa las barras y el teclado. Ctrl + rueda cambia el zoom del mapa."
+});
 export function translateKey(language, key) {
   return words[language]?.[key] || key;
 }

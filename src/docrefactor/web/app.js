@@ -93,7 +93,7 @@ async function api(path, body) {
   return data;
 }
 function showLogin(){
-  resetInspectorLayout();
+  resetInspectorLayout();resetMapZoom();
   clearMap();sessionEpoch++;scopeEpoch++;viewEpoch++;csrf="";lastReport=null;scanId=null;parent=".";term="";after=null;
   job=null;operation=null;driveRequested=false;diagnosticsUI.clear();renderJob();
   $("workspace").hidden=true;$("login").hidden=false;$("token").value="";$("term").value="";
@@ -200,7 +200,7 @@ function clearMapSelection(){
 function clearMap(){
   if(mapSelection){clearPermissions();clearExtraction();clearSaved();clearDependencies();clearVersions();}
   mapEpoch++;clearMapSelection();$("map-tree").replaceChildren();
-  $("map-notice").replaceChildren();updateMapCount();
+  $("map-notice").replaceChildren();resetMapScroll();updateMapCount();
 }
 function selectMapItem(item,data,card){
   clearMapSelection();
@@ -511,14 +511,46 @@ function resetInspectorLayout(){
 $("inspector-width").addEventListener("input",renderInspectorLayout);
 $("inspector-reset").addEventListener("click",()=>{$("inspector-width").value="2";renderInspectorLayout();});
 $("map-expand").addEventListener("click",()=>{inspectorExpanded=!inspectorExpanded;renderInspectorLayout();});
-const scales=["small","normal","large"];
-function changeMapSize(delta){
-  const canvas=$("map-canvas"),index=scales.indexOf(canvas.dataset.scale);
-  canvas.dataset.scale=scales[Math.max(0,Math.min(scales.length-1,index+delta))];
+const mapCanvas=$("map-canvas");
+let mapPan=null;
+function resetMapScroll(){mapCanvas.scrollLeft=0;mapCanvas.scrollTop=0;}
+function setMapZoom(value,x=mapCanvas.clientWidth/2,y=mapCanvas.clientHeight/2){
+  const next=Math.max(50,Math.min(150,Math.round(value/5)*5));
+  const relativeX=(mapCanvas.scrollLeft+x)/Math.max(1,mapCanvas.scrollWidth);
+  const relativeY=(mapCanvas.scrollTop+y)/Math.max(1,mapCanvas.scrollHeight);
+  mapCanvas.dataset.zoom=String(next);
+  $("map-zoom").value=String(next);$("map-zoom-value").textContent=next+"%";
+  $("map-smaller").disabled=next===50;$("map-larger").disabled=next===150;
+  mapCanvas.scrollLeft=relativeX*mapCanvas.scrollWidth-x;
+  mapCanvas.scrollTop=relativeY*mapCanvas.scrollHeight-y;
 }
-$("map-smaller").addEventListener("click",()=>changeMapSize(-1));
-$("map-larger").addEventListener("click",()=>changeMapSize(1));
-$("map-reset").addEventListener("click",()=>{$("map-canvas").dataset.scale="normal";});
+function resetMapZoom(){setMapZoom(100);resetMapScroll();}
+$("map-zoom").addEventListener("input",()=>setMapZoom(Number($("map-zoom").value)));
+$("map-smaller").addEventListener("click",()=>setMapZoom(Number(mapCanvas.dataset.zoom)-5));
+$("map-larger").addEventListener("click",()=>setMapZoom(Number(mapCanvas.dataset.zoom)+5));
+$("map-reset").addEventListener("click",resetMapZoom);
+mapCanvas.addEventListener("wheel",event=>{
+  if(!event.ctrlKey||!event.cancelable||!event.deltaY)return;
+  event.preventDefault();
+  const bounds=mapCanvas.getBoundingClientRect();
+  setMapZoom(Number(mapCanvas.dataset.zoom)+(event.deltaY<0?5:-5),event.clientX-bounds.left,event.clientY-bounds.top);
+},{passive:false});
+mapCanvas.addEventListener("pointerdown",event=>{
+  if(event.pointerType!=="mouse"||event.button!==0||event.target.closest("button,input,select,a"))return;
+  mapPan={id:event.pointerId,x:event.clientX,y:event.clientY,left:mapCanvas.scrollLeft,top:mapCanvas.scrollTop};
+  mapCanvas.setPointerCapture(event.pointerId);mapCanvas.classList.add("map-panning");
+});
+mapCanvas.addEventListener("pointermove",event=>{
+  if(mapPan?.id!==event.pointerId)return;
+  mapCanvas.scrollLeft=mapPan.left+mapPan.x-event.clientX;
+  mapCanvas.scrollTop=mapPan.top+mapPan.y-event.clientY;
+});
+function stopMapPan(event){
+  if(mapPan?.id!==event.pointerId)return;
+  mapPan=null;mapCanvas.classList.remove("map-panning");
+  if(mapCanvas.hasPointerCapture(event.pointerId))mapCanvas.releasePointerCapture(event.pointerId);
+}
+for(const type of ["pointerup","pointercancel","lostpointercapture"])mapCanvas.addEventListener(type,stopMapPan);
 $("root").addEventListener("change",()=>{clearResults();run(()=>loadPage(true));});
 $("up").addEventListener("click",()=>{parent=parent.includes("/")?parent.slice(0,parent.lastIndexOf("/")):".";run(()=>loadPage(true));});
 $("search-form").addEventListener("submit",event=>{event.preventDefault();term=$("term").value.trim();run(()=>loadPage(true));});

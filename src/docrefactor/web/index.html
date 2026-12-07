@@ -120,6 +120,9 @@
                 <span id="map-count" class="sub" role="status"></span>
                 <button type="button" id="map-smaller" class="secondary" data-t="mapSmaller">Smaller</button>
                 <button type="button" id="map-larger" class="secondary" data-t="mapLarger">Larger</button>
+                <label for="map-zoom" data-t="mapZoom">Map zoom</label>
+                <input type="range" id="map-zoom" min="50" max="150" step="5" value="100">
+                <output id="map-zoom-value" for="map-zoom">100%</output>
                 <button type="button" id="map-reset" class="secondary" data-t="mapReset">Reset size</button>
                 <div class="inspector-width-tools">
                   <label for="inspector-width" data-t="inspectorWidth">Inspector width</label>
@@ -129,7 +132,8 @@
                 </div>
               </div>
               <p class="sub" data-t="mapHint">Expand folders and select a document to inspect. Connectors are containment only; colors distinguish branches, not risk. Historical inventory, not live coverage.</p>
-              <div id="map-canvas" class="map-canvas" data-scale="normal" tabindex="0" role="region" aria-label="Visual document map">
+              <p class="sub map-navigation-hint" data-t="mapNavigationHint">Drag the background to pan, or use scrollbars and keyboard scrolling. Ctrl + wheel changes map zoom.</p>
+              <div id="map-canvas" class="map-canvas" data-zoom="100" tabindex="0" role="region" aria-label="Visual document map">
                 <div id="map-tree"></div>
               </div>
               <p id="map-notice" class="sub" role="status"></p>
