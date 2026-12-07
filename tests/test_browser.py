@@ -30,7 +30,7 @@ except ModuleNotFoundError as error:
 @unittest.skipIf(sync_playwright is None, "optional browser test dependencies not installed")
 class BrowserTests(unittest.TestCase):
     @contextmanager
-    def browser_case(self, *, active=True, two_roots=False, dismiss_confirmations=False, setup_mode=False, issue_fixture=False, map_fixture=False):
+    def browser_case(self, *, active=True, two_roots=False, dismiss_confirmations=False, setup_mode=False, issue_fixture=False, map_fixture=False, dependency_fixture=False):
         with tempfile.TemporaryDirectory() as temp:
             workspace = Path(temp).resolve() / "workspace"
             initialize(workspace, synthetic=True)
@@ -62,6 +62,10 @@ operation="scan"
 kind="extension"
 pattern=".secret"
 """)
+            if dependency_fixture:
+                (workspace / "copy/engineering/project-a/notes.md").write_text(
+                    "[one](report.txt)\n[two](report.txt#section)\n[missing](missing-private.txt)\n",
+                    encoding="utf-8")
             if map_fixture:
                 folder = workspace / "copy" / "large-fictional-folder"
                 folder.mkdir()
@@ -1030,6 +1034,48 @@ pattern=".secret"
             expect(page.locator("#destination")).to_be_empty()
             expect(page.locator("#root-list")).to_be_empty()
             self.assertEqual(dialogs, [])
+            self.assertEqual(outside, [])
+
+    def test_visual_dependency_graph_uses_only_observed_edges(self) -> None:
+        with self.browser_case(active=False, two_roots=True, dependency_fixture=True) as (page, token, dialogs, outside, _):
+            self.login(page, token, focused=True)
+            page.locator("#term").fill("notes.md")
+            page.locator("#search-form").get_by_role("button", name="Search", exact=True).click()
+            page.locator("#map-tree [data-path='engineering/project-a/notes.md']").click()
+            page.locator("#map-selection-actions").get_by_role("button", name="Saved evidence", exact=True).click()
+            page.locator("#saved-record").click()
+            expect(page.locator("#saved-digest")).not_to_be_empty()
+            page.locator("#saved-close").click()
+            page.locator("#map-selection-actions").get_by_role("button", name="Dependencies", exact=True).click()
+            expect(page.locator("#dependencies-title")).to_be_focused()
+            expect(page.locator("#dependency-graph")).to_be_visible()
+            page.locator("#dependencies-direction").select_option("outgoing")
+            nodes = page.locator("#dependency-graph .dependency-node")
+            expect(nodes).to_have_count(1)
+            expect(nodes.first).to_contain_text("engineering/project-a/report.txt")
+            expect(nodes.first).to_contain_text("2 reference observations")
+            expect(page.locator("#dependency-unresolved")).to_be_visible()
+            expect(page.locator("#dependencies-panel")).not_to_contain_text("missing-private.txt")
+            nodes.first.focus()
+            page.keyboard.press("Enter")
+            expect(nodes.first).to_have_attribute("aria-pressed", "true")
+            expect(page.locator("#dependency-neighbor-lines li")).to_have_count(2)
+            page.locator("#dependency-table-mode").click()
+            expect(page.locator("#dependency-table-view")).to_be_visible()
+            expect(page.locator("#dependencies-entries tr")).to_have_count(3)
+            page.locator("#dependency-graph-mode").click()
+            expect(nodes.first).to_have_attribute("aria-pressed", "true")
+            page.locator("#lang").select_option("es")
+            expect(nodes.first).to_contain_text("2 observaciones de referencia")
+            page.locator("#dependencies-direction").select_option("incoming")
+            expect(nodes).to_have_count(0)
+            expect(page.locator("#dependency-neighbor-inspector")).to_be_hidden()
+            page.locator("#root").select_option("1")
+            expect(page.locator("#dependencies-panel")).to_be_hidden()
+            expect(page.locator("#dependency-graph")).to_be_empty()
+            page.locator("#logout").click()
+            expect(page.locator("#dependency-neighbor-path")).to_be_empty()
+            self.assertEqual(dialogs, ["confirm"])
             self.assertEqual(outside, [])
 
     def test_focused_audit_scope_and_category_filter(self) -> None:

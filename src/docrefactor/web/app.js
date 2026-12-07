@@ -42,7 +42,7 @@ for(const button of $("workspace-nav").querySelectorAll("[data-jump]")){
 }
 sectionViews.set($("duplicate-panel"),"overview-title");
 for(const id of ["permissions-panel","extraction-panel","saved-evidence-panel","dependencies-panel","versions-panel"])
-  $("explore-results").append($(id));
+  $(id==="dependencies-panel"?"explore-dependency-graph":"explore-results").append($(id));
 
 function selectView(view){
   workspaceView=view;

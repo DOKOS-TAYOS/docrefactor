@@ -221,8 +221,11 @@ def review(config: Config, item_id: str, evidence_digest: str, label: str, *,
 
 def review_history(config: Config, item_id: str, *, root_index: int = 0,
                    scan_id: str | None = None, evidence_digest: str | None = None,
-                   after: int = 0, limit: int = 50) -> dict[str, object]:
+                   after: int = 0, limit: int = 50,
+                 include_paths: bool = False) -> dict[str, object]:
     source = _identity(config, root_index, item_id)
+    if type(include_paths) is not bool:
+        raise AuditError("invalid_dependency_page")
     if (type(after) is not int or not 0 <= after <= 2**63 - 1
             or type(limit) is not int or not 1 <= limit <= MAX_PAGE
             or (after and evidence_digest is None)):
@@ -279,11 +282,22 @@ def dependencies(config: Config, item_id: str, *, root_index: int = 0,
             (scan_id, source, item_id, after, limit + 1),
         ).fetchall()
         items = []
+        def display_path(entry):
+            # Optional UI labels use only admitted inventory metadata, never
+            # the original link text. Omit overlong labels rather than truncate.
+            path = entry["relative_path"]
+            return path if len(path.encode("utf-8")) <= 1024 else None
+
         for row in rows[:limit]:
-            _entry(db, config, scan_id, source, root_index, row["source_item_id"])
+            origin = _entry(db, config, scan_id, source, root_index, row["source_item_id"])
+            target = None
             if row["target_item_id"] is not None:
-                _entry(db, config, scan_id, source, root_index, row["target_item_id"])
-            items.append(dict(row))
+                target = _entry(db, config, scan_id, source, root_index, row["target_item_id"])
+            item = dict(row)
+            if include_paths:
+                item["source_path"] = display_path(origin)
+                item["target_path"] = display_path(target) if target is not None else None
+            items.append(item)
         cursor = rows[limit - 1]["evidence_id"] * 256 + rows[limit - 1]["ordinal"] if len(rows) > limit else None
         return {
             "scan_id": scan_id, "item_id": item_id, "direction": direction,

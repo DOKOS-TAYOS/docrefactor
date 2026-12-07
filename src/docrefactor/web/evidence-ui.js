@@ -10,6 +10,7 @@ export function createEvidenceUI({$, t, make, metric, api, analysis, run, render
   let permissionData=null, permissionEpoch=0, extractionData=null, extractionEpoch=0;
   let savedContext=null,savedData=null,savedEpoch=0,dependencyContext=null,dependencyData=null,dependencyEpoch=0;
   let formatCapabilities=null,reviewCapabilities=null,reviewEditing=false,reviewHistoryData=null;
+  let dependencyMode="graph",selectedNeighbor=null;
   function supportedExtension(path){
     const name=path.split("/").pop(),dot=name.lastIndexOf(".");
     return dot>0&&Boolean(formatCapabilities?.available_extensions?.includes(name.slice(dot).toLowerCase()));
@@ -215,11 +216,73 @@ export function createEvidenceUI({$, t, make, metric, api, analysis, run, render
     });
   }
   function clearDependencies(){
-    dependencyEpoch++;dependencyContext=null;dependencyData=null;
+    dependencyEpoch++;dependencyContext=null;dependencyData=null;selectedNeighbor=null;dependencyMode="graph";
+    renderDependencyGraph();
     $("dependencies-panel").hidden=true;$("dependencies-name").textContent="";
     $("dependencies-entries").replaceChildren();$("dependencies-more").hidden=true;$("dependencies-direction").value="incoming";
   }
+  function renderDependencyGraph(){
+    const graph=$("dependency-graph"),unresolved=$("dependency-unresolved");
+    graph.replaceChildren();unresolved.replaceChildren();unresolved.hidden=true;
+    graph.setAttribute("aria-label",t("dependencyGraph"));
+    $("dependency-graph-count").textContent="";
+    $("dependency-neighbor-inspector").hidden=true;
+    $("dependency-neighbor-path").textContent="";$("dependency-neighbor-lines").replaceChildren();
+    $("dependency-graph-mode").setAttribute("aria-pressed",String(dependencyMode==="graph"));
+    $("dependency-table-mode").setAttribute("aria-pressed",String(dependencyMode==="table"));
+    $("dependency-graph-view").hidden=dependencyMode!=="graph";
+    $("dependency-table-view").hidden=dependencyMode!=="table";
+    if(!dependencyContext||!dependencyData)return;
+    const incoming=dependencyData.direction==="incoming",neighbors=new Map(),unresolvedCounts=new Map();
+    for(const ref of dependencyData.items){
+      const id=incoming?ref.source_item_id:ref.target_item_id;
+      const path=incoming?ref.source_path:ref.target_path;
+      // Only server-resolved edges become connections. No synthetic targets.
+      if(ref.status!=="observed_target"||!id){
+        unresolvedCounts.set(ref.status,(unresolvedCounts.get(ref.status)||0)+1);continue;
+      }
+      if(!neighbors.has(id))neighbors.set(id,{path:path||null,refs:[]});
+      neighbors.get(id).refs.push(ref);
+    }
+    $("dependency-graph-count").textContent=dependencyData.items.length+" "+t("dependencyPageEdges")+" · "+
+      neighbors.size+" "+t("dependencyNeighbors")+(dependencyData.next_after?" · "+t("dependencyMorePages"):"");
+    if(unresolvedCounts.size){
+      unresolved.hidden=false;
+      unresolved.append(make("strong",t("dependencyUnresolved")),
+        make("p",[...unresolvedCounts].map(([status,count])=>t(status)+": "+count).join(" · ")));
+    }
+    const center=make("div","","dependency-center");
+    center.append(make("small",t("dependencyFocus")),make("strong",dependencyContext.item.relative_path));
+    const list=make("div","","dependency-neighbors");
+    if(!neighbors.size)list.append(make("p",t("noEdges"),"dependency-empty"));
+    for(const [id,neighbor] of neighbors){
+      const relation=make("div","","dependency-relation");
+      const button=make("button",neighbor.path||t("dependencyPathUnavailable")+" · "+id,"dependency-node");
+      button.type="button";button.dataset.neighborId=id;button.title=neighbor.path||id;
+      button.setAttribute("aria-pressed",String(selectedNeighbor===id));
+      button.append(make("small",neighbor.refs.length+" "+t("dependencyPageEdges")));
+      button.addEventListener("click",()=>{
+        selectedNeighbor=id;
+        for(const node of graph.querySelectorAll("button[data-neighbor-id]"))
+          node.setAttribute("aria-pressed",String(node.dataset.neighborId===id));
+        renderNeighbor(neighbor,id);
+      });
+      const arrow=make("span","→","dependency-arrow");arrow.setAttribute("aria-hidden","true");
+      relation.append(...(incoming?[button,arrow]:[arrow,button]));list.append(relation);
+    }
+    graph.classList.toggle("dependency-incoming",incoming);
+    graph.append(...(incoming?[list,center]:[center,list]));
+    if(selectedNeighbor&&neighbors.has(selectedNeighbor))renderNeighbor(neighbors.get(selectedNeighbor),selectedNeighbor);
+  }
+  function renderNeighbor(neighbor,id){
+    $("dependency-neighbor-inspector").hidden=false;
+    $("dependency-neighbor-path").textContent=neighbor.path||t("dependencyPathUnavailable")+" · "+id;
+    $("dependency-neighbor-lines").replaceChildren(...neighbor.refs.map(ref=>
+      make("li",t("line")+" "+String(ref.line)+" · "+t(ref.status)+
+        (ref.fragment_unverified?" · "+t("dependencyFragment"):""))));
+  }
   function renderDependencies(){
+    renderDependencyGraph();
     if(!dependencyContext||!dependencyData)return;
     $("dependencies-panel").hidden=false;$("dependencies-name").textContent=dependencyContext.item.relative_path;
     const rows=dependencyData.items.map(ref=>{
@@ -237,11 +300,15 @@ export function createEvidenceUI({$, t, make, metric, api, analysis, run, render
     const ctx=dependencyContext,stamp=++dependencyEpoch;
     const cursor=next?dependencyData?.next_after:0;
     if(next&&!cursor)return;
-    dependencyData=null;$("dependencies-entries").replaceChildren();$("dependencies-more").hidden=true;
-    const params=evidenceParams(ctx);params.set("direction",$("dependencies-direction").value);params.set("after",String(cursor));params.set("limit","50");
+    dependencyData=null;selectedNeighbor=null;renderDependencyGraph();$("dependencies-entries").replaceChildren();$("dependencies-more").hidden=true;
+    const direction=$("dependencies-direction").value;
+    const params=evidenceParams(ctx);params.set("direction",direction);params.set("after",String(cursor));params.set("limit","50");params.set("include_paths","true");
     await analysis(async()=>{
       const result=await api("/api/dependencies?"+params);
-      if(stamp!==dependencyEpoch||ctx.root!==Number($("root").value))return;
+      if(stamp!==dependencyEpoch||ctx.root!==Number($("root").value)||ctx.snapshot!==getScanId())return;
+      if(result.scan_id!==ctx.snapshot||result.item_id!==ctx.item.item_id||result.direction!==direction||
+         result.absence_proven!==false||result.egress_authorized!==false||result.eligible_for_removal!==false||
+         !Array.isArray(result.items)||result.items.length>50)throw new Error("invalid_dependency_page");
       dependencyData=result;renderDependencies();if(trigger)focusResult("dependencies-title",trigger);
     });
   }
@@ -255,6 +322,8 @@ export function createEvidenceUI({$, t, make, metric, api, analysis, run, render
   $("dependencies-close").addEventListener("click",()=>closeResult(clearDependencies));
   $("dependencies-direction").addEventListener("change",()=>run(()=>loadDependencies(false)));
   $("dependencies-more").addEventListener("click",()=>run(()=>loadDependencies(true)));
+  for(const [id,mode] of [["dependency-graph-mode","graph"],["dependency-table-mode","table"]])
+    $(id).addEventListener("click",()=>{dependencyMode=mode;renderDependencyGraph();});
   function updateControls(busy, active, lastReport) {
     $("permissions").disabled=busy||active||!lastReport;
     $("permissions-more").disabled=busy||active||!permissionData?.next_after;

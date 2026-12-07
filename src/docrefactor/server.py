@@ -509,10 +509,12 @@ def create_app(config_path: Path, token: str, port: int = 8765) -> ASGIApp:
     @app.get("/api/dependencies")
     def get_dependencies(request: Request, item_id: str, root: int = 0,
                          scan_id: str | None = None, direction: str = "incoming",
-                         after: int = 0, limit: int = 50) -> dict[str, object]:
+                         after: int = 0, limit: int = 50,
+                         include_paths: bool = False) -> dict[str, object]:
         sessions.authenticate(request)
         return dependencies(config(), item_id, root_index=root, scan_id=scan_id,
-                            direction=direction, after=after, limit=limit)
+                            direction=direction, after=after, limit=limit,
+                            include_paths=include_paths)
 
     @app.get("/api/versions")
     def version_candidates(request: Request, item_id: str, root: int = 0,
