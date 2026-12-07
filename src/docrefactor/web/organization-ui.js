@@ -2,6 +2,8 @@
 export function createOrganizationUI({$, t, make, metric, api, analysis, run, renderJob, getOperation, getJob, getScanId, getScopeDigest, getLanguage}) {
   let organizationData=null,organizationEdit=null,organizationHistory=null,organizationEpoch=0,answerData=null;
   let reentry=null,reentryBody=null,reentryEpoch=0,answerEpoch=0;
+  const ASK_HISTORY_LIMIT=5;
+  let turns=[],selectedTurn=null;
   function clearReentry(){
     reentryEpoch++;reentry=null;reentryBody=null;
     $("context-reentry-panel").hidden=true;
@@ -32,7 +34,7 @@ export function createOrganizationUI({$, t, make, metric, api, analysis, run, re
     $("context-panel").hidden=true;$("context-scope").textContent="";$("context-entries").replaceChildren();
     $("interview-topic").replaceChildren();$("interview-prompt").textContent="";
     $("context-history-key").value="";$("context-history-results").replaceChildren();$("context-history-more").hidden=true;
-    resetOrganizationEditor();$("ask-question").value="";$("ask-format").value="raw";clearAnswer();
+    resetOrganizationEditor();$("ask-question").value="";$("ask-format").value="raw";resetConversation();
   }
   function contextCard(entry,editable=false){
     const node=make("div","","group");
@@ -80,7 +82,7 @@ export function createOrganizationUI({$, t, make, metric, api, analysis, run, re
   async function loadOrganization(){
     if(getOperation()!==null||getJob()?.state==="active")return;
     const root=Number($("root").value),stamp=++organizationEpoch;
-    organizationData=null;organizationHistory=null;resetOrganizationEditor();
+    organizationData=null;organizationHistory=null;resetOrganizationEditor();resetConversation();
     $("context-panel").hidden=true;$("context-entries").replaceChildren();$("context-history-results").replaceChildren();
     $("context-history-key").value="";$("context-scope").textContent="";
     await analysis(async()=>{
@@ -131,7 +133,7 @@ export function createOrganizationUI({$, t, make, metric, api, analysis, run, re
     if(!window.confirm(t("contextReentryConfirm")))return;
     const stamp=organizationEpoch,body={...reentryBody,approval_digest:reentry.approval_digest,
       session_binding:reentry.session_binding,confirmed:true};
-    clearReentry();
+    clearReentry();resetConversation();
     await analysis(async()=>{
       try{
         await api("/api/context/reentry/approve",body);
@@ -140,8 +142,8 @@ export function createOrganizationUI({$, t, make, metric, api, analysis, run, re
         if(result.root_index!==body.root||result.scope_digest!==body.expected_scope){
           clearOrganization();throw new Error("scope_changed");
         }
-        organizationData=result;organizationHistory=null;answerData=null;
-        renderAnswer();resetOrganizationEditor();renderOrganization();
+        organizationData=result;organizationHistory=null;resetConversation();
+        resetOrganizationEditor();renderOrganization();
       }catch(error){
         if(stamp===organizationEpoch)clearOrganization();
         throw error;
@@ -153,7 +155,7 @@ export function createOrganizationUI({$, t, make, metric, api, analysis, run, re
     if(withdrawn&&!organizationEdit)return;
     if(!$("context-provenance").value.trim()||(!withdrawn&&!$("context-statement").value.trim()))return;
     if(!window.confirm(t(withdrawn?"contextWithdrawConfirm":"contextConfirm")))return;
-    clearReentry();
+    clearReentry();resetConversation();
     const root=Number($("root").value),stamp=organizationEpoch;
     const data={root,key:$("context-key").value,category:$("context-category").value,statement:withdrawn?"":$("context-statement").value,
       provenance:$("context-provenance").value,expected_scope:organizationData.scope_digest,previous_id:organizationEdit?.id||null,withdrawn,confirmed:true};
@@ -161,7 +163,7 @@ export function createOrganizationUI({$, t, make, metric, api, analysis, run, re
       await api("/api/context/revise",data);
       const result=await api("/api/context?root="+root);
       if(stamp!==organizationEpoch||root!==Number($("root").value))return;
-      organizationData=result;organizationHistory=null;answerData=null;renderAnswer();resetOrganizationEditor();renderOrganization();
+      organizationData=result;organizationHistory=null;resetConversation();resetOrganizationEditor();renderOrganization();
     });
   }
   async function loadOrganizationHistory(next){
@@ -180,7 +182,25 @@ export function createOrganizationUI({$, t, make, metric, api, analysis, run, re
     });
   }
   function clearAnswer(){
-    answerEpoch++;answerData=null;renderAnswer();
+    answerEpoch++;answerData=null;selectedTurn=null;renderAnswer();
+  }
+  function resetConversation(){
+    turns=[];clearAnswer();
+  }
+  function renderHistory(){
+    const history=$("ask-history");history.replaceChildren();
+    if(!turns.length)history.append(make("p",t("askHistoryEmpty"),"sub"));
+    for(const turn of turns.slice().reverse()){
+      const button=make("button",turn.question,"secondary ask-history-turn");button.type="button";
+      button.setAttribute("aria-pressed",String(turn===selectedTurn));
+      button.disabled=getOperation()!==null||getJob()?.state==="active";
+      button.addEventListener("click",()=>{
+        if(getOperation()!==null||getJob()?.state==="active")return;
+        answerEpoch++;selectedTurn=turn;answerData=turn.data;renderAnswer();
+        const active=history.querySelector("[aria-pressed=true]");if(active)active.focus();
+      });
+      history.append(button);
+    }
   }
   function structuredLabel(code){
     const labels={files:"files",directories:"folders",logical_bytes:"bytes",metric:"status",value:"structuredValue",
@@ -270,6 +290,8 @@ export function createOrganizationUI({$, t, make, metric, api, analysis, run, re
     out.append(make("p",t(data.context_only?"contextHint":"structuredCoverage"),"sub"));
   }
   function renderAnswer(){
+    renderHistory();$("ask-welcome").hidden=Boolean(answerData);
+    $("ask-displayed-question").textContent=selectedTurn?.question||"";
     $("ask-answer").hidden=!answerData;$("ask-status").textContent="";$("ask-metrics").replaceChildren();$("ask-results").replaceChildren();
     if(!answerData)return;
     const data=answerData;
@@ -306,8 +328,10 @@ export function createOrganizationUI({$, t, make, metric, api, analysis, run, re
         root!==Number($("root").value)||question!==$("ask-question").value||format!==$("ask-format").value)return;
       if(result.root_index!==root||result.scan_id!==snapshot||result.scope_digest!==scope||
         (format==="raw"?result.presentation_version!==undefined:!validPresentation(result,format))){
-        clearAnswer();throw new Error("stale_or_invalid_query_result");
+        resetConversation();throw new Error("stale_or_invalid_query_result");
       }
+      selectedTurn={question,data:result};turns.push(selectedTurn);
+      if(turns.length>ASK_HISTORY_LIMIT)turns.shift();
       answerData=result;renderAnswer();
     });
   }
@@ -320,6 +344,10 @@ export function createOrganizationUI({$, t, make, metric, api, analysis, run, re
   $("context-withdraw").addEventListener("click",()=>run(()=>saveOrganization(true)));
   $("context-history-form").addEventListener("submit",event=>{event.preventDefault();run(()=>loadOrganizationHistory(false));});
   $("context-history-more").addEventListener("click",()=>run(()=>loadOrganizationHistory(true)));
+  $("ask-reset").addEventListener("click",()=>{
+    if(getOperation()!==null||getJob()?.state==="active")return;
+    $("ask-question").value="";$("ask-format").value="raw";resetConversation();$("ask-question").focus();
+  });
   $("ask-form").addEventListener("input",clearAnswer);
   $("ask-form").addEventListener("submit",event=>{event.preventDefault();run(askInventory);});
   document.querySelectorAll(".ask-example").forEach(button=>button.addEventListener("click",()=>{$("ask-question").value=button.dataset.query;run(askInventory);}));
@@ -334,6 +362,8 @@ export function createOrganizationUI({$, t, make, metric, api, analysis, run, re
     $("context-history-load").disabled=busy||active||!organizationData;
     $("context-history-more").disabled=busy||active||!organizationHistory?.next_after;
     $("ask-submit").disabled=busy||active||!lastReport;
+    $("ask-reset").disabled=busy||active;
+    $("ask-history").querySelectorAll("button").forEach(button=>{button.disabled=busy||active;});
     document.querySelectorAll(".ask-example").forEach(button=>{button.disabled=busy||active||!lastReport;});
   }
   return {clearOrganization, renderOrganization, renderAnswer, updateControls};
