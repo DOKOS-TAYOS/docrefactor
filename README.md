@@ -699,3 +699,9 @@ PR #36 accepted at e2caa6c2fd9ebf743516e52baa0b2183e08f4e90 (push 47814869620, P
 ## Shared light and dark palette
 
 Unify the application and separate setup page around semantic surface, text, control, focus, selection and warning tokens. Add a bilingual native light/dark selector in the header, default light, page-local only (no storage, cookies, requests or system preference detection). Keep the existing dark graph canvases and branch colors in both themes; explicitly preserve selected map-card contrast rather than allowing generic selected-button backgrounds to override it. Preserve all controls, data, scope and authorization semantics. Extend existing synthetic browser journeys with computed palette/selection checks, live language changes, retained query result, setup and reload reset. No new assets, dependencies, API changes or automatic artifacts. Exact-head CI, actual rendered comparison, complete accessibility assessment and independent L1 acceptance remain pending.
+
+PR #37 accepted at 4f2b1dccf6719b63c4857952486deee0cbac22fe (push 47815986330, PR 47815996465; 36/36 jobs), merged at 6011c3970b259a9c0bccd67cd440d2af9ace9a8b. Both Chromium jobs 146618164239 and 146618201951 passed all 21 tests, including the theme checks in Explorer, local queries and separate setup.
+
+## L1 consolidation and next gate (revision 2.25)
+
+L1 engineering remediation is consolidated through PR #37; L1 operator acceptance remains OPEN. Compare the actual rendered interfaces and execute the renewed independent synthetic journey in OPERATOR_GUIDE_ES.md before additional speculative UI features. If the operator reports a reproducible defect, prioritize its correction. While waiting for independent evidence, only design L2 admission/restoration tests; see L2_RECOVERY_ACCEPTANCE_DESIGN.md. No source-file backup, retention, restoration, executor, actual model or provider capability is authorized by this design. L2/L3 implementation gates are unchanged.

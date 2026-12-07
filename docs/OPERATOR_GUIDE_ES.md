@@ -43,7 +43,7 @@ La guía no sustituye una evaluación independiente ni certifica accesibilidad. 
 
 ## 5. Evaluación independiente L1 (primero solo demo ficticia)
 
-Objetivo: comprobar la utilidad del flujo actual, no la aceptación del ejecutor. Utiliza un checkout actualizado de main que incluya el PR #32 y el plan de desarrollo vigente, y un entorno virtual limpio. Sigue los comandos de la sección 1. No introduzcas documentos reales, credenciales de proveedores ni modelos.
+Objetivo: comprobar la utilidad del flujo actual, no la aceptación del ejecutor. Utiliza un checkout actualizado de main que incluya el PR #37 y el plan de desarrollo vigente, y un entorno virtual limpio. Sigue los comandos de la sección 1. No introduzcas documentos reales, credenciales de proveedores ni modelos.
 
 Antes de abrir la aplicación, conserva una huella de los archivos ficticios. Ejemplo en PowerShell, desde el directorio que contiene synthetic-demo:
 
@@ -76,7 +76,7 @@ Devuelve únicamente el resumen siguiente, sin rutas ni tokens ni capturas con i
 
 Si todo funciona, registra el resultado antes de considerar una segunda evaluación sobre una copia preparada estática, expresamente autorizada y protegida por el SO. No uses el simple atributo de solo lectura como prueba de que el proceso no puede modificar, crear o eliminar entradas. No se autoriza esa segunda evaluación ni la ejecución de movimientos mediante esta guía.
 
-## Interfaz visual (incremento 2.24, CI superada; aceptación independiente pendiente)
+## Interfaz visual (revisión 2.25, CI superada; aceptación independiente pendiente)
 
 Explorar abre el mapa visual. Despliega carpetas mediante las tarjetas, selecciona un documento para mostrar sus acciones en el inspector y usa Lista de archivos para la tabla paginada. Los conectores solo representan pertenencia a carpetas; los colores identifican ramas, no riesgos. La búsqueda muestra resultados planos. Todas las secciones conserva la presentación completa; los diagnósticos se despliegan bajo demanda. Sigue sin haber operaciones de movimiento autorizadas. Repite la evaluación independiente tras la validación del incremento y compara con el visor de Marketing Web Analytics.
 
@@ -118,12 +118,16 @@ En las mismas resoluciones y con el mismo idioma, comprueba: mapa e inspector, c
 
 ### Ajuste del espacio de exploración
 
-En Explorar, con el mapa visual y una ventana de más de 1000 píxeles, usa el control de anchura del inspector (también con flechas, Inicio y Fin). Ampliar mapa desplaza el inspector debajo del lienzo; no elimina la selección ni oculta la evidencia. Restaurar vista lateral recupera la anchura elegida. En pantallas estrechas los paneles se apilan automáticamente. Los ajustes no se guardan y se restablecen al cerrar sesión. Validación de este incremento pendiente.
+En Explorar, con el mapa visual y una ventana de más de 1000 píxeles, usa el control de anchura del inspector (también con flechas, Inicio y Fin). Ampliar mapa desplaza el inspector debajo del lienzo; no elimina la selección ni oculta la evidencia. Restaurar vista lateral recupera la anchura elegida. En pantallas estrechas los paneles se apilan automáticamente. Los ajustes no se guardan y se restablecen al cerrar sesión. CI superada; aceptación independiente pendiente.
 
 ### Zoom y desplazamiento del mapa
 
-Usa el deslizador, los botones o Ctrl + rueda sobre el mapa para ajustar el tamaño entre 50% y 150% en pasos de 5 puntos. Arrastra el fondo con el ratón para desplazar el lienzo sin seleccionar tarjetas; el desplazamiento nativo y por teclado sigue disponible. Restablecer tamaño vuelve al 100% y al origen del desplazamiento. No modifica el inventario ni sus límites. Validación pendiente.
+Usa el deslizador, los botones o Ctrl + rueda sobre el mapa para ajustar el tamaño entre 50% y 150% en pasos de 5 puntos. Arrastra el fondo con el ratón para desplazar el lienzo sin seleccionar tarjetas; el desplazamiento nativo y por teclado sigue disponible. Restablecer tamaño vuelve al 100% y al origen del desplazamiento. No modifica el inventario ni sus límites. CI superada; aceptación independiente pendiente.
 
 ### Tema claro y oscuro
 
-El selector Tema de la cabecera permite cambiar entre claro y oscuro tanto en auditoría como en la configuración inicial. Los mapas mantienen sus fondos y colores de ramas para conservar la distinción de relaciones. El cambio no altera datos, selección, filtros ni permisos; es exclusivamente visual. La elección permanece en la página, no se almacena y vuelve a claro al recargar. CI y evaluación visual independiente pendientes.
+El selector Tema de la cabecera permite cambiar entre claro y oscuro tanto en auditoría como en la configuración inicial. Los mapas mantienen sus fondos y colores de ramas para conservar la distinción de relaciones. El cambio no altera datos, selección, filtros ni permisos; es exclusivamente visual. La elección permanece en la página, no se almacena y vuelve a claro al recargar. CI superada; evaluación visual independiente pendiente.
+
+### Resultado requerido para cerrar la evaluación L1
+
+Completa las secciones 5 y 6 con el checkout revisado que incluya el PR #37. Prueba también el tema oscuro, zoom, desplazamiento y anchura del inspector. Registra el SHA, sistema, versión de Python, resultado por tarea, comparación con Marketing, errores exactos sanitizados y verificación del manifiesto. Indica si el flujo es ahora comprensible sin guía o qué pasos siguen impidiendo su uso. No se presupone aceptación ni se requiere evaluar datos reales. Si las capturas no se generan, registra ese hecho; no sustituyas la comparación por los resultados de CI. La etapa de recuperación L2 permanece bloqueada hasta acordar sus límites de autorización, persistencia y aislamiento.
