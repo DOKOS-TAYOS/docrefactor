@@ -72,7 +72,8 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
       out.append(make("p",t("planPreflightCaution"),"sub"));
       const readiness=make("div","","plan-readiness");
       readiness.append(make("h3",t("planRemainingChecks")));
-      const summary=make("p",t("planSelected")+": "+inspection.selected_count+" · "+t("planHistoricalBytes")+": "+inspection.selected_logical_bytes.toLocaleString(),"sub");
+      const historicalBytes=inspection.selected_logical_bytes===null?t("plan_check_unverified"):BigInt(inspection.selected_logical_bytes).toLocaleString(document.documentElement.lang);
+      const summary=make("p",t("planSelected")+": "+inspection.selected_count+" · "+t("planHistoricalBytes")+": "+historicalBytes,"sub");
       readiness.append(summary);
       const checklist=make("ul","");
       for(const key of ["planGateIdentity","planGateRights","planGateDependencies","planGateStorage","planGateRecovery","planGateDryRun"])
@@ -205,7 +206,8 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
         if(result.status!=="blocked"||result.actionable_count!==0||result.dry_run_complete!==false||
            result.live_identity_verified!==false||result.effective_rights_verified!==false||
            result.complete_dependencies_verified!==false||result.storage_verified!==false||result.recovery_verified!==false||
-           !Number.isSafeInteger(result.selected_logical_bytes)||result.selected_logical_bytes<0||
+           (result.selected_logical_bytes!==null&&(typeof result.selected_logical_bytes!=="string"||
+             !/^(?:0|[1-9][0-9]*)$/.test(result.selected_logical_bytes)))||
            !Array.isArray(result.operations)||result.operations.length>128||result.selected_count!==result.operations.length||
            result.operations.some(item=>item.status!=="blocked"||!Array.isArray(item.blockers)||!item.blockers.length||
              item.blockers.length>32||item.blockers.some(code=>typeof code!=="string"||!/^[a-z_]{1,100}$/.test(code))))

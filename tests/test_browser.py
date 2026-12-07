@@ -16,7 +16,7 @@ from urllib.request import urlopen
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from playwright.sync_api import Page
+    from playwright.sync_api import Page, Route
 
 from docrefactor.demo import initialize
 from docrefactor.core import load_config
@@ -911,13 +911,34 @@ pattern=".secret"
             expect(page.locator("#plan-inspection-results")).to_contain_text("Historical move constraints")
             readiness = page.locator("#plan-inspection-results .plan-readiness")
             expect(readiness).to_contain_text("Conditions still unverified")
+            expect(readiness).to_contain_text("Historical selected bytes: 18")
             expect(readiness).to_contain_text("Verified recovery: Unverified")
             expect(readiness.locator("li")).to_have_count(6)
             expect(page.locator("#plan-inspection-results").get_by_role("columnheader", name="Blockers")).to_be_visible()
             expect(page.locator("#plan-inspection-results tbody li").first).to_be_visible()
             page.locator("#lang").select_option("es")
             expect(readiness).to_contain_text("Recuperación verificada: Sin verificar")
+            expect(readiness).to_contain_text("Bytes históricos seleccionados: 18")
             page.locator("#lang").select_option("en")
+
+            # Exercise the existing wire contract without manufacturing real storage evidence.
+            historical_bytes: str | None = None
+
+            def override_size(route: Route) -> None:
+                response = route.fetch()
+                report = response.json()
+                report["selected_logical_bytes"] = historical_bytes
+                route.fulfill(response=response, json=report)
+
+            page.route("**/api/plans/preflight", override_size)
+            page.locator("#plan-inspect").click()
+            expect(readiness).to_contain_text("Historical selected bytes: Unverified")
+            historical_bytes = "9007199254740993"
+            page.locator("#plan-inspect").click()
+            expect(readiness).to_contain_text("Historical selected bytes: 9,007,199,254,740,993")
+            page.unroute("**/api/plans/preflight", override_size)
+            page.locator("#plan-inspect").click()
+            expect(readiness).to_contain_text("Historical selected bytes: 18")
             page.locator("#root").select_option("1")
             expect(page.locator("#entries")).to_contain_text("other.txt")
             expect(page.locator("#plan-panel")).to_be_hidden()
@@ -928,7 +949,7 @@ pattern=".secret"
             expect(page.locator("#plan-selection-paths")).to_be_empty()
             expect(page.locator("#plan-selection-detail")).to_be_hidden()
             expect(page.locator("#plan-inspection-results")).to_be_empty()
-            self.assertEqual(dialogs, ["confirm", "confirm", "confirm", "confirm"])
+            self.assertEqual(dialogs, ["confirm"] * 7)
             self.assertEqual(outside, [])
 
     def test_structured_query_presentations_and_cleanup(self) -> None:

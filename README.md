@@ -797,3 +797,5 @@ U2/L3a: expose the existing blocked preflight's six global unverified conditions
 See [L2_GENERATED_RECOVERY_PROPOSAL.md](docs/L2_GENERATED_RECOVERY_PROPOSAL.md).
 
 PR #51 accepted at 2e6308d9029a94b88a3b17be424cc4828fd0de08 (CI 47853423527, 12/12; synthetic research 47853423563, 6/6), merged at 9a04415f4201d09fbdba2d08b23b0891d7393e05. Browser 146747850669 passed 21 tests including the classification shortcut and plan scope cleanup journey. No independent L1 acceptance or backup authorization.
+
+PR #52 initial head `38f95e2918d5177bbcd032233ddf50747b47da8f`: CI 47854411501 passed 11/12 jobs; browser 146751379372 passed 20/21 tests but blocked-plan inspection rendered empty. Synthetic research 47854411732 passed. The UI rejected the existing decimal-string/null byte-count contract. Corrected the validator and exact localized BigInt rendering (null remains explicitly unverified); extended the synthetic browser journey with the actual byte count, locale switch, null and a value above JavaScript's safe integer range. No backend contract or operation authority change. Fresh exact-head CI required; no local full suite execution claimed.
