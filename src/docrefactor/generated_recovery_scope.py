@@ -135,6 +135,8 @@ def observe_generated_workspace(workspace: int, manifest: GeneratedManifest,
         root_info = os.fstat(source)
         if directory_identity_digest(root_info) != bound["source_root"]:
             return NativeObservation(("generated_source_binding_changed",))
+        if root_info.st_dev != parent_info.st_dev:
+            return NativeObservation(("generated_source_device_changed",))
         mount = _mount_id(source)
         if mount == _mount_id(workspace):
             blockers.add("source_not_separate_mount")
