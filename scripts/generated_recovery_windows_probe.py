@@ -165,7 +165,9 @@ class Native:
         require(enabled <= 1, "unexpected_enabled_privilege")
 
     def launch(self, token: w.HANDLE, mode: str, workspace: Path, *, script: Path | None = None,
-               args: tuple[str, ...] = (), expected_exit: int = 0) -> None:
+               args: tuple[str, ...] = (), expected_exit: int = 0,
+               expect_watchdog: bool = False) -> None:
+        require(not expect_watchdog or mode in {"stall-backup", "stall-restore"}, "invalid_watchdog_case")
         command = c.create_unicode_buffer(subprocess.list2cmdline(
             [sys.executable, str(script or Path(__file__).resolve()), mode, str(workspace), *args]))
         start, process = Startup(), Process()
@@ -174,14 +176,21 @@ class Native:
                                          0, None, None, c.byref(start), c.byref(process))),
                 "restricted_process_unavailable")
         try:
-            status = self.wait(process.process, 120000)
+            status = self.wait(process.process, 10000 if expect_watchdog else 120000)
             if status != 0:
-                self.terminate(process.process, 1)
+                # A wait error is not successful watchdog evidence. Always
+                # terminate/reap before closing the process handle.
+                killed = self.terminate(process.process, 77)
                 require(self.wait(process.process, 10000) == 0, "worker_reap_failed")
-                raise RuntimeError("worker_watchdog")
+                result = w.DWORD()
+                require(status == 258 and bool(killed)
+                        and bool(self.exit_code(process.process, c.byref(result)))
+                        and result.value == 77, "worker_termination_unconfirmed")
+                require(expect_watchdog, "worker_watchdog")
+                return
             result = w.DWORD()
-            require(bool(self.exit_code(process.process, c.byref(result))) and result.value == expected_exit,
-                    "restricted_worker_failed")
+            require(not expect_watchdog and bool(self.exit_code(process.process, c.byref(result)))
+                    and result.value == expected_exit, "restricted_worker_failed")
         finally:
             self.close(process.thread)
             self.close(process.process)

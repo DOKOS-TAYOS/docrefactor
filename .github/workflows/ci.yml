@@ -395,6 +395,90 @@ jobs:
               )
             done
           done
+          for phase in backup restore; do
+            (
+              workspace="$(mktemp -d "$RUNNER_TEMP/docrefactor-l2b-XXXXXXXX")"
+              run_recovery prepare "$workspace"
+              sudo mount --bind "$workspace/source" "$workspace/source"
+              trap 'sudo umount "$workspace/source"' EXIT
+              sudo mount -o remount,bind,ro "$workspace/source"
+              approval="$(run_recovery preview "$workspace")"
+              if [ "$phase" = backup ]; then
+                run_recovery watchdog-backup "$workspace" "$approval"
+                test -f "$workspace/backup/data-00.bin"
+                test ! -e "$workspace/backup/complete.json"
+                refuse verify-backup "$workspace" "$zero"
+                refuse restore-preview "$workspace" "$zero"
+                test ! -e "$workspace/restore"
+              else
+                anchor="$(run_recovery backup "$workspace" "$approval")"
+                reviewed="$(run_recovery restore-preview "$workspace" "$anchor")"
+                run_recovery watchdog-restore "$workspace" "$anchor" "$reviewed"
+                test -d "$workspace/restore"
+                test ! -e "$workspace/restore/restored.json"
+                refuse restore "$workspace" "$anchor" "$reviewed"
+                run_recovery verify-backup "$workspace" "$anchor"
+              fi
+            )
+          done
+          (
+            workspace="$(mktemp -d "$RUNNER_TEMP/docrefactor-l2b-XXXXXXXX")"
+            run_recovery prepare "$workspace"
+            sudo mount --bind "$workspace/source" "$workspace/source"
+            trap 'sudo umount "$workspace/source"' EXIT
+            sudo mount -o remount,bind,ro "$workspace/source"
+            approval="$(run_recovery preview "$workspace")"
+            anchor="$(run_recovery backup "$workspace" "$approval")"
+            reviewed="$(run_recovery restore-preview "$workspace" "$anchor")"
+            rc=0
+            run_recovery fault-restore-metadata "$workspace" "$anchor" "$reviewed" || rc=$?
+            test "$rc" -eq 76
+            test -d "$workspace/restore"
+            test ! -e "$workspace/restore/restored.json"
+            refuse restore "$workspace" "$anchor" "$reviewed"
+            run_recovery verify-backup "$workspace" "$anchor"
+            echo "L2b Linux metadata reconstruction denial preserved verified backup"
+          )
+          # Use a fixed-size, disposable local filesystem rather than filling
+          # the runner disk. Only the existing external mount controller is
+          # privileged. Retain the bounded image and its contents after unmount.
+          for phase in backup restore; do
+            (
+              image="$(mktemp "$RUNNER_TEMP/docrefactor-l2b-volume-XXXXXXXX.img")"
+              mountpoint="$(mktemp -d "$RUNNER_TEMP/docrefactor-l2b-volume-XXXXXXXX")"
+              truncate -s 16M "$image"
+              mkfs.ext4 -q -F -m 0 "$image"
+              sudo mount -o loop,nodev,nosuid,noexec "$image" "$mountpoint"
+              trap 'sudo umount "$mountpoint"' EXIT
+              sudo install -d -m 0700 -o "$(id -u)" -g "$(id -g)" "$mountpoint/fixtures"
+              export RUNNER_TEMP="$mountpoint/fixtures"
+              workspace="$(mktemp -d "$RUNNER_TEMP/docrefactor-l2b-XXXXXXXX")"
+              run_recovery prepare "$workspace"
+              sudo mount --bind "$workspace/source" "$workspace/source"
+              trap 'sudo umount "$workspace/source"; sudo umount "$mountpoint"' EXIT
+              sudo mount -o remount,bind,ro "$workspace/source"
+              approval="$(run_recovery preview "$workspace")"
+              if [ "$phase" = restore ]; then
+                anchor="$(run_recovery backup "$workspace" "$approval")"
+                reviewed="$(run_recovery restore-preview "$workspace" "$anchor")"
+              fi
+              # Ballast is confined to this 16 MiB image, outside the
+              # workspace. No arbitrary volume or free-space exhaustion.
+              python -c 'import os,sys; p=sys.argv[1]; s=os.statvfs(p); n=s.f_bavail*s.f_frsize-512*1024; assert 0<n<=16*1024**2; fd=os.open(os.path.join(p,"ballast.bin"),os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600); os.posix_fallocate(fd,0,n); os.fsync(fd); os.close(fd); s=os.statvfs(p); assert s.f_bavail*s.f_frsize<=512*1024' "$RUNNER_TEMP"
+              rc=0
+              if [ "$phase" = backup ]; then
+                result="$(run_recovery backup "$workspace" "$approval" 2>&1)" || rc=$?
+                test ! -e "$workspace/backup"
+              else
+                result="$(run_recovery restore "$workspace" "$anchor" "$reviewed" 2>&1)" || rc=$?
+                test ! -e "$workspace/restore"
+                run_recovery verify-backup "$workspace" "$anchor"
+              fi
+              test "$rc" -eq 1
+              test "$result" = "L2b fixed recovery refused: destination_capacity_insufficient"
+              echo "L2b Linux native bounded-volume capacity refusal: $phase"
+            )
+          done
           (
             export DOCREFACTOR_L2_BOUNDARY=1
             workspace="$(mktemp -d "$RUNNER_TEMP/docrefactor-l2b-XXXXXXXX")"

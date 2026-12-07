@@ -385,6 +385,7 @@ def observe_backup(native: Native, stack: ExitStack, workspace: Path,
     native.require_dacl(reserved, private_file_dacl(sid))
     size = reserve_size(workspace, manifest)
     allocated = allocation(native, reserved, size)
+    native.streams(target / "reservation.bin", size)
     files, handles = [], {}
     known = fixture()
     for i, entry in enumerate(manifest.entries):
@@ -436,6 +437,9 @@ def backup(native: Native, workspace: Path, approval: str, sid: str, interrupt: 
                        entry.expected_sha256, deadline)
             require(revision(native, sources[entry.relative_path]) == entry.source_revision,
                     "source_revision_changed")
+            if interrupt == "stall" and i == 0:
+                time.sleep(120)
+                raise RuntimeError("watchdog_not_enforced")
             if interrupt == "during-copy" and i == 0:
                 os._exit(73)
         _, after, after_meta = source_context(native, workspace, stack, sid)
@@ -490,12 +494,14 @@ def restore_approval(anchor: str, record: dict[str, object]) -> str:
 
 
 def restore(native: Native, workspace: Path, anchor: str, approval: str,
-            sid: str, interrupt: bool) -> None:
+            sid: str, interrupt: bool, *, stall: bool = False) -> None:
     deadline = time.monotonic() + PHASE_SECONDS
     require(not os.path.lexists(workspace / "restore"), "restore_destination_exists")
     with ExitStack() as stack:
         manifest, data, record = verified(native, stack, workspace, anchor, sid)
         require(restore_approval(anchor, record) == approval, "restore_approval_changed")
+        require(shutil.disk_usage(workspace).free >= reserve_size(workspace, manifest) // 2,
+                "capacity_insufficient")
         target = workspace / "restore"
         volume = record["workspace"][0]
         dirs = {"": create_dir(native, stack, target, sid, volume)}
@@ -519,6 +525,9 @@ def restore(native: Native, workspace: Path, anchor: str, approval: str,
             actual = native.compare_fixture(check, target / path, *known[path])
             require(list(actual[:3]) == output_id and metadata(native, check) == meta,
                     "restore_native_mismatch")
+            if stall and i == 0:
+                time.sleep(120)
+                raise RuntimeError("watchdog_not_enforced")
             if interrupt and i == 0:
                 os._exit(73)
         tree_dirs(native, stack, target, volume, set(known))
@@ -541,12 +550,21 @@ def worker(native: Native, mode: str, workspace: Path, args: list[str]) -> None:
             prepare(native, workspace, sid, extra_stream=mode == "prepare-ads",
                     hardlink=mode == "prepare-hardlink")
         elif mode in ("backup", "interrupt-backup", "interrupt-publication",
-                      "interrupt-after-publication") and len(args) == 1:
+                      "interrupt-after-publication", "stall-backup") and len(args) == 1:
             prove_sacl_access_denied(native, workspace)
             interrupts = {"interrupt-backup": "during-copy",
                           "interrupt-publication": "before-publication",
-                          "interrupt-after-publication": "after-publication"}
+                          "interrupt-after-publication": "after-publication", "stall-backup": "stall"}
             backup(native, workspace, args[0], sid, interrupts.get(mode))
+        elif mode == "fault-restore-metadata" and len(args) == 2:
+            with patch.object(native, "set_time", return_value=False) as fault:
+                try:
+                    restore(native, workspace, args[0], args[1], sid, False)
+                except RuntimeError as exc:
+                    require(str(exc) == "restore_timestamp_failed" and fault.call_count == 1,
+                            "unexpected_metadata_fault")
+                    raise InjectedStreamFailure("metadata") from exc
+            raise RuntimeError("expected_metadata_fault_not_observed")
         elif mode.startswith(("fault-backup-", "fault-restore-")):
             _, phase, fault = mode.split("-", 2)
             require(fault in {"short-write", "flush", "timeout"}, "invalid_fault")
@@ -561,8 +579,9 @@ def worker(native: Native, mode: str, workspace: Path, args: list[str]) -> None:
             raise RuntimeError("expected_stream_fault_not_observed")
         elif mode == "verify" and len(args) == 1:
             verified(native, stack, workspace, args[0], sid)
-        elif mode in ("restore", "interrupt-restore") and len(args) == 2:
-            restore(native, workspace, args[0], args[1], sid, mode == "interrupt-restore")
+        elif mode in ("restore", "interrupt-restore", "stall-restore") and len(args) == 2:
+            restore(native, workspace, args[0], args[1], sid, mode == "interrupt-restore",
+                    stall=mode == "stall-restore")
         else:
             raise RuntimeError("invalid_invocation")
 
@@ -588,7 +607,8 @@ def parent(native: Native) -> None:
         for phase in ("complete", "interrupt-backup", "interrupt-restore", "unsupported-stream",
                       "interrupt-publication", "interrupt-after-publication", "hardlink",
                       "manifest-change", "directory-dacl-change", "data-dacl-change",
-                      "target-conflict", "boundary", *faults):
+                      "target-conflict", "stale-review", "stall-backup", "stall-restore",
+                      "fault-restore-metadata", "boundary", *faults):
             boundary = phase == "boundary"
             os.environ["DOCREFACTOR_L2_BOUNDARY"] = "1" if boundary else "0"
             known = fixture()
@@ -597,9 +617,9 @@ def parent(native: Native) -> None:
                 folder = native.handle(scenario, workspace, READ_CONTROL | WRITE_DAC, directory=True)
                 native.dacl(folder, private_dacl(sid))
 
-                def run(mode: str, *args: str, exit_code: int = 0) -> None:
+                def run(mode: str, *args: str, exit_code: int = 0, watchdog: bool = False) -> None:
                     native.launch(restricted, mode, workspace, script=SCRIPT,
-                                  args=args, expected_exit=exit_code)
+                                  args=args, expected_exit=exit_code, expect_watchdog=watchdog)
 
                 if phase == "hardlink":
                     run("prepare-hardlink")
@@ -629,11 +649,41 @@ def parent(native: Native) -> None:
                     print("L2b Windows additional stream refused before backup")
                     continue
                 run("prepare")
+                if phase == "stale-review":
+                    with ExitStack() as check:
+                        _, prior, _ = source_context(native, workspace, check, sid)
+                    # Preserve the old synthetic tree in a separately private
+                    # controller-owned sibling; prepare a new exact tree under
+                    # the original approved root name, not a byte mutation.
+                    holding = Path(tempfile.mkdtemp(prefix="docrefactor-l2b-win-", dir=root))
+                    with ExitStack() as hold:
+                        fd = native.handle(hold, holding, READ_CONTROL | WRITE_DAC, directory=True)
+                        native.dacl(fd, private_dacl(sid))
+                        native.require_dacl(fd, private_dacl(sid))
+                        (workspace / "source").rename(holding / "source")
+                    run("prepare")
+                    with ExitStack() as check:
+                        _, current, _ = source_context(native, workspace, check, sid)
+                        require(current.digest != prior.digest, "stale_manifest_not_detected")
+                        run("backup", prior.digest, exit_code=1)
+                        require(not (workspace / "backup").exists(), "stale_approval_created_output")
+                    print("L2b Windows replacement source identity invalidated approval")
+                    continue
                 with ExitStack() as source_locks:
                     sources, manifest, meta = source_context(native, workspace, source_locks, sid)
                     expected = {p: native.compare_fixture(fd, workspace / "source" / p, *known[p])
                                 for p, fd in sources.items()}
                     approval = manifest.digest
+                    if phase == "stall-backup":
+                        run(phase, approval, watchdog=True)
+                        require((workspace / "backup" / "data-00.bin").is_file()
+                                and not (workspace / "backup" / "complete.json").exists(),
+                                "watchdog_backup_incomplete_not_observed")
+                        run("verify", zero, exit_code=1)
+                        run("restore", zero, zero, exit_code=1)
+                        require(not (workspace / "restore").exists(), "watchdog_created_restore")
+                        print("L2b Windows external watchdog killed and reaped incomplete backup")
+                        continue
                     if phase.startswith("fault-backup-"):
                         run(phase, approval, exit_code=76)
                         require((workspace / "backup" / "data-01.bin").is_file()
@@ -724,6 +774,16 @@ def parent(native: Native) -> None:
                             "restore_conflict_modified")
                     run("verify", anchor)
                     print("L2b Windows intervening restore target preserved")
+                    continue
+                if phase in ("stall-restore", "fault-restore-metadata"):
+                    run(phase, anchor, reviewed, watchdog=phase == "stall-restore",
+                        exit_code=76 if phase == "fault-restore-metadata" else 0)
+                    require((workspace / "restore").is_dir()
+                            and not (workspace / "restore" / "restored.json").exists(),
+                            "restore_failure_incomplete_not_observed")
+                    run("restore", anchor, reviewed, exit_code=1)
+                    run("verify", anchor)
+                    print("L2b Windows " + phase + " incomplete restore verified")
                     continue
                 if phase.startswith("fault-restore-"):
                     run(phase, anchor, reviewed, exit_code=76)
