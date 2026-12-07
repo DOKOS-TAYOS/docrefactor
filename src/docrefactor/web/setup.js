@@ -4,6 +4,8 @@ const words = {
   en:{title:"DocRefactor setup",signIn:"Setup sign in",token:"Setup token",selection:"New workspace",logout:"Sign out",hint:"Only launch-authorized folders can be selected. This is a new independent workspace, not a way to bypass existing policies. Use trusted prepared copies only.",roots:"Choose source folders in launch order",preview:"Preview selection",review:"Review exact selection",limitations:"Directory observations only. Effective permissions, local filesystem and read-only mounts are not verified. No inventory or documents are read.",confirm:"I authorize creating only this new configuration.",create:"Create workspace",complete:"Configuration created. Stop this setup process and explicitly launch the audit server with the new configuration and a separate audit token.",footer:"Restricted development preview. No source changes, cloud calls or policy migration.",depth:"Maximum depth",entries:"Maximum entries",completed:"Setup already completed. Stop this process."},
   es:{title:"Configuración de DocRefactor",signIn:"Acceder a la configuración",token:"Token de configuración",selection:"Nuevo espacio de trabajo",logout:"Cerrar sesión",hint:"Solo pueden seleccionarse carpetas autorizadas al iniciar el proceso. Es un nuevo espacio independiente, no una forma de eludir políticas existentes. Usa únicamente copias preparadas de confianza.",roots:"Selecciona orígenes en el orden de inicio",preview:"Previsualizar selección",review:"Revisar selección exacta",limitations:"Solo observaciones de directorios. No se verifican permisos efectivos, sistema de archivos local ni montaje de solo lectura. No se leen inventarios ni documentos.",confirm:"Autorizo crear únicamente esta nueva configuración.",create:"Crear espacio de trabajo",complete:"Configuración creada. Detén este proceso e inicia explícitamente el servidor de auditoría con la nueva configuración y otro token.",footer:"Vista previa de desarrollo restringida. Sin cambios en orígenes, llamadas a la nube ni migración de políticas.",depth:"Profundidad máxima",entries:"Elementos máximos",completed:"Configuración ya completada. Detén este proceso."}
 };
+Object.assign(words.en,{themeLabel:"Theme",themeLight:"Light",themeDark:"Dark"});
+Object.assign(words.es,{themeLabel:"Tema",themeLight:"Claro",themeDark:"Oscuro"});
 let lang="en", csrf="", epoch=0, busy=false, options=null, proposal=null, completed=false;
 const t = key => words[lang][key];
 function message(value){$("message").textContent=value;}
@@ -59,6 +61,9 @@ async function load(){
   if(completed)message(t("completed"));
   controls();
 }
+$("theme").addEventListener("change",()=>{document.documentElement.dataset.theme=$("theme").value==="dark"?"dark":"light";});
+$("theme").value="light";
+document.documentElement.dataset.theme="light";
 $("lang").addEventListener("change",()=>{
   lang=$("lang").value;document.documentElement.lang=lang;
   document.querySelectorAll("[data-t]").forEach(node=>node.textContent=t(node.dataset.t));

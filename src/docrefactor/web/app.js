@@ -473,6 +473,9 @@ $("policy-approve").addEventListener("click",()=>run(approvePolicy));
 $("compare-form").addEventListener("submit",event=>{event.preventDefault();run(()=>loadComparison(true));});
 $("compare-form").addEventListener("change",clearComparison);
 $("compare-more").addEventListener("click",()=>run(()=>loadComparison(false)));
+$("theme").addEventListener("change",()=>{document.documentElement.dataset.theme=$("theme").value==="dark"?"dark":"light";});
+$("theme").value="light";
+document.documentElement.dataset.theme="light";
 $("lang").addEventListener("change",()=>{lang=$("lang").value;translate();});
 $("login-form").addEventListener("submit",event=>{
   event.preventDefault();
