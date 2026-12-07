@@ -1,0 +1,59 @@
+# L2 source-content recovery acceptance design
+
+**Status:** proposed acceptance design only, 2026-12-07. Not a capability specification approved for implementation, authorization to retain source bytes, or evidence that these tests pass.
+
+Related: [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md), [FUTURE_SECURITY_CONTRACTS.md](FUTURE_SECURITY_CONTRACTS.md), [NATIVE_PATH_AND_ACL_CAPABILITIES.md](NATIVE_PATH_AND_ACL_CAPABILITIES.md), [STATE_RECOVERY_AND_RETENTION.md](STATE_RECOVERY_AND_RETENTION.md), [PLACEMENT_CONTRACT.md](PLACEMENT_CONTRACT.md).
+
+## 1. Boundary and prerequisite decisions
+
+L1 independent operator acceptance remains open. This design does not advance L2 execution. Existing SQLite backups preserve application state, not source bytes or native source-file metadata. The fixed fictional recovery rehearsal proves a particular byte backup and observation-preserving move/inverse, not arbitrary restoration or preservation of effective rights.
+
+Before implementing any source-content backup interface, obtain explicit maintainer agreement on all of the following: generated-only test scope; exact approved purpose and selected source revisions; permitted local persistence and separate private destination outside roots and application state; positive native read/create rights of the actual recovery principal; byte/count/time limits and free-space policy; retained metadata classes and platform-specific preservation requirements; retention authority and a distinct empty restore destination. No numerical limits or retention period are chosen by this document. No production, network filesystem, provider, untrusted concurrent filesystem or source mutation is included. No model or cloud transfer.
+
+For a proposed first supported profile, consider regular single-link files on a trusted static local filesystem, with independently enforced read-only source access. Reject unsupported metadata, ambiguous identities, aliases, incomplete preservation, unknown rights and unsupported durability rather than silently degrading. This profile requires separate approval and native acceptance on Windows and Linux.
+
+## 2. Candidate evidence model (design, not schema)
+
+A read-only admission preview would bind exact source root identity, scope/scan/policy and selected file/revision identities; approved purpose, actor/principal and rights observations; the independent backup and restoration destination identities and capabilities; permitted metadata classes, limits and retention policy; and freshness/predecessor. A canonical digest identifies the exact reviewed preview, not a signature, rights grant or substitute for native checks. Recompute and recheck all bindings before authorized persistence and before any restore. A modified selection, policy, identity, capacity or destination invalidates approval; require fresh review.
+
+The proposed completion evidence must distinguish incomplete, verified-backup and independently restored states. Record exact byte hashes and sizes, bounded manifest entries, necessary protected native metadata and native verification results, not raw content in logs. Metadata required to reconstruct a supported object must actually be recoverable in the private backup; security-observation digests alone cannot reconstruct ACLs. Hash agreement alone cannot establish provenance or authorization. Missing authenticated binding or trusted independent anchor prevents positive admission. No implicit approval replay, automatic cleanup or active-state replacement.
+
+For an authorized backup, future implementation would use exclusively created private destinations, stable checked handles, a bounded stream, repeated source identity/revision/metadata checks, and independently reread verification before publishing any success record. On ambiguous interruption, incomplete publication or failed verification, mark the candidate unusable; do not overwrite or automatically delete it. Define native durable commit and directory-entry guarantees separately; process-crash tests do not establish power-loss safety.
+
+Restoration would write only into a new isolated, explicitly approved destination; never the original source or an existing file. Revalidate backup integrity, authority and metadata capability before opening any output. Verify restored bytes and all required native metadata against independent expected evidence. Failure of any required class blocks acceptance; a verified restoration is not permission for L3.
+
+## 3. Admission and restoration test design
+
+All fixtures must be generated locally from known bytes and independently recorded metadata. Run the approved future implementation on native Windows and Linux. Platform-specific unsupported cases must return explicit blockers, not silently pass. No tests here have been implemented or executed.
+
+| ID | Generated case / injected condition | Required result |
+|---|---|---|
+| L2-A01 | Single regular file; explicit exact approval; private new destinations; stable source and supported metadata | Positive candidate only after all native and policy checks; independently verify bytes and metadata, not just self-reported status. |
+| L2-A02 | Missing purpose, read authority, persistence grant, retention policy or actual-principal evidence | Block before persistence; no output file or directory created by operation. |
+| L2-A03 | Changed scan, policy denial, revision, selection, principal or destination binding after preview | Reject stale approval; no new write; require fresh exact preview. |
+| L2-A04 | Source alias, hardlink, junction/reparse, symlink, foreign device, ambiguous same-device alias or path escape | Abstain; never traverse or retain unapproved bytes. |
+| L2-A05 | Backup destination inside any source/state, synchronized or nonprivate destination, overlap with restore destination, alias or preexisting target | Reject unsupported or ambiguous destination; no overwrite. |
+| L2-A06 | Native denial, changed security descriptor/ACL, unsupported streams/xattrs/metadata, incomplete effective-right evidence | Block; distinguish unsupported from denied. No positive grant from historical observations. |
+| L2-A07 | Selected size/count exceeds explicit budget, insufficient space, timeout, arithmetic overflow or changed file size | Refuse or mark incomplete; never report verified success. |
+| L2-B01 | Source revision/identity changes during a read or after opening handle | Stop and invalidate candidate; no usable manifest. Original source never modified by recovery code. |
+| L2-B02 | Interrupted stream, short write, failed flush or process termination before completion | No usable verified record; preserve incomplete output privately for explicit maintenance decision. |
+| L2-B03 | Fault between verified bytes, manifest publication and durable completion; restart with missing/ambiguous record | Independently reconcile; no automatic retry or positive claim; no cleanup by default. |
+| L2-B04 | Modify/truncate/replace bytes, metadata, manifest, trusted binding or directory after completion | Reject verification/restore; detect corruption and invalid authority separately. |
+| L2-R01 | Authorized restore from independently verified complete backup to a new isolated directory | Exact byte/size and required native metadata match; original source, application state and backup unchanged. |
+| L2-R02 | Restore destination preexists or appears between preview and creation, ancestor identity changes, or destination is aliased | Block; preserve intervening files and do not overwrite. |
+| L2-R03 | Native metadata restoration denied or unsupported (owner/group/mode/ACL or other required class) | No accepted restoration; report exact missing class without sensitive identifiers. |
+| L2-R04 | Interrupt restore before bytes, metadata or final verification; repeat after restart | No accepted restoration or blind retry; preserve ambiguous outputs for human decision. |
+| L2-R05 | Restored data matches hash but not required metadata or vice versa | Fail independent verification; no L3 admission. |
+| L2-R06 | Attempt to restore to original source or activate a recovered SQLite database | Reject; neither operation is part of L2. |
+| L2-T01 | Attempt automatic expiration/deletion, including last usable backup or legal-hold unknown | Reject; separate retention approval and dependency/recovery checks required. |
+| L2-P01 | Inspect diagnostics, process arguments, network requests and logs on all success/failure paths | No raw source bytes, secrets, private ACL/principal identifiers or external traffic in logs or network. |
+
+## 4. Native evidence and acceptance record
+
+Linux: independently compare regular-file bytes, UID/GID, mode and access ACL when supported; explicitly classify other native metadata (timestamps, extended attributes, security labels, file flags, sparse layout and links) as required or unsupported before admission. Windows: independently compare bytes, owner/group/DACL and applicable file attributes/timestamps; classify SACL, integrity labels, alternate streams, EFS, compression and reparse/link semantics before admission. Do not equate POSIX mode or DACL observations with complete effective authorization. Do not grant privileges to make a failing test pass. Test actual native denied and changed metadata cases under non-elevated principals. Both platforms require a separately defined durability boundary.
+
+Record exact commit, OS/filesystem, Python, actual principal class (not private identifiers), test IDs, observed outcome, failure injection point, manifest integrity, independent source-before/after and restored-byte/metadata verification, and omitted/unsupported classes. A test skipped because of unsupported native capabilities is not positive acceptance for that profile. Do not retain generated backup artifacts in CI by default. L2 completion needs independently witnessed successful isolated restoration within the agreed profile, with all mandatory negative cases passing and no source mutation. L3 still requires its own separate operation approval and executor rights, dependency, target and recovery evidence.
+
+## 5. Next decision
+
+First obtain the renewed L1 operator report. Then agree the exact generated-only recovery profile and persistence/retention/isolation boundary before implementation. This document deliberately adds no CLI, API, database table, dependency, write path or permission.
