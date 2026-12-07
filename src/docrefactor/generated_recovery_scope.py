@@ -18,6 +18,8 @@ from .generated_recovery import (
     source_revision_digest,
 )
 
+from .generated_recovery_metadata import observe_linux_metadata
+
 # Conservative preliminary allocation allowance, not a reservation or a
 # guarantee of available space in the presence of quotas or other processes.
 METADATA_ALLOWANCE = 1024 * 1024
@@ -86,7 +88,9 @@ def _observe_entry(source: int, mount: int, entry: object) -> tuple[str, ...]:
         if (not _same_mount(read_fd, root_stat, mount)
                 or source_revision_digest(os.fstat(read_fd)) != source_revision_digest(info)):
             return ("source_handle_identity_changed",)
-        return observe_source_handle(read_fd, entry).blockers
+        blockers = observe_source_handle(read_fd, entry).blockers
+        metadata = observe_linux_metadata(read_fd)
+        return blockers + metadata.blockers
     except (OSError, ValueError, OverflowError):
         return ("source_scoped_open_unavailable",)
     finally:
