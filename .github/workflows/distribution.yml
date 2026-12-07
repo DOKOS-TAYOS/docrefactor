@@ -1,6 +1,7 @@
 name: Distribution and scale
 on:
   push:
+    branches: [main]
     paths:
       - '.github/workflows/distribution.yml'
       - 'pyproject.toml'
@@ -13,6 +14,10 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   installed-preview:
     strategy:
