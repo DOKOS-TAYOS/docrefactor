@@ -793,7 +793,7 @@ def parent(native: Native, capacity_phase: str | None = None) -> None:
         phases = ("complete", "interrupt-backup", "interrupt-restore", "unsupported-stream",
                       "interrupt-publication", "interrupt-after-publication", "hardlink",
                       "manifest-change", "directory-dacl-change", "data-dacl-change",
-                      "target-conflict", "stale-review", "stall-backup", "stall-restore",
+                      "target-conflict", "state-conflict", "stale-review", "stall-backup", "stall-restore",
                       "fault-restore-metadata", "boundary", *faults)
         if capacity_phase is not None:
             bounded_capacity_root(native, root)
@@ -979,6 +979,19 @@ def parent(native: Native, capacity_phase: str | None = None) -> None:
                     require(not (workspace / "restore").exists(), "changed_backup_created_restore")
                     print("L2b Windows " + phase + " refused before restore")
                     continue
+                if phase == "state-conflict":
+                    target = workspace / "state"
+                    target.mkdir()
+                    marker = target / "marker.txt"
+                    marker.write_bytes(b"fictional state marker")
+                    run("verify", anchor, exit_code=1)
+                    run("restore", anchor, reviewed, exit_code=1)
+                    require(not (workspace / "restore").exists()
+                            and marker.read_bytes() == b"fictional state marker"
+                            and {p.name for p in target.iterdir()} == {marker.name},
+                            "state_conflict_modified")
+                    print("L2b Windows state presence refused; marker preserved")
+                    continue
                 if phase == "target-conflict":
                     target = workspace / "restore"
                     target.mkdir()
@@ -1060,6 +1073,31 @@ def parent(native: Native, capacity_phase: str | None = None) -> None:
                 if boundary:
                     print("L2b Windows boundary recovery: 32 files, 64 MiB total, 16 MiB per file, source absent")
                 else:
+                    # Only the normal generated restore reaches this negative case.
+                    # Retain the original restored file in a new private sibling.
+                    holding = workspace / "mismatch-holding"
+                    path = "fictional.txt"
+                    data, created, modified = known[path]
+                    dest = workspace / "restore" / path
+                    with ExitStack() as mutation:
+                        create_dir(native, mutation, holding, sid, expected_record["workspace"][0])
+                        dest.rename(holding / path)
+                        replacement = new_private_file(native, mutation, dest, sid)
+                        native.write_fixture(replacement, data, created, modified + 10_000_000)
+                        native.dacl(replacement, readonly_dacl(sid))
+                    with ExitStack() as check:
+                        retained = native.handle(check, holding / path, READ)
+                        native.compare_fixture(retained, holding / path, *known[path])
+                        changed = native.handle(check, dest, READ)
+                        try:
+                            native.compare_fixture(changed, dest, *known[path])
+                        except RuntimeError as exc:
+                            require(str(exc) == "fixture_metadata_changed",
+                                    "unexpected_independent_metadata_refusal")
+                        else:
+                            raise RuntimeError("independent_metadata_mismatch_not_detected")
+                    run("verify", anchor)
+                    print("L2b Windows independent restored metadata mismatch refused with unchanged bytes")
                     with (workspace / "backup" / "data-02.bin").open("r+b") as output:
                         output.write(b"X")
                         output.flush()
