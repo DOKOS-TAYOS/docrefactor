@@ -156,6 +156,11 @@ class PlanTests(unittest.TestCase):
         check = plans.preflight(self.cfg, saved["revision_digest"], confirmed=True)
         self.assertIn("empty/project-b-report.txt", [item["target_path"] for item in check["operations"]])
         self.assertEqual(check["actionable_count"], 0)
+        graph = check["historical_move_graph"]
+        self.assertEqual(graph["status"], "hypothetical_order")
+        self.assertEqual(len(graph["layers"]), 1)
+        self.assertEqual(set(graph["layers"][0]), {op["item_id"] for op in check["operations"]})
+        self.assertFalse(graph["execution_authorized"])
         self.assertEqual(list((self.workspace / "copy/empty").iterdir()), [])
         for path, value in FIXTURE.items():
             self.assertEqual((self.workspace / "copy" / path).read_bytes(), value.encode("utf-8"))
@@ -257,6 +262,8 @@ class PlanTests(unittest.TestCase):
             plans.preflight(self.cfg, digest)
         result = plans.preflight(self.cfg, digest, confirmed=True)
         self.assertEqual(result["selected_count"], 4)
+        self.assertEqual(result["historical_move_graph"]["status"], "structural_conflict")
+        self.assertEqual(result["historical_move_graph"]["layers"], [])
         self.assertTrue(all(item["source_state"] == "matches_observation" and
                             item["target_state"] == "not_observed" for item in result["operations"]))
         self.assertTrue(all(item["portable_target_observation"] == "not_observed"

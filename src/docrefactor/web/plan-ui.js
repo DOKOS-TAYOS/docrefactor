@@ -70,12 +70,18 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
     const out=$("plan-inspection-results");out.replaceChildren();
     if(inspection){
       out.append(make("p",t("planPreflightCaution"),"sub"));
+      const graph=inspection.historical_move_graph,layers=new Map();
+      if(graph){
+        graph.layers.forEach((items,index)=>items.forEach(item=>layers.set(item,index+1)));
+        out.append(make("p",t("planMoveGraph")+": "+t("plan_graph_"+graph.status)+" · "+t("planGraphEdges")+": "+graph.edge_count+" · "+t("planGraphConflicts")+": "+graph.conflict_count+" · "+t("planGraphCycleItems")+": "+graph.cycle_count,"sub"));
+      }
       const table=document.createElement("table"),head=document.createElement("thead"),header=document.createElement("tr"),body=document.createElement("tbody");
       for(const key of ["planBefore","planAfter","planSourceCheck","planTargetCheck","planProcessAccess","planDependencyImpact"]){const th=make("th",t(key));th.scope="col";header.append(th);}
       head.append(header);table.append(head,body);
       for(const item of inspection.operations){
         const tr=document.createElement("tr");
         for(const value of [item.source_path,item.target_path,t("plan_check_"+item.source_state),t("plan_check_"+item.target_state)])tr.append(make("td",value,"context-text"));
+        if(layers.has(item.item_id))tr.lastElementChild.append(make("div",t("planGraphLayer")+": "+layers.get(item.item_id),"context-text"));
         if(item.portable_target_observation)tr.lastElementChild.append(make("div",t("planPortableTarget")+": "+t("plan_portable_"+item.portable_target_observation),"context-text"));
         const access=item.process_access||{status:"not_evaluated"},cell=document.createElement("td");
         cell.append(make("p",t("plan_access_"+access.status),"context-text"));
