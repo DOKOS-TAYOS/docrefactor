@@ -590,6 +590,24 @@ jobs:
                   test ! -e "$host_workspace/backup"
                   echo "L2b Linux foreign-device nested mount refused before backup"
                 )
+                # Bind the actual complete generated source tree from the image,
+                # not an empty placeholder; refuse the root device itself.
+                (
+                  export RUNNER_TEMP="$(dirname "$image")"
+                  host_workspace="$(mktemp -d "$RUNNER_TEMP/docrefactor-l2b-XXXXXXXX")"
+                  mkdir -m 700 "$host_workspace/source"
+                  sudo mount --bind "$workspace/source" "$host_workspace/source"
+                  trap 'sudo umount "$host_workspace/source"' EXIT
+                  sudo mount -o remount,bind,ro "$host_workspace/source"
+                  test "$(stat -c %d "$host_workspace")" != "$(stat -c %d "$host_workspace/source")"
+                  rc=0
+                  result="$(run_recovery preview "$host_workspace" 2>&1)" || rc=$?
+                  test "$rc" -eq 1
+                  test "$result" = "L2b fixed recovery refused: source_device_changed"
+                  refuse backup "$host_workspace" "$zero"
+                  test ! -e "$host_workspace/backup"
+                  echo "L2b Linux foreign-device source root refused before backup"
+                )
               fi
               approval="$(run_recovery preview "$workspace")"
               if [ "$phase" = restore ]; then
@@ -645,6 +663,27 @@ jobs:
             refuse backup "$workspace" "$zero"
             test ! -e "$workspace/backup"
             echo "L2b Linux additional xattr refused before backup"
+          )
+          # Same logical length but physically sparse unsupported fixture.
+          (
+            workspace="$(mktemp -d "$RUNNER_TEMP/docrefactor-l2b-XXXXXXXX")"
+            run_recovery prepare "$workspace"
+            file="$workspace/source/nested/a/b/c/d/e/f/deep.bin"
+            size="$(stat -c %s "$file")"
+            truncate -s 0 "$file"
+            truncate -s "$size" "$file"
+            test "$(stat -c %s "$file")" -eq "$size"
+            test "$(( $(stat -c %b "$file") * 512 ))" -lt "$size"
+            sudo mount --bind "$workspace/source" "$workspace/source"
+            trap 'sudo umount "$workspace/source"' EXIT
+            sudo mount -o remount,bind,ro "$workspace/source"
+            rc=0
+            result="$(run_recovery preview "$workspace" 2>&1)" || rc=$?
+            test "$rc" -eq 1
+            test "$result" = "L2b fixed recovery refused: source_metadata_unconfirmed"
+            refuse backup "$workspace" "$zero"
+            test ! -e "$workspace/backup"
+            echo "L2b Linux sparse file refused before backup"
           )
 
 
