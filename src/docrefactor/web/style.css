@@ -64,8 +64,6 @@ button[aria-pressed=true],button[aria-current=true]{background:var(--light);colo
 .explore-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,320px);gap:12px;align-items:start}
 .explore-main,#explore-inspector{min-width:0}.explore-modes{width:auto}.map-tools{display:flex;align-items:center;flex-wrap:wrap;gap:6px}.map-tools strong{margin-right:auto}.map-tools button{font-size:.8rem;padding:5px 8px}
 .map-canvas{--card-width:155px;--card-padding:10px;--card-font:.88rem;background:#17263d;color:#eef4fb;min-height:420px;height:clamp(420px,57vh,780px);overflow:auto;border:1px solid #334964;border-radius:9px;overscroll-behavior:contain}
-.map-canvas[data-scale=small]{--card-width:120px;--card-padding:7px;--card-font:.75rem}
-.map-canvas[data-scale=large]{--card-width:200px;--card-padding:13px;--card-font:1rem}
 #map-tree{min-width:max-content;display:flex;align-items:center;flex-direction:column;padding:22px 18px}
 .doc-map-origin{background:#244367;color:#fff;min-width:var(--card-width);max-width:320px;border:1px solid #88abc9;border-radius:9px;padding:var(--card-padding);display:grid;gap:4px;text-align:center;overflow-wrap:anywhere}
 .doc-map-origin small{font-size:.75rem;color:#dce9f7}
@@ -158,3 +156,30 @@ h2[tabindex="-1"]{scroll-margin-top:70px}.doc-map-card[aria-current=true]{font-w
   .focused-explore .explore-layout.map-expanded{grid-template-columns:minmax(0,1fr)}
   .focused-explore .map-expanded .map-canvas{height:clamp(420px,68vh,900px)}
 }
+
+/* Bounded local map magnification; DOM and observed edges stay unchanged. */
+.map-tools #map-zoom{width:100px;padding:0;accent-color:var(--accent)}
+#map-zoom-value{min-width:3.5em;font-variant-numeric:tabular-nums;color:var(--muted)}
+.map-navigation-hint{margin:5px 0 8px}
+.map-canvas{cursor:grab}.map-canvas.map-panning,.map-canvas.map-panning *{cursor:grabbing;user-select:none}
+.map-canvas[data-zoom="50"] #map-tree{zoom:0.5}
+.map-canvas[data-zoom="55"] #map-tree{zoom:0.55}
+.map-canvas[data-zoom="60"] #map-tree{zoom:0.6}
+.map-canvas[data-zoom="65"] #map-tree{zoom:0.65}
+.map-canvas[data-zoom="70"] #map-tree{zoom:0.7}
+.map-canvas[data-zoom="75"] #map-tree{zoom:0.75}
+.map-canvas[data-zoom="80"] #map-tree{zoom:0.8}
+.map-canvas[data-zoom="85"] #map-tree{zoom:0.85}
+.map-canvas[data-zoom="90"] #map-tree{zoom:0.9}
+.map-canvas[data-zoom="95"] #map-tree{zoom:0.95}
+.map-canvas[data-zoom="100"] #map-tree{zoom:1}
+.map-canvas[data-zoom="105"] #map-tree{zoom:1.05}
+.map-canvas[data-zoom="110"] #map-tree{zoom:1.1}
+.map-canvas[data-zoom="115"] #map-tree{zoom:1.15}
+.map-canvas[data-zoom="120"] #map-tree{zoom:1.2}
+.map-canvas[data-zoom="125"] #map-tree{zoom:1.25}
+.map-canvas[data-zoom="130"] #map-tree{zoom:1.3}
+.map-canvas[data-zoom="135"] #map-tree{zoom:1.35}
+.map-canvas[data-zoom="140"] #map-tree{zoom:1.4}
+.map-canvas[data-zoom="145"] #map-tree{zoom:1.45}
+.map-canvas[data-zoom="150"] #map-tree{zoom:1.5}
