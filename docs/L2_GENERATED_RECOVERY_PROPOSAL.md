@@ -1,6 +1,6 @@
 # L2b generated-only recovery proposal for explicit approval
 
-Status: proposed, not authorized. This narrows the next implementation and native experiments. It does not permit actual user-document backup, general CLI/API access, source mutation or L3 execution.
+Status: generated-only experiment profile explicitly approved by the maintainer on 2026-12-07; native admission and acceptance remain incomplete. This narrows the next implementation and native experiments. It does not permit actual user-document backup, general CLI/API access, source mutation or L3 execution.
 
 ## Proposed experiment boundary
 
@@ -26,4 +26,12 @@ Classify access time, status-change time, birth time, directory metadata, ACL in
 3. Implement separately confirmed isolated restore only from verified backup, with independent byte and required metadata comparison. Test R01–R06 and T01/P01, including denial, interrupted process, altered manifest and changed destination.
 4. Record native evidence for both platforms. Any unsupported or skipped mandatory capability blocks that platform. L1 independent acceptance remains required; no L3 or actual user-data grant from success here.
 
-Explicit maintainer approval is needed for this particular generated-only scope, limits, private persistence and retention profile before implementing generalized backup or running the experiment. Native metadata class details, actual OS principal and durability acceptance must be established before a positive result, not bypassed by that approval. Until then continue independent non-writing work. No new model or paid service is part of this proposal.
+Explicit maintainer approval of this particular generated-only scope, limits, private persistence and retention profile was received on 2026-12-07. Generalized backup of actual documents remains unauthorized. Native metadata class details, actual OS principal and durability acceptance must be established before a positive result, not bypassed by that approval. Proceed in bounded increments without bypassing the native evidence gates. No new model or paid service is part of this proposal.
+
+## L2b generated-only manifest and native prerequisite observations
+
+The maintainer explicitly approved the generated-only L2b proposal on 2026-12-07, including its scope, numerical limits, isolated private persistence and test-lifetime retention. This does not approve any real documents, source mutation, general CLI/API backup, L3 or release. PR #52 integrated at `4ee22ef00b7b9a24162486b5da01e3edb69b6f7c` after exact-head CI 47855860081 (12/12) and synthetic research 47855860034 (6/6); browser 146756510567 passed 21/21.
+
+First L2b increment: `generated_recovery.py` binds the approved count/size/depth/time limits, portable nonambiguous relative paths, independent expected fixture byte digests, source revision digests, exact opaque context and destination bindings to an immutable canonical manifest. Recompute the manifest for exact review binding; this is not authenticated authority. Linux checks actual pre-opened descriptors for regular single-link source, read-only handle and mount, revision, sparse/layout and additional xattr observations; private parent identity, native process create-access observation and absent fixed child. No source bytes read, no new output or persisted manifest, no API/CLI, no external traffic or dependencies. Native path provenance, disjointness, source mount setup, ACL reconstruction, file flags, capacity, durable publication and Windows native evidence remain open. Linux and Windows core tests exercise limits, changed bindings and explicit platform abstention; the Linux-specific cases use synthetic writable temporary directories and deliberately cannot positively admit them. No positive native acceptance or recovery success is claimed. Exact-head CI pending.
+
+Next: complete independently enforced generated-only source and destination scope/identity checks, bounded native metadata/rights/capacity observations and a non-elevated native experiment harness. Then implement exclusive backup streaming, durable incomplete/verified state and separately confirmed isolated restore per L2 acceptance design. No additional maintainer scope approval is needed for this specific approved profile; all native evidence and L1 gates still apply.
