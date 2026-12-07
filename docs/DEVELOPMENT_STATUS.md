@@ -637,3 +637,13 @@ U2: expose existing classification review queries as three explicit, localized q
 See [REMAINING_DELIVERABLES.md](REMAINING_DELIVERABLES.md) for the pilot critical path and capability-specific decisions.
 
 PR #50 accepted at 442b945430a5f69e3d4b4c3620b60de0b25e5916 (CI 47852457139, 12/12; synthetic research 47852457110, 6/6), merged at f6948cdcc8613fb5f3407b32c91ad046d0feac06. Linux 146744447165 and Windows 146744447029 discovered 451 core tests, passed all four semantic evaluator regressions and all six startup regressions after server-extra installation, closing the previous coverage gap. Browser 146744446990 passed 21 tests. No actual model predictions or independent holdout acceptance.
+
+## Recovery proposal and preflight readiness
+
+U2/L3a: expose the existing blocked preflight's six global unverified conditions and selected logical bytes in a localized summary, followed by every per-operation blocker already returned by the service. No new probes, permissions or source reads; reject unexpected positive global flags or invalid per-operation blocker arrays rather than displaying a misleading result. The selected logical bytes are historical, not storage capacity or backup size. The proposed L2 generated-only experiment is documented separately with explicit limits, private retention, platform metadata and acceptance sequence; not approved or implemented. Exact-head CI pending.
+
+See [L2_GENERATED_RECOVERY_PROPOSAL.md](L2_GENERATED_RECOVERY_PROPOSAL.md).
+
+PR #51 accepted at 2e6308d9029a94b88a3b17be424cc4828fd0de08 (CI 47853423527, 12/12; synthetic research 47853423563, 6/6), merged at 9a04415f4201d09fbdba2d08b23b0891d7393e05. Browser 146747850669 passed 21 tests including the classification shortcut and plan scope cleanup journey. No independent L1 acceptance or backup authorization.
+
+PR #52 initial head `38f95e2918d5177bbcd032233ddf50747b47da8f`: CI 47854411501 passed 11/12 jobs; browser 146751379372 passed 20/21 tests but blocked-plan inspection rendered empty. Synthetic research 47854411732 passed. The UI rejected the existing decimal-string/null byte-count contract. Corrected the validator and exact localized BigInt rendering (null remains explicitly unverified); extended the synthetic browser journey with the actual byte count, locale switch, null and a value above JavaScript's safe integer range. No backend contract or operation authority change. Fresh exact-head CI required; no local full suite execution claimed.

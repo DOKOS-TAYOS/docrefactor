@@ -235,3 +235,4 @@ section:has(#context-panel:not([hidden])) [data-start-for=context-panel],section
 .doc-map-card strong::before{content:"";display:inline-block;width:11px;height:9px;margin-right:6px;border:1px solid currentColor;border-radius:1px;vertical-align:baseline}
 .doc-map-card[data-kind=directory] strong::before{border-radius:2px;border-top-width:3px}
 .doc-map-card:not(:disabled):hover{filter:brightness(1.15);border-color:#fff}
+.plan-readiness{border:1px solid var(--line);border-radius:.5rem;padding:12px;margin:10px 0;background:var(--surface-muted)}.plan-readiness h3{margin:0 0 .4rem}.plan-readiness ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:4px 16px;padding-left:1.2rem;margin:.5rem 0 0}#plan-inspection-results td ul{margin:0;padding-left:1.1rem;min-width:145px}#plan-inspection-results td li{margin:0 0 .25rem}

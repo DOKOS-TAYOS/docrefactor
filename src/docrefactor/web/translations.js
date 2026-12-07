@@ -349,6 +349,34 @@ Object.assign(words.es,{
   askReviewTitle:"Revisión de clasificación",askReviewHint:"Requiere una taxonomía aprobada vigente. Las sugerencias no son categorías aprobadas.",
   askUnclassified:"Archivos sin clasificar",askFolderSuggestions:"Sugerencias por carpeta",askReferenceSuggestions:"Sugerencias por referencias"
 });
+Object.assign(words.en,{
+  planRemainingChecks:"Conditions still unverified",planHistoricalBytes:"Historical selected bytes",
+  planGateIdentity:"Live identity",planGateRights:"Effective move rights",planGateDependencies:"Complete dependencies",
+  planGateStorage:"Storage capacity",planGateRecovery:"Verified recovery",planGateDryRun:"Complete dry run",
+  plan_live_source_unverified:"Live source unverified",plan_live_target_unverified:"Live target unverified",
+  plan_portable_target_equivalent_name:"Equivalent destination name observed",plan_portable_target_occupied:"Destination occupied",
+  plan_portable_target_restricted:"Portable check restricted",plan_portable_target_limit:"Portable check limit reached",
+  plan_portable_target_unavailable_or_changed:"Portable check unavailable or changed",
+  plan_historical_outgoing_not_observed:"No saved outgoing reference observation",
+  plan_historical_outgoing_reference_not_evaluated:"Outgoing references not evaluated",
+  plan_historical_outgoing_reference_truncated:"Outgoing references truncated",
+  plan_historical_reference_relation_changed:"Historical reference relation changed",
+  plan_historical_outgoing_reference_unresolved:"Unresolved outgoing reference"
+});
+Object.assign(words.es,{
+  planRemainingChecks:"Condiciones aún sin verificar",planHistoricalBytes:"Bytes históricos seleccionados",
+  planGateIdentity:"Identidad en vivo",planGateRights:"Permisos efectivos de movimiento",planGateDependencies:"Dependencias completas",
+  planGateStorage:"Capacidad de almacenamiento",planGateRecovery:"Recuperación verificada",planGateDryRun:"Simulación completa",
+  plan_live_source_unverified:"Origen en vivo sin verificar",plan_live_target_unverified:"Destino en vivo sin verificar",
+  plan_portable_target_equivalent_name:"Nombre de destino equivalente observado",plan_portable_target_occupied:"Destino ocupado",
+  plan_portable_target_restricted:"Comprobación de nombre restringida",plan_portable_target_limit:"Límite de comprobación alcanzado",
+  plan_portable_target_unavailable_or_changed:"Comprobación no disponible o modificada",
+  plan_historical_outgoing_not_observed:"Sin observación guardada de referencias salientes",
+  plan_historical_outgoing_reference_not_evaluated:"Referencias salientes no evaluadas",
+  plan_historical_outgoing_reference_truncated:"Referencias salientes truncadas",
+  plan_historical_reference_relation_changed:"Relación de referencia histórica modificada",
+  plan_historical_outgoing_reference_unresolved:"Referencia saliente sin resolver"
+});
 export function translateKey(language, key) {
   return words[language]?.[key] || key;
 }
