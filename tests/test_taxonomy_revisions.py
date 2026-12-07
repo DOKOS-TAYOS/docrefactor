@@ -139,7 +139,7 @@ class TaxonomyRevisionTests(unittest.TestCase):
         self.assertEqual(item["reason"], "reference_not_observed")
         item_id = next(row["item_id"] for row in page(self.cfg, 0, term="links.md")["items"])
         record(self.cfg, item_id, confirmed=True)
-        with patch("docrefactor.extraction.extract_in_snapshot", side_effect=AssertionError("unexpected source read")):
+        with patch("docrefactor.evidence.extract_in_snapshot", side_effect=AssertionError("unexpected source read")):
             answer, item = result()
         self.assertEqual(item["suggested_category"], "records")
         self.assertEqual(item["supporting_families"], 2)
