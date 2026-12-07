@@ -18,7 +18,7 @@ from .versions import name_key
 
 MAX_ROWS = 25_000
 MAX_RESULTS = 20
-INTENTS = ("summary", "extensions", "largest", "search", "context", "folders", "patterns")
+INTENTS = ("summary", "extensions", "largest", "search", "context", "folders", "patterns", "file_extension")
 TAXONOMY_VERSION = 1
 MAX_TAXONOMY_RULES = 16
 EXTENSION = re.compile(r"(?:\.[a-z0-9]{1,12}|none)", re.ASCII)
@@ -38,9 +38,24 @@ def parse_question(question: str) -> tuple[str, str | None]:
         "context": "context", "contexto": "context",
         "folders": "folders", "carpetas": "folders",
         "naming patterns": "patterns", "patrones de nombres": "patterns",
+        "how many files are there": "summary", "cuántos archivos hay": "summary",
+        "what file types are there": "extensions", "qué tipos de archivo hay": "extensions",
+        "which files are largest": "largest", "cuáles son los archivos más grandes": "largest",
+        "show organization context": "context", "mostrar contexto empresarial": "context",
+        "how are files distributed by folder": "folders", "cómo se distribuyen los archivos por carpeta": "folders",
+        "show naming patterns": "patterns", "mostrar patrones de nombres": "patterns",
     }
-    if normalized in aliases:
-        return aliases[normalized], None
+    # Only the closed alias lookup normalizes question punctuation/spacing.
+    # Literal search arguments retain the existing semantics.
+    alias = " ".join(normalized.removeprefix("¿").removesuffix("?").split())
+    if alias in aliases:
+        return aliases[alias], None
+    for prefix in ("files with extension: ", "archivos con extensión: "):
+        if normalized.startswith(prefix):
+            extension = normalized[len(prefix):].strip()
+            if EXTENSION.fullmatch(extension) is None:
+                raise AuditError("unsupported_question_use_listed_commands")
+            return "file_extension", extension
     for prefix in ("search: ", "buscar: "):
         if normalized.startswith(prefix) and value[len(prefix):].strip():
             return "search", value[len(prefix):].strip()
@@ -222,7 +237,9 @@ def _query(config: Config, intent: str, term: str | None, *,
                     if filename.startswith("."):
                         pattern_counts["leading_dot"] += 1
             if ((intent == "largest" and row["kind"] == "file") or
-                    (intent == "search" and term.casefold() in path.casefold())):
+                    (intent == "search" and term.casefold() in path.casefold()) or
+                    (intent == "file_extension" and row["kind"] == "file"
+                     and (PurePosixPath(path).suffix.casefold() or "none") == term)):
                 matched += 1
                 if len(items) < MAX_RESULTS:
                     items.append(dict(row))
@@ -270,6 +287,6 @@ def _query(config: Config, intent: str, term: str | None, *,
             result["items"] = [{"pattern": code, "count": pattern_counts[code]} for code in codes]
             result["patterns_overlap"] = True
             result["taxonomy_inferred"] = False
-        elif intent in {"search", "largest"}:
+        elif intent in {"search", "largest", "file_extension"}:
             result.update(items=items, matched=matched, results_truncated=matched > MAX_RESULTS)
         return result
