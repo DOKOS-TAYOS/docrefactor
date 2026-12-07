@@ -139,6 +139,18 @@ def private_dacl(sid: str) -> str:
     return f"D:P(A;OICI;FA;;;{sid})"
 
 
+def private_file_dacl(sid: str) -> str:
+    return f"D:P(A;;FA;;;{sid})"
+
+
+def new_private_file(native: Native, stack: ExitStack, path: Path, sid: str) -> int:
+    fd = native.handle(stack, path, READ | WRITE | WRITE_DAC, creation=CREATE_NEW)
+    expected = private_file_dacl(sid)
+    native.dacl(fd, expected)
+    native.require_dacl(fd, expected)
+    return fd
+
+
 def readonly_dacl(sid: str, *, directory: bool = False) -> str:
     rights = "FRFX" if directory else "FR"
     return f"D:P(A;;{rights};;;{sid})(A;;RC;;;S-1-3-4)"
@@ -148,6 +160,7 @@ def create_dir(native: Native, stack: ExitStack, path: Path, sid: str, volume: i
     path.mkdir()
     handle = native.handle(stack, path, READ_CONTROL | WRITE_DAC, directory=True)
     native.dacl(handle, private_dacl(sid))
+    native.require_dacl(handle, private_dacl(sid))
     require(identity(native, handle)[0] == volume, "destination_volume_changed")
     return handle
 
@@ -205,7 +218,8 @@ def make_parents(native: Native, stack: ExitStack, root: Path, path: str,
             created[relative] = create_dir(native, stack, root / relative, sid, volume)
 
 
-def prepare(native: Native, workspace: Path, sid: str, *, extra_stream: bool = False) -> None:
+def prepare(native: Native, workspace: Path, sid: str, *, extra_stream: bool = False,
+            hardlink: bool = False) -> None:
     require(not list(workspace.iterdir()), "workspace_not_empty")
     with ExitStack() as stack:
         root = native.handle(stack, workspace, READ_CONTROL, directory=True)
@@ -225,6 +239,9 @@ def prepare(native: Native, workspace: Path, sid: str, *, extra_stream: bool = F
                     creation, modification = ft(created), ft(modified)
                     require(bool(native.set_time(handle, c.byref(creation), None, c.byref(modification))),
                             'fixture_timestamp_failed')
+                if hardlink and path == "fictional.txt":
+                    # Alias outside the selected source, still inside private fixture workspace.
+                    os.link(source / path, workspace / "fixture-alias")
                 native.dacl(handle, readonly_dacl(sid))
         for path in sorted(dirs, key=lambda p: p.count("/"), reverse=True):
             native.dacl(dirs[path], readonly_dacl(sid, directory=True))
@@ -235,9 +252,12 @@ def source_context(native: Native, workspace: Path, stack: ExitStack, sid: str
     require(not os.path.lexists(workspace / "state"), "unexpected_state")
     parent = native.handle(stack, workspace, READ_CONTROL, directory=True)
     parent_id = identity(native, parent)
+    native.require_dacl(parent, private_dacl(sid))
     source = workspace / "source"
     known = fixture()
     dirs = tree_dirs(native, stack, source, parent_id[0], set(known), locked=True)
+    for directory in dirs.values():
+        native.require_dacl(directory, readonly_dacl(sid, directory=True))
     entries, handles, native_metadata = [], {}, {}
     for path, (data, created, modified) in known.items():
         handle = native.handle(stack, source / path, READ, SHARE_READ)
@@ -247,6 +267,7 @@ def source_context(native: Native, workspace: Path, stack: ExitStack, sid: str
                 "source_metadata_changed")
         native.streams(source / path, len(data))
         deny_writes(native, source / path, directory=False)
+        native.require_dacl(handle, readonly_dacl(sid))
         native_metadata[path] = metadata(native, handle)
         handles[path] = handle
         entries.append(GeneratedEntry(path, len(data), sha(data), revision(native, handle)))
@@ -262,12 +283,12 @@ def source_context(native: Native, workspace: Path, stack: ExitStack, sid: str
 
 
 def record_write(native: Native, stack: ExitStack, path: Path, record: dict[str, object],
-                 *, interrupt: str | None = None) -> str:
+                 *, sid: str, interrupt: str | None = None) -> str:
     raw = encode(record)
     pending = path.with_name(path.name + ".pending")
     require(not os.path.lexists(path), "completion_destination_exists")
     with ExitStack() as staging:
-        handle = native.handle(staging, pending, READ | WRITE, creation=CREATE_NEW)
+        handle = new_private_file(native, staging, pending, sid)
         write_bytes(native, handle, raw)
         require(bool(native.flush(handle)), "manifest_flush_failed")
         check = native.handle(staging, pending, READ)
@@ -281,6 +302,7 @@ def record_write(native: Native, stack: ExitStack, path: Path, record: dict[str,
     move = bind(kernel, "MoveFileExW", [w.LPCWSTR, w.LPCWSTR, w.DWORD])
     require(bool(move(str(pending), str(path), 8)), "manifest_publication_failed")
     check = native.handle(stack, path, READ)
+    native.require_dacl(check, private_file_dacl(sid))
     require(identity(native, check) == expected_id and read_bytes(native, check, len(raw)) == raw
             and not os.path.lexists(pending), "manifest_publication_changed")
     # Measure directory flush availability separately. This does not certify
@@ -300,17 +322,20 @@ def record_write(native: Native, stack: ExitStack, path: Path, record: dict[str,
 
 def observe_backup(native: Native, stack: ExitStack, workspace: Path,
                    manifest: GeneratedManifest, native_metadata: dict[str, dict[str, object]],
-                   *, completed: bool) -> tuple[dict[str, object], dict[str, int]]:
+                   *, sid: str, completed: bool) -> tuple[dict[str, object], dict[str, int]]:
     target = workspace / "backup"
     directory = native.handle(stack, target, READ_CONTROL, SHARE_READ, directory=True)
     backup_id = identity(native, directory)
+    native.require_dacl(directory, private_dacl(sid))
     parent = native.handle(stack, workspace, READ_CONTROL, directory=True)
+    native.require_dacl(parent, private_dacl(sid))
     require(backup_id[0] == identity(native, parent)[0], "backup_volume_changed")
     expected_names = {"reservation.bin", *(f"data-{i:02d}.bin" for i in range(len(manifest.entries)))}
     if completed:
         expected_names.add("complete.json")
     require({p.name for p in target.iterdir()} == expected_names, "backup_incomplete_or_unexpected")
     reserved = native.handle(stack, target / "reservation.bin", READ, SHARE_READ)
+    native.require_dacl(reserved, private_file_dacl(sid))
     size = reserve_size(workspace, manifest)
     allocated = allocation(native, reserved, size)
     files, handles = [], {}
@@ -320,6 +345,7 @@ def observe_backup(native: Native, stack: ExitStack, workspace: Path,
         path = target / name
         handle = native.handle(stack, path, READ, SHARE_READ)
         check = native.handle(stack, path, READ, SHARE_READ)
+        native.require_dacl(handle, private_file_dacl(sid))
         native.streams(path, entry.size)
         require(identity(native, check) == identity(native, handle)
                 and identity(native, handle)[0] == backup_id[0]
@@ -346,8 +372,7 @@ def backup(native: Native, workspace: Path, approval: str, sid: str, interrupt: 
         parent = native.handle(stack, workspace, READ_CONTROL, directory=True)
         create_dir(native, stack, target, sid, identity(native, parent)[0])
         with ExitStack() as reservation_stack:
-            reservation = native.handle(reservation_stack, target / "reservation.bin",
-                                        READ | WRITE, creation=CREATE_NEW)
+            reservation = new_private_file(native, reservation_stack, target / "reservation.bin", sid)
             # Materialize actual nonsparse allocation, not just logical EOF.
             remaining = size
             while remaining:
@@ -359,8 +384,7 @@ def backup(native: Native, workspace: Path, approval: str, sid: str, interrupt: 
             allocation(native, reservation, size)
         for i, entry in enumerate(manifest.entries):
             with ExitStack() as data_stack:
-                out = native.handle(data_stack, target / f"data-{i:02d}.bin",
-                                    READ | WRITE, creation=CREATE_NEW)
+                out = new_private_file(native, data_stack, target / f"data-{i:02d}.bin", sid)
                 stream(native, sources[entry.relative_path], out, entry.size,
                        entry.expected_sha256, deadline)
             require(revision(native, sources[entry.relative_path]) == entry.source_revision,
@@ -369,9 +393,9 @@ def backup(native: Native, workspace: Path, approval: str, sid: str, interrupt: 
                 os._exit(73)
         _, after, after_meta = source_context(native, workspace, stack, sid)
         require(after == manifest and after_meta == native_metadata, "source_manifest_changed")
-        record, _ = observe_backup(native, stack, workspace, manifest, native_metadata, completed=False)
+        record, _ = observe_backup(native, stack, workspace, manifest, native_metadata, sid=sid, completed=False)
         require(time.monotonic() < deadline, "backup_deadline")
-        record_write(native, stack, target / "complete.json", record, interrupt=interrupt)
+        record_write(native, stack, target / "complete.json", record, sid=sid, interrupt=interrupt)
 
 
 def verified(native: Native, stack: ExitStack, workspace: Path, anchor: str, sid: str
@@ -381,6 +405,8 @@ def verified(native: Native, stack: ExitStack, workspace: Path, anchor: str, sid
     target = workspace / "backup"
     native.handle(stack, target, READ_CONTROL, SHARE_READ, directory=True)
     completion = native.handle(stack, target / "complete.json", READ, SHARE_READ)
+    native.require_dacl(parent, private_dacl(sid))
+    native.require_dacl(completion, private_file_dacl(sid))
     raw = read_bytes(native, completion, MAX_RECORD_BYTES)
     record = decode_verified_record(raw, anchor)
     manifest = manifest_from_payload(record["manifest"])
@@ -406,7 +432,7 @@ def verified(native: Native, stack: ExitStack, workspace: Path, anchor: str, sid
                 "manifest_metadata_invalid")
         native_metadata[entry.relative_path] = meta
     require(digest(native_metadata) == bindings["metadata"], "manifest_metadata_changed")
-    expected, handles = observe_backup(native, stack, workspace, manifest, native_metadata, completed=True)
+    expected, handles = observe_backup(native, stack, workspace, manifest, native_metadata, sid=sid, completed=True)
     require(record == expected, "backup_binding_changed")
     return manifest, handles, record
 
@@ -453,7 +479,7 @@ def restore(native: Native, workspace: Path, anchor: str, approval: str,
         require(time.monotonic() < deadline, "restore_deadline")
         record_write(native, stack, target / "restored.json",
                      {"version": 2, "backup": anchor, "approval": approval,
-                      "restore": identity(native, dirs[""]), "manifest": manifest.digest})
+                      "restore": identity(native, dirs[""]), "manifest": manifest.digest}, sid=sid)
 
 
 def worker(native: Native, mode: str, workspace: Path, args: list[str]) -> None:
@@ -464,8 +490,9 @@ def worker(native: Native, mode: str, workspace: Path, args: list[str]) -> None:
         token = native.token(stack)
         native.non_elevated(token)
         sid = native.user_sid(token)
-        if mode in ("prepare", "prepare-ads") and not args:
-            prepare(native, workspace, sid, extra_stream=mode == "prepare-ads")
+        if mode in ("prepare", "prepare-ads", "prepare-hardlink") and not args:
+            prepare(native, workspace, sid, extra_stream=mode == "prepare-ads",
+                    hardlink=mode == "prepare-hardlink")
         elif mode in ("backup", "interrupt-backup", "interrupt-publication",
                       "interrupt-after-publication") and len(args) == 1:
             prove_sacl_access_denied(native, workspace)
@@ -498,7 +525,9 @@ def parent(native: Native) -> None:
         require(native.user_sid(restricted) == sid, "restricted_principal_changed")
         zero = "0" * 64
         for phase in ("complete", "interrupt-backup", "interrupt-restore", "unsupported-stream",
-                      "interrupt-publication", "interrupt-after-publication", "boundary"):
+                      "interrupt-publication", "interrupt-after-publication", "hardlink",
+                      "manifest-change", "directory-dacl-change", "data-dacl-change",
+                      "target-conflict", "boundary"):
             boundary = phase == "boundary"
             os.environ["DOCREFACTOR_L2_BOUNDARY"] = "1" if boundary else "0"
             known = fixture()
@@ -511,6 +540,19 @@ def parent(native: Native) -> None:
                     native.launch(restricted, mode, workspace, script=SCRIPT,
                                   args=args, expected_exit=exit_code)
 
+                if phase == "hardlink":
+                    run("prepare-hardlink")
+                    with ExitStack() as check:
+                        try:
+                            source_context(native, workspace, check, sid)
+                        except RuntimeError as exc:
+                            require(str(exc) == "file_profile_unsupported", "hardlink_refusal_unconfirmed")
+                        else:
+                            raise RuntimeError("hardlink_not_detected")
+                    run("backup", zero, exit_code=1)
+                    require(not (workspace / "backup").exists(), "hardlink_created_backup")
+                    print("L2b Windows source hardlink refused before backup")
+                    continue
                 if phase == "unsupported-stream":
                     run("prepare-ads")
                     with ExitStack() as check:
@@ -562,7 +604,7 @@ def parent(native: Native) -> None:
                     run("backup", approval)
                     with ExitStack() as check:
                         expected_record, _ = observe_backup(native, check, workspace, manifest, meta,
-                                                           completed=True)
+                                                           sid=sid, completed=True)
                         anchor = digest(expected_record)
                         completion = native.handle(check, workspace / "backup" / "complete.json", READ)
                         require(read_bytes(native, completion, MAX_RECORD_BYTES) == encode(expected_record),
@@ -579,6 +621,39 @@ def parent(native: Native) -> None:
                     run("verify", zero, exit_code=1)
                     run("restore", anchor, zero, exit_code=1)
                     require(not (workspace / "restore").exists(), "wrong_restore_created_output")
+                if phase in ("manifest-change", "directory-dacl-change", "data-dacl-change"):
+                    target = workspace / "backup"
+                    # Only the independent controller mutates synthetic backup artifacts.
+                    # DACL faults remove rights/inheritance; never grant a new principal access.
+                    if phase == "manifest-change":
+                        with (target / "complete.json").open("ab") as altered:
+                            altered.write(b" ")
+                            altered.flush()
+                            os.fsync(altered.fileno())
+                    else:
+                        directory = phase == "directory-dacl-change"
+                        changed = target if directory else target / "data-02.bin"
+                        with ExitStack() as mutation:
+                            fd = native.handle(mutation, changed, READ_CONTROL | WRITE_DAC,
+                                               directory=directory)
+                            native.dacl(fd, private_file_dacl(sid) if directory else readonly_dacl(sid))
+                    run("verify", anchor, exit_code=1)
+                    run("restore", anchor, reviewed, exit_code=1)
+                    require(not (workspace / "restore").exists(), "changed_backup_created_restore")
+                    print("L2b Windows " + phase + " refused before restore")
+                    continue
+                if phase == "target-conflict":
+                    target = workspace / "restore"
+                    target.mkdir()
+                    marker = target / "fixture-marker.txt"
+                    marker.write_bytes(b"fictional intervening file")
+                    run("restore", anchor, reviewed, exit_code=1)
+                    require(marker.read_bytes() == b"fictional intervening file"
+                            and {p.name for p in target.iterdir()} == {marker.name},
+                            "restore_conflict_modified")
+                    run("verify", anchor)
+                    print("L2b Windows intervening restore target preserved")
+                    continue
                 if phase == "interrupt-restore":
                     run(phase, anchor, reviewed, exit_code=73)
                     require(not (workspace / "restore" / "restored.json").exists(),

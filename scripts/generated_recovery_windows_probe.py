@@ -252,6 +252,29 @@ class Native:
         finally:
             self.local_free(value)
 
+    def require_dacl(self, handle: int, sddl: str) -> None:
+        """Compare protected DACL with a native canonical fixture expectation."""
+        value, rendered, length = c.c_void_p(), c.c_void_p(), w.DWORD()
+        require(bool(self.from_sddl(sddl, 1, c.byref(value), None)), "expected_dacl_invalid")
+        try:
+            require(bool(self.to_sddl(value, 1, 4, c.byref(rendered), c.byref(length)))
+                    and 0 < length.value <= 65536, "expected_dacl_invalid")
+            expected = c.wstring_at(rendered).rstrip("\x00")
+            actual = self.descriptor(handle, 4)
+            # Auto-inherited control history is not an access ACE. Preserve
+            # protected status and all exact native ACEs; do not strip flags
+            # from an unprotected descriptor or change the ACE sequence.
+            if actual.startswith("D:PAI("):
+                actual = "D:P(" + actual[len("D:PAI("):]
+            if expected.startswith("D:PAI("):
+                expected = "D:P(" + expected[len("D:PAI("):]
+            require(expected.startswith("D:P(") and actual == expected,
+                    "protected_dacl_changed")
+        finally:
+            if rendered.value:
+                self.local_free(rendered)
+            self.local_free(value)
+
     def dacl(self, handle: int, sddl: str) -> None:
         value, acl, present, defaulted = c.c_void_p(), c.c_void_p(), w.BOOL(), w.BOOL()
         require(bool(self.from_sddl(sddl, 1, c.byref(value), None)), "dacl_conversion")

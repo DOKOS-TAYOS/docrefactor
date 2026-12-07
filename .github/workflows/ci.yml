@@ -295,6 +295,74 @@ jobs:
             test ! -e "$workspace/restore"
             echo "L2b Linux interrupted publication refused without external anchor"
           )
+          # Additional negative cases use small generated fixtures, never the boundary data.
+          for fault in hardlink symlink stale-review manifest-change backup-mode target-conflict; do
+            (
+              workspace="$(mktemp -d "$RUNNER_TEMP/docrefactor-l2b-XXXXXXXX")"
+              run_recovery prepare "$workspace"
+              if [ "$fault" = hardlink ] || [ "$fault" = symlink ]; then
+                alias_parent="$(mktemp -d "$RUNNER_TEMP/docrefactor-l2b-alias-XXXXXXXX")"
+                if [ "$fault" = hardlink ]; then
+                  ln "$workspace/source/fictional.txt" "$alias_parent/fictional.txt"
+                else
+                  mv "$workspace/source/fictional.txt" "$alias_parent/fictional.txt"
+                  ln -s "$alias_parent/fictional.txt" "$workspace/source/fictional.txt"
+                fi
+              fi
+              sudo mount --bind "$workspace/source" "$workspace/source"
+              trap 'sudo umount "$workspace/source"' EXIT
+              sudo mount -o remount,bind,ro "$workspace/source"
+              if [ "$fault" = hardlink ] || [ "$fault" = symlink ]; then
+                rc=0
+                result="$(run_recovery preview "$workspace" 2>&1)" || rc=$?
+                test "$rc" -eq 1
+                test "$result" = "L2b fixed recovery refused: file_not_single_link_regular"
+                refuse backup "$workspace" "$zero"
+                test ! -e "$workspace/backup"
+              else
+                approval="$(run_recovery preview "$workspace")"
+                if [ "$fault" = stale-review ]; then
+                  sudo umount "$workspace/source"
+                  trap - EXIT
+                  # External controller changes ctime while retaining bytes, mode and mtime.
+                  python -c 'import os,sys; p=sys.argv[1]; s=os.stat(p); os.utime(p, ns=(s.st_atime_ns,s.st_mtime_ns))' "$workspace/source/fictional.txt"
+                  sudo mount --bind "$workspace/source" "$workspace/source"
+                  trap 'sudo umount "$workspace/source"' EXIT
+                  sudo mount -o remount,bind,ro "$workspace/source"
+                  current="$(run_recovery preview "$workspace")"
+                  test "$current" != "$approval"
+                  refuse backup "$workspace" "$approval"
+                  test ! -e "$workspace/backup"
+                else
+                  anchor="$(run_recovery backup "$workspace" "$approval")"
+                  reviewed="$(run_recovery restore-preview "$workspace" "$anchor")"
+                  case "$fault" in
+                    manifest-change)
+                      printf ' ' >> "$workspace/backup/complete.json"
+                      ;;
+                    backup-mode)
+                      chmod 400 "$workspace/backup/data-02.bin"
+                      ;;
+                    target-conflict)
+                      mkdir -m 700 "$workspace/restore"
+                      printf 'fictional intervening file' > "$workspace/restore/fixture-marker.txt"
+                      ;;
+                  esac
+                  if [ "$fault" = target-conflict ]; then
+                    refuse restore "$workspace" "$anchor" "$reviewed"
+                    test "$(cat "$workspace/restore/fixture-marker.txt")" = 'fictional intervening file'
+                    test "$(ls -A "$workspace/restore")" = fixture-marker.txt
+                    run_recovery verify-backup "$workspace" "$anchor"
+                  else
+                    refuse verify-backup "$workspace" "$anchor"
+                    refuse restore "$workspace" "$anchor" "$reviewed"
+                    test ! -e "$workspace/restore"
+                  fi
+                fi
+              fi
+              echo "L2b Linux additional refusal: $fault"
+            )
+          done
           (
             export DOCREFACTOR_L2_BOUNDARY=1
             workspace="$(mktemp -d "$RUNNER_TEMP/docrefactor-l2b-XXXXXXXX")"
