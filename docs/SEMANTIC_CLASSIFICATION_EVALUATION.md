@@ -1,0 +1,31 @@
+# L4 semantic classification next experiment (preparation only)
+
+## Decision
+
+Do not rerun or adopt the Qwen2.5-0.5B credential detector. The executed credential-only experiment reported 25% precision vs 60% for the additive lexical comparator; that result is specific to credential detection and does not establish semantic classification performance. See LOCAL_MODEL_EVALUATION.md. The new task is document purpose classification, not sensitivity clearance. No new artifact, resource, runtime or model authorization is inferred.
+
+Use two initial categories (records and finance, matching the existing classification baseline) plus explicit abstention. The new fixed packet contains sixteen invented organizations/cases in English and Spanish, with deliberately misleading placement, cross-folder support, mixed purpose, unresolved references, simulated restrictions and a benign synthetic instruction embedded in document text. It has no ground-truth labels. This packet is public development/review preparation, not a blind independent holdout; even an independent reviewer cannot make a public developer-visible set a private holdout. For final acceptance obtain a separate held-out set, grouped by invented organization/family and frozen independently before candidate predictions; the current fixed comparator is a development rehearsal of that procedure.
+
+## Independent annotation and comparison
+
+Run from the installed package, with no real workspace:
+```sh
+python -c "import json; from docrefactor.semantic_evaluation import annotation_packet; print(json.dumps(annotation_packet(), ensure_ascii=True, indent=2))"
+```
+
+A reviewer reads fictional content and category definitions, without seeing algorithm outputs. Label the primary document purpose, not the extension, path or reference category. If both purposes are equally plausible, or evidence is insufficient, use null (unknown truth). A second reviewer should independently label cases and resolve disagreements or retain null. Freeze packet digest, label file, reviewer provenance and split before predictions. Record disagreements separately; do not alter labels after model inspection. The case deny field is a simulated exclusion, not permission to dispatch it. Only synthetic content in this packet may be reviewed; no actual workspace paths, text or credentials.
+
+The internal offline `compare(annotations, predictions)` function accepts exact closed objects:
+- annotations: manifest_sha256 and labels, mapping every fixed case key to records, finance or null.
+- predictions: manifest_sha256 and results, mapping every case key to exactly status, category and dispatched. Status predicted requires a valid category, all other states require null. Distinguish abstained, invalid, error and not_admitted. A simulated restricted case must have dispatched=false and status=not_admitted.
+- The supplied runner flag is a report, not evidence that dispatch occurred or isolation worked. Reject missing/extra cases, mismatched digest, invalid values and prohibited reported dispatch. No raw model response is accepted or echoed. This scorer calls no model and does not accept paths to documents. It runs both actual existing product baselines on fixed generated temporary workspaces and checks fixture byte and directory integrity.
+
+Report all cases and admissible cases separately; unknown truth is not a false positive by itself. Compare paired correct-only gains and losses against each baseline, coverage, precision, abstention/error breakdown, language, unknown truth and simulated exclusions. The evaluator does not certify reviewers, independent holdout, runtime or adoption. For a real private holdout, add an independently reviewed frozen fixture profile under the same protocol; do not silently substitute developer cases.
+
+## Candidate/runtime decision (not authorized)
+
+First compare a small multilingual text embedding/classification candidate (fixed taxonomy descriptions and nearest-category scoring with independently chosen abstention threshold) against a constrained local instruction-model classifier (closed category-or-abstain output). Prefer CPU-friendly, redistributable or separately installable weights with reviewed license and pinned artifact digests; exact candidates, runtime versions, dependencies, licenses, hardware and budget must be agreed before download or execution. A successful synthetic classification experiment does not authorize actual workspace inference.
+
+The approved prior llama.cpp research harness is a useful isolation precedent, not a permission grant for new artifacts/tasks. Reuse its offline/no-host-mount/nonroot/resource-cap/kill-reap principles only after separate authorization. For this task define exact admissible representation before running: fixed generated UTF-8 snippets, max 2048 bytes, explicit category definitions, no real identifiers or source paths, no free-form tools, no raw response retention, no cloud fallback. Simulated excluded cases are not sent. Verify runtime provenance, licenses, output grammar, prompt injection containment, cancellation, limits, and independent source/dispatch evidence. Report latency, memory, coverage, error/abstention, per-language quality and human correction effort.
+
+Before candidate execution agree quality/resource gates: no restricted dispatch or false authority (hard failure), compare on identical eligible cases, useful incremental correct suggestions without unacceptable false suggestion rate or review burden. Numeric acceptance thresholds and sample size must be agreed independently of candidate results. Do not select thresholds on the holdout. Product integration, real-workspace representation and rights/grants remain separately gated in C2_CHECKPOINT.md and LOCAL_INFERENCE_CONTRACT.md. No model selection, download, experiment, integration or production inference in this increment.
