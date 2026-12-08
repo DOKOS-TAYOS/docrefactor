@@ -634,9 +634,26 @@ def observe_backup(native: Native, stack: ExitStack, workspace: Path,
             "reservation_allocation": allocated, "reservation_revision": revision(native, reserved)}, handles
 
 
+class NativeDestinationRefusal(Exception):
+    """The actual worker could not obtain native destination creation rights."""
+
+
+def require_destination_create(native: Native, workspace: Path) -> None:
+    # FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY on the directory; do not write.
+    c.set_last_error(0)
+    handle = native.create_file(str(workspace), 2 | 4, SHARE_ALL, None, OPEN_EXISTING,
+                                OPEN_REPARSE | BACKUP_SEMANTICS, None)
+    if handle in (None, INVALID):
+        if c.get_last_error() == 5:
+            raise NativeDestinationRefusal()
+        raise RuntimeError("destination_create_rights_unconfirmed")
+    native.close(handle)
+
+
 def backup(native: Native, workspace: Path, approval: str, sid: str, interrupt: str | None) -> None:
     deadline = time.monotonic() + PHASE_SECONDS
     require(sorted(p.name for p in workspace.iterdir()) == ["source"], "workspace_not_fresh")
+    require_destination_create(native, workspace)
     with ExitStack() as stack:
         sources, manifest, native_metadata = source_context(native, workspace, stack, sid)
         require(check_manifest_binding(manifest, approval), "backup_approval_changed")
@@ -725,6 +742,7 @@ def restore(native: Native, workspace: Path, anchor: str, approval: str,
             publication_interrupt: str | None = None, namespace_test: bool = False) -> None:
     deadline = time.monotonic() + PHASE_SECONDS
     require(not os.path.lexists(workspace / "restore"), "restore_destination_exists")
+    require_destination_create(native, workspace)
     with ExitStack() as stack:
         parent = native.handle(stack, workspace, READ, SHARE_NO_DELETE, directory=True)
         native.require_dacl(parent, private_dacl(sid))
@@ -926,7 +944,7 @@ def parent(native: Native, capacity_phase: str | None = None) -> None:
                       "interrupt-restore-before-publication", "interrupt-restore-after-publication",
                       "manifest-change", "directory-dacl-change", "data-dacl-change",
                       "target-conflict", "state-conflict", "stale-review", "stall-backup", "stall-restore",
-                      "restore-namespace-locks",
+                      "restore-namespace-locks", "destination-denied-backup", "destination-denied-restore",
                       "fault-restore-metadata", "boundary", *faults)
         if capacity_phase is not None:
             bounded_capacity_root(native, root)
@@ -944,6 +962,20 @@ def parent(native: Native, capacity_phase: str | None = None) -> None:
                 def run(mode: str, *args: str, exit_code: int = 0, watchdog: bool = False) -> None:
                     native.launch(restricted, mode, workspace, script=SCRIPT,
                                   args=args, expected_exit=exit_code, expect_watchdog=watchdog)
+
+                def deny_destination(mode: str, *args: str) -> None:
+                    require(os.environ.get("GITHUB_ACTIONS") == "true" and not boundary,
+                            "destination_test_ci_only")
+                    # Only the disposable controller narrows and restores
+                    # the original exact DACL of its generated workspace.
+                    native.require_dacl(folder, private_dacl(sid))
+                    try:
+                        native.dacl(folder, readonly_dacl(sid, directory=True))
+                        native.require_dacl(folder, readonly_dacl(sid, directory=True))
+                        run(mode, *args, exit_code=79)
+                    finally:
+                        native.dacl(folder, private_dacl(sid))
+                        native.require_dacl(folder, private_dacl(sid))
 
                 if phase == "hardlink":
                     run("prepare-hardlink")
@@ -1047,6 +1079,19 @@ def parent(native: Native, capacity_phase: str | None = None) -> None:
                         continue
                     if phase in {"complete", "boundary", "restore-namespace-locks"}:
                         sacls = observe_source_sacls(native, workspace, sources)
+                    if phase == "destination-denied-backup":
+                        deny_destination("backup", approval)
+                        require({p.name for p in workspace.iterdir()} == {"source"},
+                                "denied_destination_created_output")
+                        with ExitStack() as check:
+                            current, current_manifest, current_meta = source_context(native, workspace, check, sid)
+                            require(current_manifest == manifest and current_meta == meta,
+                                    "denied_destination_changed_source")
+                            for path, handle in current.items():
+                                require(native.compare_fixture(handle, workspace / "source" / path, *known[path])
+                                        == expected[path], "denied_destination_changed_source")
+                        print("L2b Windows native destination creation denied before backup")
+                        continue
                     if phase == "capacity-backup":
                         fill_capacity_fixture(native, root, sid)
                         run(phase, approval, exit_code=78)
@@ -1125,6 +1170,20 @@ def parent(native: Native, capacity_phase: str | None = None) -> None:
                     run("verify", zero, exit_code=1)
                     run("restore", anchor, zero, exit_code=1)
                     require(not (workspace / "restore").exists(), "wrong_restore_created_output")
+                if phase == "destination-denied-restore":
+                    deny_destination("restore", anchor, reviewed)
+                    require({p.name for p in workspace.iterdir()} == {"backup", "source-offline"},
+                            "denied_destination_created_output")
+                    run("verify", anchor)
+                    with ExitStack() as check:
+                        for path, value in known.items():
+                            original = workspace / "source-offline" / path
+                            handle = native.handle(check, original, READ)
+                            require(native.compare_fixture(handle, original, *value) == expected[path]
+                                    and metadata(native, handle) == meta[path],
+                                    "denied_destination_changed_source")
+                    print("L2b Windows native destination creation denied before restore")
+                    continue
                 if phase == "capacity-restore":
                     fill_capacity_fixture(native, root, sid)
                     run(phase, anchor, reviewed, exit_code=78)
@@ -1382,6 +1441,9 @@ def main() -> int:
         else:
             raise RuntimeError("invalid_invocation")
         return 0
+    except NativeDestinationRefusal:
+        print("L2b Windows native destination creation refused", file=sys.stderr)
+        return 79
     except NativeCapacityRefusal:
         print("L2b Windows native capacity refusal observed", file=sys.stderr)
         return 78
