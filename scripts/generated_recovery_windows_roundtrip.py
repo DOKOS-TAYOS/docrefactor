@@ -958,6 +958,9 @@ def parent(native: Native, capacity_phase: str | None = None) -> None:
                 workspace = Path(tempfile.mkdtemp(prefix="docrefactor-l2b-win-", dir=root))
                 folder = native.handle(scenario, workspace, READ_CONTROL | WRITE_DAC, directory=True)
                 native.dacl(folder, private_dacl(sid))
+                if native.observer is not None and not native.observer.controls:
+                    native.launch(restricted, "loopback-control", workspace,
+                                  script=SCRIPT.with_name("recovery_ci_windows_observation.py"))
 
                 def run(mode: str, *args: str, exit_code: int = 0, watchdog: bool = False) -> None:
                     native.launch(restricted, mode, workspace, script=SCRIPT,
@@ -1141,7 +1144,12 @@ def parent(native: Native, capacity_phase: str | None = None) -> None:
                         run("verify", zero, exit_code=1)
                         run("restore", zero, zero, exit_code=1)
                         require(not (workspace / "restore").exists(), "interrupted_restore_created")
-                        print("L2b Windows incomplete backup refused after abrupt process exit")
+                        run("expire", zero, exit_code=1)
+                    run("delete", zero, exit_code=1)
+                    require((workspace / "backup" / "data-00.bin").is_file()
+                            and not (workspace / "backup" / "complete.json").exists(),
+                            "incomplete_retention_changed")
+                    print("L2b Windows incomplete backup refused after abrupt process exit")
                         continue
                     if not boundary:
                         run("backup", zero, exit_code=1)
@@ -1384,6 +1392,21 @@ def parent(native: Native, capacity_phase: str | None = None) -> None:
                                                              original_handle) == sacls[path],
                                     "independent_full_sacl_mismatch")
                 run("verify", anchor)
+                if phase == "complete":
+                    run("expire", anchor, exit_code=1)
+                    run("delete", anchor, exit_code=1)
+                    run("verify", anchor)
+                    with ExitStack() as check:
+                        target = workspace / "restore"
+                        complete = native.handle(check, target / "restored.json", READ)
+                        require(read_bytes(native, complete, MAX_RECORD_BYTES) == encode(restored_record),
+                                "retained_restore_record_changed")
+                        for path, value in known.items():
+                            restored_handle = native.handle(check, target / path, READ)
+                            require(native.compare_fixture(restored_handle, target / path, *value)[3:] == expected[path][3:]
+                                    and metadata(native, restored_handle) == meta[path],
+                                    "retained_restore_changed")
+                    print("L2b Windows expiration and deletion requests refused; verified copy retained")
                 if sacls:
                     print("L2b Windows independent full descriptor: nonempty SACL refused, "
                           "exact empty/absent/null SACL state preserved on " + str(len(sacls)) + " files")
@@ -1432,10 +1455,17 @@ def main() -> int:
     try:
         require(sys.platform == "win32", "windows_required")
         native = Native()
-        if len(sys.argv) == 1:
-            parent(native)
-        elif len(sys.argv) == 2 and sys.argv[1] in {"--capacity-backup", "--capacity-restore"}:
-            parent(native, sys.argv[1][2:])
+        if len(sys.argv) == 1 or (len(sys.argv) == 2
+                                  and sys.argv[1] in {"--capacity-backup", "--capacity-restore"}):
+            phase = sys.argv[1][2:] if len(sys.argv) == 2 else None
+            if os.environ.get("DOCREFACTOR_L2_OBSERVE") == "1":
+                from recovery_ci_windows_observation import Observer
+
+                with Observer() as observer:
+                    native.observer = observer
+                    parent(native, phase)
+            else:
+                parent(native, phase)
         elif len(sys.argv) >= 3:
             worker(native, sys.argv[1], Path(sys.argv[2]), sys.argv[3:])
         else:
