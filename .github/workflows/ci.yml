@@ -827,13 +827,13 @@ jobs:
             sudo mount --bind "$workspace/source" "$workspace/source"
             trap 'sudo umount "$workspace/source"' EXIT
             sudo mount -o remount,bind,ro "$workspace/source"
-            run_recovery l3-plan "$workspace"
+            run_recovery replica-plan "$workspace"
             approval="$(run_recovery preview "$workspace")"
             anchor="$(run_recovery backup "$workspace" "$approval")"
             reviewed="$(run_recovery restore-preview "$workspace" "$anchor")"
             run_recovery restore "$workspace" "$anchor" "$reviewed"
-            run_recovery l3-check "$workspace" "$anchor" "$reviewed"
-            refuse l3-check "$workspace" "$zero" "$reviewed"
+            run_recovery replica-check "$workspace" "$anchor" "$reviewed"
+            refuse replica-check "$workspace" "$zero" "$reviewed"
             # Identical fixture bytes at different source identities do not
             # inherit the original replica's independently verified recovery.
             sudo umount "$workspace/source"
@@ -844,7 +844,7 @@ jobs:
             trap 'sudo umount "$workspace/source"' EXIT
             sudo mount -o remount,bind,ro "$workspace/source"
             rc=0
-            result="$(run_recovery l3-check "$workspace" "$anchor" "$reviewed" 2>&1)" || rc=$?
+            result="$(run_recovery replica-check "$workspace" "$anchor" "$reviewed" 2>&1)" || rc=$?
             test "$rc" -eq 1
             test "$result" = "L2b fixed recovery refused: replica_recovery_binding_changed"
             echo "L3 Linux different generated replica refused despite identical bytes"

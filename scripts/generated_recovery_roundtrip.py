@@ -914,8 +914,8 @@ def main() -> int:
                 and workspace.name.startswith("docrefactor-l2b-l3-") == l3_profile(),
                 "generated_runner_workspace_required")
         if l3_profile():
-            require(command in {"prepare", "l3-plan", "preview", "backup", "verify-backup",
-                                "restore-preview", "restore", "check-restored", "l3-check"},
+            require(command in {"prepare", "replica-plan", "preview", "backup", "verify-backup",
+                                "restore-preview", "restore", "check-restored", "replica-check"},
                     "replica_command_unsupported")
         require(all(len(arg) == 64 and all(c in "0123456789abcdef" for c in arg) for arg in args),
                 "invalid_approval_digest")
@@ -924,9 +924,9 @@ def main() -> int:
             require(owned_private_directory(fd), "workspace_not_private")
             if command == "prepare" and not args:
                 prepare(fd)
-            elif command == "l3-plan" and not args:
+            elif command == "replica-plan" and not args:
                 prepare_replica_plan(fd)
-            elif command == "l3-check" and len(args) == 2:
+            elif command == "replica-check" and len(args) == 2:
                 check_replica_recovery(fd, *args)
             elif command == "check-offline-source" and not args:
                 check_offline_source(fd)
