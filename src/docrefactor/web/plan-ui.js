@@ -184,7 +184,7 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
     if(!canRun()||!saved()||!treeData||treeMode!=="list")return;
     const branches=outlineBranches[side],previous=branches.get(path);
     if(!more&&previous){collapseOutline(side,path);return;}
-    if(more&&previous?.next===null)return;
+    if(more&&(!previous||previous.next===null))return;
     const remaining=OUTLINE_LIMIT-outlineCount(side);
     if(remaining<=0||depth>=OUTLINE_DEPTH){
       $("plan-outline-status").textContent=t("planOutlineLimit");return;
@@ -217,8 +217,11 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
       const button=make("button",label,"secondary plan-outline-row");
       button.type="button";button.title=item.relative_path;button.setAttribute("aria-label",label);
       button.dataset.kind=item.kind;button.dataset.itemId=item.item_id;button.dataset.path=item.relative_path;
-      const branch=item.kind==="directory"?outlineBranches[side].get(item.relative_path):null;
-      if(item.kind==="directory"){
+      const branch=item.kind==="directory"&&!search?outlineBranches[side].get(item.relative_path):null;
+      if(item.kind==="directory"&&search){
+        // Search results are not a hierarchy; enter the observed directory.
+        button.addEventListener("click",()=>run(()=>loadTree(item.relative_path)));
+      }else if(item.kind==="directory"){
         button.setAttribute("aria-expanded",String(Boolean(branch)));
         button.addEventListener("click",()=>run(()=>expandOutline(side,item.relative_path,depth)));
       }else button.addEventListener("click",()=>selectTreeItem(item));
