@@ -338,7 +338,7 @@ pattern=".secret"
             self.assertEqual(outside, [])
 
     def test_guided_operator_journey_without_advanced_text_editors(self) -> None:
-        with self.browser_case(active=False, two_roots=True) as (page, token, dialogs, outside, _):
+        with self.browser_case(active=False, two_roots=True, map_fixture=True) as (page, token, dialogs, outside, _):
             self.login(page, token, focused=True)
             page.set_viewport_size({"width": 1440, "height": 900})
             page.locator("#outline-mode").click()
@@ -434,6 +434,19 @@ pattern=".secret"
             expect(current_note).to_have_attribute("aria-current", "true")
             expect(proposed_note).to_have_attribute("aria-current", "true")
             self.capture_visual_evidence(page, "07-paired-outline", "#plan-tree-panel")
+            large = current_tree.get_by_role("button", name="large-fictional-folder", exact=True)
+            large.click()
+            entries = current_tree.locator("button[data-path^='large-fictional-folder/document-']")
+            expect(entries).to_have_count(50)
+            more = current_tree.locator("button[data-more-path='large-fictional-folder']")
+            for count in (100, 150, 200, 205):
+                more.click()
+                expect(entries).to_have_count(count)
+            expect(more).to_have_count(0)
+            expect(proposed_tree.locator("button[data-path^='large-fictional-folder/document-']")).to_have_count(0)
+            expect(proposed_note).to_have_attribute("aria-current", "true")
+            large.click()
+            expect(entries).to_have_count(0)
             page.locator("#plan-inspect").click()
             expect(page.locator("#plan-inspection-results")).to_contain_text("Conditions still unverified")
             self.capture_visual_evidence(page, "06-organize", "#plan-panel")
