@@ -222,6 +222,7 @@ jobs:
           python_bin="$(python -c 'import sys; print(sys.executable)')"
           recovery_script="$(pwd)/scripts/generated_recovery_roundtrip.py"
           observer="$(pwd)/scripts/recovery_ci_linux_observation.py"
+          export DOCREFACTOR_L2_OBSERVATION_ROOT="$RUNNER_TEMP"
           trace_dir="$(mktemp -d "$RUNNER_TEMP/docrefactor-l2b-observation-XXXXXXXX")"
           control="$(mktemp "$trace_dir/control-XXXXXXXX")"
           # Calibrate with socket creation only; no connection or payload.
@@ -404,6 +405,11 @@ jobs:
                 refuse verify-backup "$workspace" "$zero"
                 refuse restore-preview "$workspace" "$zero"
                 test ! -e "$workspace/restore"
+                before="$(stat -c '%d:%i:%s:%Y' "$workspace/backup/data-00.bin"; sha256sum "$workspace/backup/data-00.bin")"
+                refuse expire "$workspace" "$zero"
+                refuse delete "$workspace" "$zero"
+                test "$(stat -c '%d:%i:%s:%Y' "$workspace/backup/data-00.bin"; sha256sum "$workspace/backup/data-00.bin")" = "$before"
+                test ! -e "$workspace/backup/complete.json"
               else
                 anchor="$(run_recovery backup "$workspace" "$approval")"
                 reviewed="$(run_recovery restore-preview "$workspace" "$anchor")"
