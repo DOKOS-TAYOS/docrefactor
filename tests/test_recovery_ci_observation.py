@@ -1,9 +1,13 @@
 """Observer parser regressions; native calibration remains mandatory in CI."""
 import json
 import unittest
+from unittest.mock import patch
 
 from scripts.recovery_ci_linux_observation import verify_trace
-from scripts.recovery_ci_windows_observation import AUDIT_GUID, parse_audit_setting, parse_event_id
+from scripts.recovery_ci_windows_observation import (
+    AUDIT_GUID, log_anchor, parse_audit_setting, parse_event_id, parse_log_anchor,
+    require_same_anchor,
+)
 
 
 class RecoveryObservationTests(unittest.TestCase):
@@ -87,6 +91,41 @@ class WindowsEventReportTests(unittest.TestCase):
             with self.subTest(report=report):
                 with self.assertRaises(RuntimeError):
                     parse_event_id(report, 100, (5156,), (42,))
+
+
+class WindowsLogAnchorTests(unittest.TestCase):
+    def test_numeric_system_metadata_only(self) -> None:
+        self.assertEqual(parse_log_anchor("9001,638000000000000000,1102\r\n"),
+                         (9001, 638000000000000000, 1102))
+        for report in ("", "0,1,1", "1,0,1", "1,1,65536", "1,1,1,extra",
+                       "1,1,1\n2,2,2", "1,1,1 account"):
+            with self.subTest(report=report):
+                with self.assertRaises(RuntimeError):
+                    parse_log_anchor(report)
+
+    @patch("scripts.recovery_ci_windows_observation.system_command")
+    def test_exact_record_rechecked(self, command) -> None:
+        command.return_value = "9001,638000000000000000,1102"
+        self.assertEqual(log_anchor(), (9001, 638000000000000000, 1102))
+        self.assertEqual(log_anchor(9001), (9001, 638000000000000000, 1102))
+        self.assertIn("EventRecordID=9001", command.call_args.args[-1])
+        with self.assertRaises(RuntimeError):
+            log_anchor(9002)
+
+    @patch("scripts.recovery_ci_windows_observation.log_anchor")
+    @patch("scripts.recovery_ci_windows_observation.oldest_record")
+    def test_lost_or_reused_anchor_refused(self, oldest, lookup) -> None:
+        anchor = (9001, 638000000000000000, 1102)
+        oldest.return_value = 8000
+        lookup.return_value = anchor
+        require_same_anchor(anchor)
+        lookup.return_value = (9001, anchor[1] + 1, 1102)
+        with self.assertRaises(RuntimeError):
+            require_same_anchor(anchor)
+        oldest.return_value = 9002
+        lookup.return_value = anchor
+        with self.assertRaises(RuntimeError):
+            require_same_anchor(anchor)
 
 
 if __name__ == "__main__":
