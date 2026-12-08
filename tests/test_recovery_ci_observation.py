@@ -3,7 +3,7 @@ import json
 import unittest
 
 from scripts.recovery_ci_linux_observation import verify_trace
-from scripts.recovery_ci_windows_observation import AUDIT_GUID, parse_audit_setting
+from scripts.recovery_ci_windows_observation import AUDIT_GUID, parse_audit_setting, parse_event_id
 
 
 class RecoveryObservationTests(unittest.TestCase):
@@ -64,6 +64,29 @@ class WindowsAuditReportTests(unittest.TestCase):
             with self.subTest(report=report):
                 with self.assertRaises(RuntimeError):
                     parse_audit_setting(report)
+
+
+class WindowsEventReportTests(unittest.TestCase):
+    def event(self, event_id: int = 5156, record: int = 102,
+              pid: str = "42", channel: str = "Security") -> str:
+        return (f'<Events><Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">'
+                f'<System><EventID>{event_id}</EventID><EventRecordID>{record}</EventRecordID>'
+                f'<Channel>{channel}</Channel></System><EventData>'
+                f'<Data Name="ProcessID">{pid}</Data></EventData></Event></Events>')
+
+    def test_empty_container_and_matching_event(self) -> None:
+        self.assertIsNone(parse_event_id("<Events />", 100, (5156,), (42,)))
+        self.assertEqual(parse_event_id(self.event(), 100, (5156,), (42,)), 5156)
+        self.assertEqual(parse_event_id(self.event(pid="0x2a"), 100, (5156,), (42,)), 5156)
+        self.assertEqual(parse_event_id(self.event(event_id=1101), 100, (1101,)), 1101)
+
+    def test_unexpected_report_is_not_absence(self) -> None:
+        for report in ("", "error", "<Unexpected />", self.event(record=99),
+                       self.event(pid="43"), self.event(event_id=5158),
+                       self.event(channel="System"), self.event(pid="bad")):
+            with self.subTest(report=report):
+                with self.assertRaises(RuntimeError):
+                    parse_event_id(report, 100, (5156,), (42,))
 
 
 if __name__ == "__main__":
