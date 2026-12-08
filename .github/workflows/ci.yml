@@ -275,6 +275,56 @@ jobs:
             refuse verify-backup "$workspace" "$anchor"
             echo "L2b multi-file restore with source absent, approval, no-overwrite and corruption refusals observed"
           )
+          # Negative destination authority: only the fixed generated workspace
+          # is mounted read-only after review; no worker privileges change.
+          for phase in backup restore; do
+            (
+              workspace="$(mktemp -d "$RUNNER_TEMP/docrefactor-l2b-XXXXXXXX")"
+              run_recovery prepare "$workspace"
+              sudo mount --bind "$workspace" "$workspace"
+              trap 'sudo umount "$workspace"' EXIT
+              sudo mount --bind "$workspace/source" "$workspace/source"
+              trap 'sudo umount "$workspace/source"; sudo umount "$workspace"' EXIT
+              sudo mount -o remount,bind,ro "$workspace/source"
+              approval="$(run_recovery preview "$workspace")"
+              if [ "$phase" = restore ]; then
+                anchor="$(run_recovery backup "$workspace" "$approval")"
+                sudo umount "$workspace/source"
+                trap 'sudo umount "$workspace"' EXIT
+                mv "$workspace/source" "$workspace/source-offline"
+                reviewed="$(run_recovery restore-preview "$workspace" "$anchor")"
+              fi
+              sudo mount -o remount,bind,ro "$workspace"
+              python -c '
+          import errno, os, sys
+          try:
+              os.mkdir(os.path.join(sys.argv[1], "fixture-write-probe"), 0o700)
+          except OSError as exc:
+              if exc.errno != errno.EROFS:
+                  raise RuntimeError("unexpected_destination_denial") from None
+          else:
+              raise RuntimeError("destination_create_allowed")
+          ' "$workspace"
+              rc=0
+              if [ "$phase" = backup ]; then
+                result="$(run_recovery backup "$workspace" "$approval" 2>&1)" || rc=$?
+                test ! -e "$workspace/backup"
+              else
+                result="$(run_recovery restore "$workspace" "$anchor" "$reviewed" 2>&1)" || rc=$?
+                test ! -e "$workspace/restore"
+                run_recovery verify-backup "$workspace" "$anchor"
+                run_recovery check-offline-source "$workspace"
+              fi
+              test "$rc" -eq 1
+              test "$result" = "L2b fixed recovery refused: destination_create_rights_unconfirmed"
+              test ! -e "$workspace/fixture-write-probe"
+              sudo mount -o remount,bind,rw "$workspace"
+              if [ "$phase" = backup ]; then
+                test "$(run_recovery preview "$workspace")" = "$approval"
+              fi
+              echo "L2b Linux native destination creation denied before $phase"
+            )
+          done
           # Independent controller introduces a competing generated directory
           # while the restoration worker is paused at an actual checkpoint.
           for case in collision replacement; do

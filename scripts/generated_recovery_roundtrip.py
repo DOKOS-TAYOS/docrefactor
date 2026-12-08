@@ -550,6 +550,8 @@ def restore(workspace: int, anchor: str, approval: str, *, interrupt: bool = Fal
         manifest, files, backup_id = verified_backup(stack, workspace, anchor)
         require(restore_confirmation(anchor, identity(workspace), backup_id, manifest.digest) == approval,
                 "restore_binding_changed")
+        require(os.access(".", os.W_OK | os.X_OK, dir_fd=workspace, effective_ids=True),
+                "destination_create_rights_unconfirmed")
         require_capacity(workspace, manifest, backup_phase=False)
         target = private_dir(stack, workspace, "restore", create=True)
         require(identity(target) != backup_id, "restore_destination_alias")
