@@ -17,9 +17,13 @@ import sys
 import tempfile
 import time
 from contextlib import ExitStack, contextmanager
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from unittest.mock import patch
 
+from docrefactor import plans
+from docrefactor.core import AuditError, Config
+from docrefactor.demo import FIXTURE
+from docrefactor.local_rehearsal import OLD, NEW, _save_fixed_plan
 from docrefactor.generated_recovery import (
     BINDINGS, PHASE_SECONDS, GeneratedEntry, GeneratedManifest, build_manifest,
     check_manifest_binding,
@@ -45,10 +49,24 @@ class StandardInfo(c.Structure):
                 ("directory", c.c_ubyte)]
 
 
+def l3_profile() -> bool:
+    selected = os.environ.get("DOCREFACTOR_L3_REPLICA", "0")
+    require(selected in {"0", "1"}, "invalid_replica_profile")
+    if selected == "1":
+        require(os.environ.get("GITHUB_ACTIONS") == "true"
+                and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+                and os.environ.get("DOCREFACTOR_L2_OBSERVE") == "1"
+                and os.environ.get("DOCREFACTOR_L2_BOUNDARY") != "1",
+                "replica_profile_hosted_ci_only")
+    return selected == "1"
+
+
 def fixture() -> dict[str, tuple[bytes, int, int]]:
+    files = ({path: value.encode("utf-8") for path, value in FIXTURE.items()}
+             if l3_profile() else generated_fixture_files(
+                 DATA, boundary=os.environ.get("DOCREFACTOR_L2_BOUNDARY") == "1"))
     return {path: (data, CREATED, MODIFIED + i)
-            for i, (path, data) in enumerate(sorted(generated_fixture_files(
-                DATA, boundary=os.environ.get('DOCREFACTOR_L2_BOUNDARY') == '1').items()))}
+            for i, (path, data) in enumerate(sorted(files.items()))}
 
 
 def identity(native: Native, handle: int) -> list[int]:
@@ -425,7 +443,8 @@ def prove_sacl_access_denied(native: Native, workspace: Path) -> None:
 
 
 def tree_dirs(native: Native, stack: ExitStack, root: Path, volume: int,
-              paths: set[str], *, locked: bool = False) -> dict[str, int]:
+              paths: set[str], *, locked: bool = False,
+              replica_empty_target: bool = False) -> dict[str, int]:
     dirs: dict[str, int] = {}
 
     def visit(path: Path, prefix: str, remaining: set[str]) -> None:
@@ -434,6 +453,10 @@ def tree_dirs(native: Native, stack: ExitStack, root: Path, volume: int,
         require(identity(native, handle)[0] == volume, "directory_volume_changed")
         dirs[prefix] = handle
         children = {item.split("/")[0] for item in remaining}
+        if prefix == "" and replica_empty_target:
+            require("empty" not in children, "replica_target_invalid")
+            children.add("empty")
+            visit(path / "empty", "empty", set())
         require({child.name for child in path.iterdir()} == children, "fixture_selection_changed")
         if locked:
             deny_writes(native, path, directory=True)
@@ -516,11 +539,59 @@ def prepare(native: Native, workspace: Path, sid: str, *, extra_stream: bool = F
                     # Alias outside the selected source, still inside private fixture workspace.
                     os.link(source / path, workspace / "fixture-alias")
                 native.dacl(handle, readonly_dacl(sid))
+        if l3_profile():
+            dirs["empty"] = create_dir(native, stack, source / "empty", sid, volume)
         for path in sorted(dirs, key=lambda p: p.count("/"), reverse=True):
             native.dacl(dirs[path], readonly_dacl(sid, directory=True))
 
 
-def source_context(native: Native, workspace: Path, stack: ExitStack, sid: str
+def replica_config(native: Native, workspace: Path, sid: str) -> Config:
+    fixed_workspace(workspace)
+    require(l3_profile() and workspace.name.startswith("docrefactor-l2b-win-l3-"),
+            "replica_workspace_changed")
+    with ExitStack() as stack:
+        parent = native.handle(stack, workspace, READ_CONTROL, directory=True)
+        planning = native.handle(stack, workspace / "planning", READ_CONTROL, directory=True)
+        native.require_dacl(parent, private_dacl(sid))
+        native.require_dacl(planning, private_dacl(sid))
+        require(identity(native, parent)[0] == identity(native, planning)[0],
+                "replica_workspace_changed")
+    return Config((workspace / "source",), workspace / "planning", 8, 64)
+
+
+def replica_plan_binding(native: Native, workspace: Path, sid: str) -> tuple[str, str]:
+    config = replica_config(native, workspace, sid)
+    current = plans.current(config)
+    saved = current.get("revision")
+    require(current.get("status") == "current_blocked" and type(saved) is dict
+            and saved.get("execution_authorized") is False
+            and saved["validation"]["actionable_count"] == 0
+            and not saved["excluded_item_ids"]
+            and len(saved["placement"]["candidates"]) == 1,
+            "replica_plan_changed")
+    candidate = saved["placement"]["candidates"][0]
+    require(candidate["source_path"] == OLD and candidate["target_path"] == NEW,
+            "replica_plan_changed")
+    return config.scope_digest, saved["revision_digest"]
+
+
+def prepare_replica_plan(native: Native, workspace: Path, sid: str) -> None:
+    require(l3_profile() and {p.name for p in workspace.iterdir()} == {"source"},
+            "replica_plan_not_fresh")
+    with ExitStack() as stack:
+        handles, _, _ = source_context(native, workspace, stack, sid, bind_replica_plan=False)
+        for path, values in fixture().items():
+            native.compare_fixture(handles[path], workspace / "source" / path, *values)
+        parent = native.handle(stack, workspace, READ_CONTROL, directory=True)
+        create_dir(native, stack, workspace / "planning", sid, identity(native, parent)[0])
+    saved = _save_fixed_plan(replica_config(native, workspace, sid))
+    require(replica_plan_binding(native, workspace, sid)[1] == saved["revision_digest"],
+            "replica_plan_changed")
+    print("L3 Windows fixed blocked plan saved for exact read-only generated replica")
+
+
+def source_context(native: Native, workspace: Path, stack: ExitStack, sid: str,
+                   *, bind_replica_plan: bool = True
                    ) -> tuple[dict[str, int], GeneratedManifest, dict[str, dict[str, object]]]:
     require(not os.path.lexists(workspace / "state"), "unexpected_state")
     parent = native.handle(stack, workspace, READ_CONTROL, directory=True)
@@ -528,7 +599,8 @@ def source_context(native: Native, workspace: Path, stack: ExitStack, sid: str
     native.require_dacl(parent, private_dacl(sid))
     source = workspace / "source"
     known = fixture()
-    dirs = tree_dirs(native, stack, source, parent_id[0], set(known), locked=True)
+    dirs = tree_dirs(native, stack, source, parent_id[0], set(known), locked=True,
+                     replica_empty_target=l3_profile())
     for directory in dirs.values():
         native.require_dacl(directory, readonly_dacl(sid, directory=True))
     entries, handles, native_metadata = [], {}, {}
@@ -552,6 +624,10 @@ def source_context(native: Native, workspace: Path, stack: ExitStack, sid: str
         scope=digest([parent_id, {p: identity(native, fd) for p, fd in dirs.items()}]),
         metadata=digest(native_metadata),
     )
+    if l3_profile() and bind_replica_plan:
+        scope, revision_digest = replica_plan_binding(native, workspace, sid)
+        bindings["scope"] = digest([bindings["scope"], scope])
+        bindings["predecessor"] = digest(["fixed-l3-replica-plan-v1", revision_digest])
     return handles, build_manifest(tuple(entries), bindings), native_metadata
 
 
@@ -652,7 +728,8 @@ def require_destination_create(native: Native, workspace: Path) -> None:
 
 def backup(native: Native, workspace: Path, approval: str, sid: str, interrupt: str | None) -> None:
     deadline = time.monotonic() + PHASE_SECONDS
-    require(sorted(p.name for p in workspace.iterdir()) == ["source"], "workspace_not_fresh")
+    require({p.name for p in workspace.iterdir()} ==
+            ({"source", "planning"} if l3_profile() else {"source"}), "workspace_not_fresh")
     require_destination_create(native, workspace)
     with ExitStack() as stack:
         sources, manifest, native_metadata = source_context(native, workspace, stack, sid)
@@ -714,6 +791,10 @@ def verified(native: Native, stack: ExitStack, workspace: Path, anchor: str, sid
     require(bindings["backup_parent"] == bindings["restore_parent"] == parent_id
             and bindings["principal"] == digest(["restricted-fixture-principal", sid]),
             "manifest_workspace_changed")
+    if l3_profile():
+        _, revision_digest = replica_plan_binding(native, workspace, sid)
+        require(bindings["predecessor"] == digest(["fixed-l3-replica-plan-v1", revision_digest]),
+                "replica_plan_changed")
     native_metadata = {}
     for i, entry in enumerate(manifest.entries):
         item = record["files"][i]
@@ -798,8 +879,10 @@ def restore(native: Native, workspace: Path, anchor: str, approval: str,
                     current = native.handle(check, target / relative, READ, SHARE_READ)
                     require(revision(native, current) == expected, "restore_namespace_changed")
 
+        if l3_profile():
+            dirs["empty"] = create_dir(native, stack, target / "empty", sid, volume, pin_namespace=True)
         reconcile()
-        tree_dirs(native, stack, target, volume, set(known))
+        tree_dirs(native, stack, target, volume, set(known), replica_empty_target=l3_profile())
         verified(native, stack, workspace, anchor, sid)
         require(time.monotonic() < deadline, "restore_deadline")
         record_write(native, stack, target / "restored.json",
@@ -809,6 +892,43 @@ def restore(native: Native, workspace: Path, anchor: str, approval: str,
         reconcile()
         if namespace_test:
             print("L2b Windows restore namespace delete sharing denied on workspace and created ancestors")
+
+
+def check_replica_recovery(native: Native, workspace: Path, anchor: str, approval: str,
+                           sid: str) -> None:
+    """Bind the existing native recovery to the still-read-only selected replica."""
+    require(l3_profile(), "replica_profile_required")
+    with ExitStack() as stack:
+        sources, current, meta = source_context(native, workspace, stack, sid)
+        manifest, backups, record = verified(native, stack, workspace, anchor, sid)
+        require(current == manifest, "replica_recovery_binding_changed")
+        require(restore_approval(anchor, record) == approval, "restore_approval_changed")
+        target = workspace / "restore"
+        directories = tree_dirs(native, stack, target, record["workspace"][0],
+                                set(fixture()) | {"restored.json"}, replica_empty_target=True)
+        for directory in directories.values():
+            native.require_dacl(directory, private_dacl(sid))
+        restored_record = {"version": 2, "backup": anchor, "approval": approval,
+                           "restore": identity(native, directories[""]), "manifest": manifest.digest}
+        require(restored_record["restore"] != record["backup"]
+                and digest(restored_record["restore"]) != dict(manifest.bindings)["source_root"],
+                "replica_recovery_alias")
+        completed = native.handle(stack, target / "restored.json", READ, SHARE_READ)
+        native.require_dacl(completed, private_file_dacl(sid))
+        raw = read_bytes(native, completed, MAX_RECORD_BYTES)
+        native.streams(target / "restored.json", len(raw))
+        require(raw == encode(restored_record), "independent_restore_record_mismatch")
+        for path, value in fixture().items():
+            source = sources[path]
+            restored = native.handle(stack, target / path, READ, SHARE_READ)
+            native.compare_fixture(source, workspace / "source" / path, *value)
+            native.compare_fixture(restored, target / path, *value)
+            identities = {tuple(identity(native, handle)) for handle in (source, backups[path], restored)}
+            require(len(identities) == 3 and metadata(native, restored) == meta[path],
+                    "replica_recovery_alias_or_metadata_changed")
+        _, after, after_meta = source_context(native, workspace, stack, sid)
+        require(after == manifest and after_meta == meta, "replica_recovery_binding_changed")
+    print("L3 Windows exact selected replica, immutable blocked plan, native backup and distinct restore bound")
 
 
 class NativeCapacityRefusal(Exception):
@@ -852,6 +972,11 @@ def fill_capacity_fixture(native: Native, root: Path, sid: str) -> None:
 
 def worker(native: Native, mode: str, workspace: Path, args: list[str]) -> None:
     fixed_workspace(workspace)
+    require(workspace.name.startswith("docrefactor-l2b-win-l3-") == l3_profile(),
+            "replica_workspace_changed")
+    if l3_profile():
+        require(mode in {"prepare", "replica-plan", "backup", "verify", "restore", "replica-check"},
+                "replica_command_unsupported")
     require(all(len(arg) == 64 and all(ch in "0123456789abcdef" for ch in arg) for arg in args),
             "invalid_approval")
     with ExitStack() as stack:
@@ -861,6 +986,10 @@ def worker(native: Native, mode: str, workspace: Path, args: list[str]) -> None:
         if mode in ("prepare", "prepare-ads", "prepare-hardlink", "prepare-sparse") and not args:
             prepare(native, workspace, sid, extra_stream=mode == "prepare-ads",
                     hardlink=mode == "prepare-hardlink", sparse=mode == "prepare-sparse")
+        elif mode == "replica-plan" and not args:
+            prepare_replica_plan(native, workspace, sid)
+        elif mode == "replica-check" and len(args) == 2:
+            check_replica_recovery(native, workspace, args[0], args[1], sid)
         elif mode in ("backup", "interrupt-backup", "interrupt-publication",
                       "interrupt-after-publication", "stall-backup") and len(args) == 1:
             prove_sacl_access_denied(native, workspace)
@@ -920,6 +1049,75 @@ def worker(native: Native, mode: str, workspace: Path, args: list[str]) -> None:
             raise RuntimeError("invalid_invocation")
 
 
+def prove_replica_recovery(native: Native, workspace: Path, sid: str,
+                           run: Callable[..., None], restricted: int) -> None:
+    # Controller observes exact source identities and SACLs before any worker
+    # copies bytes. No new SACL write or privilege assignment is introduced.
+    require(l3_profile() and native.observer is not None, "replica_observer_required")
+    run("replica-plan")
+    with ExitStack() as locks:
+        sources, manifest, meta = source_context(native, workspace, locks, sid)
+        before = {path: native.compare_fixture(handle, workspace / "source" / path,
+                                              *fixture()[path])
+                  for path, handle in sources.items()}
+        sacls = observe_source_sacls(native, workspace, sources)
+        run("backup", manifest.digest)
+        require(observe_source_sacls(native, workspace, sources) == sacls,
+                "full_sacl_changed_during_backup")
+        with ExitStack() as check:
+            record, _ = observe_backup(native, check, workspace, manifest, meta, sid=sid, completed=True)
+            anchor = digest(record)
+            completion = native.handle(check, workspace / "backup" / "complete.json", READ)
+            require(read_bytes(native, completion, MAX_RECORD_BYTES) == encode(record),
+                    "independent_manifest_mismatch")
+        reviewed = restore_approval(anchor, record)
+        run("verify", anchor)
+        run("restore", anchor, reviewed)
+        run("replica-check", anchor, reviewed)
+        run("replica-check", "0" * 64, reviewed, exit_code=1)
+        check_replica_recovery(native, workspace, anchor, reviewed, sid)
+        with ExitStack() as check:
+            for path, values in fixture().items():
+                restored = native.handle(check, workspace / "restore" / path, READ)
+                actual = native.compare_fixture(restored, workspace / "restore" / path, *values)
+                require(actual[0] == before[path][0] and actual[1:3] != before[path][1:3]
+                        and actual[3:] == before[path][3:]
+                        and native.compare_fixture(sources[path], workspace / "source" / path,
+                                                   *values) == before[path]
+                        and observe_fixture_sacl(native, workspace, "restore", path, restored) == sacls[path],
+                        "independent_replica_restore_mismatch")
+            require(observe_source_sacls(native, workspace, sources) == sacls,
+                    "independent_full_sacl_mismatch")
+    # Retain both generated trees; a different identical-byte source must
+    # not inherit the original source's recovery. The controller alone
+    # performs this negative-fixture namespace substitution, as in L2.
+    root = Path(os.environ["RUNNER_TEMP"]).resolve()
+    replacement = Path(tempfile.mkdtemp(prefix="docrefactor-l2b-win-l3-", dir=root))
+    with ExitStack() as check:
+        folder = native.handle(check, replacement, READ_CONTROL | WRITE_DAC, directory=True)
+        native.dacl(folder, private_dacl(sid))
+        native.require_dacl(folder, private_dacl(sid))
+        native.launch(restricted, "prepare", replacement, script=SCRIPT)
+        (workspace / "source").rename(workspace / "source-offline")
+        (replacement / "source").rename(workspace / "source")
+        try:
+            check_replica_recovery(native, workspace, anchor, reviewed, sid)
+        except RuntimeError as exc:
+            require(str(exc) == "replica_recovery_binding_changed", "unexpected_replica_refusal")
+        else:
+            raise RuntimeError("replacement_replica_not_detected")
+        run("replica-check", anchor, reviewed, exit_code=1)
+        for path, values in fixture().items():
+            original = native.handle(check, workspace / "source-offline" / path, READ)
+            changed = native.handle(check, workspace / "source" / path, READ)
+            require(native.compare_fixture(original, workspace / "source-offline" / path,
+                                           *values) == before[path]
+                    and native.compare_fixture(changed, workspace / "source" / path,
+                                               *values)[1:3] != before[path][1:3],
+                    "replacement_replica_identity_unconfirmed")
+    print("L3 Windows different generated replica refused despite identical bytes; full SACL comparison passed")
+
+
 def parent(native: Native, capacity_phase: str | None = None) -> None:
     with ExitStack() as stack:
         primary = native.token(stack, 0xB)
@@ -946,6 +1144,8 @@ def parent(native: Native, capacity_phase: str | None = None) -> None:
                       "target-conflict", "state-conflict", "stale-review", "stall-backup", "stall-restore",
                       "restore-namespace-locks", "destination-denied-backup", "destination-denied-restore",
                       "fault-restore-metadata", "boundary", *faults)
+        if os.environ.get("DOCREFACTOR_L2_OBSERVE") == "1" and capacity_phase is None:
+            phases += ("replica-recovery",)
         if capacity_phase is not None:
             bounded_capacity_root(native, root)
             require(capacity_phase in {"capacity-backup", "capacity-restore"}, "invalid_capacity_phase")
@@ -953,9 +1153,11 @@ def parent(native: Native, capacity_phase: str | None = None) -> None:
         for phase in phases:
             boundary = phase == "boundary"
             os.environ["DOCREFACTOR_L2_BOUNDARY"] = "1" if boundary else "0"
+            os.environ["DOCREFACTOR_L3_REPLICA"] = "1" if phase == "replica-recovery" else "0"
             known = fixture()
             with ExitStack() as scenario:
-                workspace = Path(tempfile.mkdtemp(prefix="docrefactor-l2b-win-", dir=root))
+                prefix = "docrefactor-l2b-win-l3-" if l3_profile() else "docrefactor-l2b-win-"
+                workspace = Path(tempfile.mkdtemp(prefix=prefix, dir=root))
                 folder = native.handle(scenario, workspace, READ_CONTROL | WRITE_DAC, directory=True)
                 native.dacl(folder, private_dacl(sid))
                 if native.observer is not None and not native.observer.controls:
@@ -1028,6 +1230,9 @@ def parent(native: Native, capacity_phase: str | None = None) -> None:
                     print("L2b Windows additional stream refused before backup")
                     continue
                 run("prepare")
+                if phase == "replica-recovery":
+                    prove_replica_recovery(native, workspace, sid, run, restricted)
+                    continue
                 if phase == "stale-review":
                     with ExitStack() as check:
                         _, prior, _ = source_context(native, workspace, check, sid)
@@ -1493,7 +1698,7 @@ def main() -> int:
     except InjectedStreamFailure as exc:
         print("L2b Windows injected stream fault observed: " + str(exc), file=sys.stderr)
         return 76
-    except (OSError, ValueError, RuntimeError, KeyError, TypeError, IndexError) as exc:
+    except (OSError, ValueError, RuntimeError, AuditError, KeyError, TypeError, IndexError) as exc:
         print("L2b Windows multi-file recovery refused: " +
               (str(exc) if type(exc) is RuntimeError else type(exc).__name__), file=sys.stderr)
         return 1

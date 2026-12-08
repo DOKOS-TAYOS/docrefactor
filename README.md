@@ -1,6 +1,6 @@
 # DocRefactor
 
-**Current development checkpoint (2026-12-08):** L1 and the fixed generated-only L2 profile are accepted (PR #84, CI 48070806239, 12/12). The active L3 increment binds the exact fictional placement replica and blocked plan to actual native recovery in hosted Linux CI. Existing rehearsal commands remain unchanged; general source writes, production recovery and the new L3 move remain disabled. See [development plan](docs/DEVELOPMENT_PLAN.md) and [placement contract](docs/PLACEMENT_CONTRACT.md).
+**Current development checkpoint (2026-12-08):** L1 and the fixed generated-only L2 profile are accepted (PR #84, CI 48070806239, 12/12). The active L3 increment binds the exact fictional placement replica and blocked plan to actual native recovery in hosted Linux and Windows CI. Linux exact-head evidence passed; Windows extension is pending native verification. Existing rehearsal commands remain unchanged; general source writes, production recovery and the new L3 move remain disabled. See [development plan](docs/DEVELOPMENT_PLAN.md) and [placement contract](docs/PLACEMENT_CONTRACT.md).
 
 Local-first, human-supervised document inventory and refactoring for existing enterprise file stores.
 
