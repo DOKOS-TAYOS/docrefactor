@@ -7,6 +7,7 @@ observer. No packet capture, payload, external connection or product authority.
 """
 from __future__ import annotations
 
+from contextlib import ExitStack
 import csv
 from datetime import datetime
 import ipaddress
@@ -260,6 +261,70 @@ def bind(lib, name, args, result=w.BOOL):
     return fn
 
 
+class RecordVariant(c.Structure):
+    # EVT_VARIANT union (8 bytes), Count, Type. Only UInt64 is admitted.
+    _fields_ = [("value", c.c_uint64), ("count", c.c_uint32), ("kind", c.c_uint32)]
+
+
+def record_id(value: RecordVariant, used: int, properties: int) -> int:
+    require(used == c.sizeof(RecordVariant) and properties == 1
+            and value.kind == 10 and value.count == 0 and value.value > 0,
+            "audit_launch_anchor_invalid")
+    return value.value
+
+
+class NativeRecordReader:
+    """Read only EventRecordID of the latest actual Security record."""
+
+    def __init__(self) -> None:
+        api = c.WinDLL("wevtapi", use_last_error=True)
+        handle, pointer = w.HANDLE, c.c_void_p
+        self.query = bind(api, "EvtQuery", [handle, w.LPCWSTR, w.LPCWSTR, w.DWORD], handle)
+        self.next = bind(api, "EvtNext", [handle, w.DWORD, c.POINTER(handle), w.DWORD,
+                                        w.DWORD, c.POINTER(w.DWORD)])
+        self.context = bind(api, "EvtCreateRenderContext",
+                            [w.DWORD, c.POINTER(w.LPCWSTR), w.DWORD], handle)
+        self.render = bind(api, "EvtRender", [handle, handle, w.DWORD, w.DWORD, pointer,
+                                            c.POINTER(w.DWORD), c.POINTER(w.DWORD)])
+        self.close = bind(api, "EvtClose", [handle])
+
+    def release(self, handle: int) -> None:
+        require(bool(self.close(handle)), "audit_launch_anchor_close_failed")
+
+    def latest(self) -> int:
+        with ExitStack() as stack:
+            # EvtQueryChannelPath | EvtQueryReverseDirection; no event XML
+            # or unrelated event data is rendered or retained.
+            query = self.query(None, "Security", "*", 0x201)
+            require(bool(query), "audit_launch_anchor_unavailable")
+            stack.callback(self.release, query)
+            event, count = w.HANDLE(), w.DWORD()
+            require(bool(self.next(query, 1, c.byref(event), 2000, 0, c.byref(count)))
+                    and count.value == 1 and bool(event.value),
+                    "audit_launch_anchor_unavailable")
+            stack.callback(self.release, event)
+            paths = (w.LPCWSTR * 1)("Event/System/EventRecordID")
+            context = self.context(1, paths, 0)  # EvtRenderContextValues
+            require(bool(context), "audit_launch_anchor_unavailable")
+            stack.callback(self.release, context)
+            value, used, properties = RecordVariant(), w.DWORD(), w.DWORD()
+            require(bool(self.render(context, event, 0, c.sizeof(value), c.byref(value),
+                                     c.byref(used), c.byref(properties))),
+                    "audit_launch_anchor_unavailable")
+            return record_id(value, used.value, properties.value)
+
+
+def worker_queries(pids: set[int], records: dict[int, int],
+                   start: int) -> list[tuple[int, tuple[int, ...]]]:
+    require(pids <= records.keys() and all(start <= records[pid] < 2**64 for pid in pids),
+            "audit_launch_anchor_invalid")
+    groups: dict[int, list[int]] = {}
+    for pid in sorted(pids):
+        groups.setdefault(records[pid], []).append(pid)
+    return [(after, tuple(group[offset:offset + 3]))
+            for after, group in sorted(groups.items()) for offset in range(0, len(group), 3)]
+
+
 class Observer:
     def __init__(self) -> None:
         hosted_ci()
@@ -285,6 +350,9 @@ class Observer:
         self.pids: set[int] = set()
         self.controls: set[int] = set()
         self.launches = 0
+        self.record_reader = NativeRecordReader()
+        self.launch_records: dict[int, int] = {}
+        self.pending_record: int | None = None
 
     def __enter__(self):
         # The existing hosted-runner controller alone may change this one
@@ -295,6 +363,7 @@ class Observer:
                 set_audit(3)
             self.anchor = log_anchor()
             self.start_record = self.anchor[0]
+            self.last_launch_record = self.start_record
             require_same_anchor(self.anchor)
         except BaseException:
             if self.prior != 3:
@@ -319,7 +388,19 @@ class Observer:
                 "command_line_bounds")
         return c.wstring_at(value.buffer, value.length // 2)
 
+    def before_launch(self) -> None:
+        # Called immediately BEFORE CreateProcessAsUser. Never use a record
+        # captured after creation, which could exclude early worker events.
+        require(self.pending_record is None, "audit_launch_anchor_pending")
+        record = self.record_reader.latest()
+        require(self.last_launch_record <= record < 2**64, "audit_launch_anchor_invalid")
+        self.last_launch_record = record
+        self.pending_record = record
+
     def start(self, process, argv: list[str]) -> int:
+        require(self.pending_record is not None, "audit_launch_anchor_missing")
+        launch_record = self.pending_record
+        self.pending_record = None
         require(4 <= len(argv) <= 6 and argv[0] == sys.executable
                 and all(re.fullmatch(r"[0-9a-f]{64}", arg) for arg in argv[4:])
                 and re.fullmatch(r"[a-z][a-z-]{0,63}", argv[2]) is not None,
@@ -353,6 +434,7 @@ class Observer:
             if not control:
                 self.worker_handles[pid] = (retained.value, argv[2])
             (self.controls if control else self.pids).add(pid)
+            self.launch_records[pid] = launch_record
             self.launches += 1
             require(self.resume(process.thread) == 1, "observed_worker_resume_failed")
             return job
@@ -389,26 +471,30 @@ class Observer:
     def verify(self) -> None:
         require(self.pids and len(self.controls) == 2
                 and len(self.process_handles) == self.launches == len(self.pids) + len(self.controls)
+                and set(self.launch_records) == self.pids | self.controls
+                and self.pending_record is None
+                and all(self.start_record <= record <= self.last_launch_record
+                        for record in self.launch_records.values())
                 and audit_setting() == 3,
                 "audit_control_unconfirmed")
         # Both endpoints of the observation window have a local positive
         # control; allow bounded delivery delay without exposing records.
         for pid in sorted(self.controls):
+            after = self.launch_records[pid]
             for _ in range(10):
-                if has_event(self.start_record, (5156,), (pid,)):
+                if has_event(after, (5156,), (pid,)):
                     break
                 time.sleep(0.5)
             else:
                 raise RuntimeError("audit_connection_control_missing")
-            require(has_event(self.start_record, (5158,), (pid,)), "audit_bind_control_missing")
+            require(has_event(after, (5158,), (pid,)), "audit_bind_control_missing")
         require_same_anchor(self.anchor)
         require_loss_free(self.start_record)
         pids = sorted(self.pids)
-        for offset in range(0, len(pids), 3):
-            selected = tuple(pids[offset:offset + 3])
-            report = event_report(self.start_record, EVENTS, selected)
-            if parse_event_id(report, self.start_record, EVENTS, selected) is not None:
-                diagnostic = worker_event_diagnostic(report, self.start_record, selected,
+        for after, selected in worker_queries(self.pids, self.launch_records, self.start_record):
+            report = event_report(after, EVENTS, selected)
+            if parse_event_id(report, after, EVENTS, selected) is not None:
+                diagnostic = worker_event_diagnostic(report, after, selected,
                                                      self.worker_lifetimes())
                 print("L2b Windows WFP refusal category: " + str(diagnostic), file=sys.stderr)
                 # No event is waived, even if its timestamp is outside the
@@ -434,7 +520,7 @@ class Observer:
                 closed = [bool(self.close(handle)) for handle in self.process_handles]
                 self.process_handles.clear()
                 require(all(closed), "observer_process_handle_close_failed")
-        print("L2b Windows prior audit setting restored and verified")
+            print("L2b Windows prior audit setting restored and verified")
         return False
 
 

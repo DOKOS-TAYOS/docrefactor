@@ -173,6 +173,8 @@ class Native:
         command = c.create_unicode_buffer(subprocess.list2cmdline(argv))
         start, process = Startup(), Process()
         start.cb = c.sizeof(start)
+        if self.observer is not None:
+            self.observer.before_launch()
         require(bool(self.create_process(token, sys.executable, command, None, None, False,
                                          4 if self.observer is not None else 0,
                                          None, None, c.byref(start), c.byref(process))),

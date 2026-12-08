@@ -7,6 +7,7 @@ from scripts.recovery_ci_linux_observation import verify_trace
 from scripts.recovery_ci_windows_observation import (
     AUDIT_GUID, log_anchor, parse_audit_setting, parse_event_id, parse_log_anchor,
     require_same_anchor, event_filetime, worker_event_diagnostic,
+    RecordVariant, record_id, worker_queries,
 )
 
 
@@ -153,6 +154,30 @@ class WindowsWorkerDiagnosticTests(unittest.TestCase):
         self.assertIsNone(worker_event_diagnostic("<Events/>", 100, (42,), {}))
         with self.assertRaises(RuntimeError):
             worker_event_diagnostic(report, 100, (42,), {})
+
+
+class WindowsLaunchAnchorTests(unittest.TestCase):
+    def test_native_record_variant_is_strict(self) -> None:
+        self.assertEqual(record_id(RecordVariant(500, 0, 10), 16, 1), 500)
+        for value, size, count in ((RecordVariant(0, 0, 10), 16, 1),
+                                   (RecordVariant(500, 1, 10), 16, 1),
+                                   (RecordVariant(500, 0, 9), 16, 1),
+                                   (RecordVariant(500, 0, 10), 8, 1),
+                                   (RecordVariant(500, 0, 10), 16, 2)):
+            with self.assertRaises(RuntimeError):
+                record_id(value, size, count)
+
+    def test_each_pid_uses_its_own_prelaunch_record(self) -> None:
+        records = {1: 100, 2: 105, 3: 105, 4: 105, 5: 105, 6: 200}
+        self.assertEqual(worker_queries(set(records), records, 100),
+                         [(100, (1,)), (105, (2, 3, 4)), (105, (5,)), (200, (6,))])
+        for invalid in ({1: 99}, {}):
+            with self.assertRaises(RuntimeError):
+                worker_queries({1}, invalid, 100)
+        event = WindowsEventReportTests().event(record=102, pid="42")
+        self.assertEqual(parse_event_id(event, 100, (5156,), (42,)), 5156)
+        with self.assertRaises(RuntimeError):
+            parse_event_id(event, 105, (5156,), (42,))
 
 
 if __name__ == "__main__":
