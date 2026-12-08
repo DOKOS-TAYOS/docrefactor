@@ -697,7 +697,8 @@ def main() -> int:
             elif command == "prove-source-change" and len(args) == 1:
                 prove_source_change(workspace, fd, args[0])
             elif command == "source-change-backup" and len(args) == 1:
-                require(os.environ.get("GITHUB_ACTIONS") == "true", "source_change_test_ci_only")
+                require(os.environ.get("GITHUB_ACTIONS") == "true"
+                        and os.environ.get("DOCREFACTOR_L2_BOUNDARY") != "1", "source_change_test_ci_only")
                 print(backup(fd, args[0], source_change_test=True))
             elif command in ("backup", "interrupt-backup", "interrupt-publication",
                              "interrupt-before-publication", "stall-backup") and len(args) == 1:
