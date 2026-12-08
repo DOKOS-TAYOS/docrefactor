@@ -870,6 +870,50 @@ jobs:
               trap - EXIT
               refuse replica-move "$workspace" "$anchor" "$zero"
               test ! -e "$workspace/replica-operation.jsonl"
+              # Controller-only synthetic conflicts; retain every interposed
+              # file in a disjoint private holding directory, never delete it.
+              holding="$(mktemp -d "$RUNNER_TEMP/docrefactor-l2b-l3-conflict-XXXXXXXX")"
+              original="$workspace/source/engineering/project-a/notes.md"
+              target="$workspace/source/empty/notes.md"
+              journal="$workspace/replica-operation.jsonl"
+              original_before="$(stat -c '%d:%i:%s:%y' "$original")"
+              printf 'Fictional intervening destination\n' > "$target"
+              conflict_before="$(stat -c '%d:%i:%s:%y' "$target")"
+              conflict_hash="$(sha256sum "$target" | cut -d ' ' -f 1)"
+              refuse replica-move "$workspace" "$anchor" "$operation"
+              test ! -e "$journal"
+              test "$(stat -c '%d:%i:%s:%y' "$original")" = "$original_before"
+              test "$(stat -c '%d:%i:%s:%y' "$target")" = "$conflict_before"
+              test "$(sha256sum "$target" | cut -d ' ' -f 1)" = "$conflict_hash"
+              mv -T --no-clobber "$target" "$holding/forward-conflict"
+              test ! -e "$target"
+              test "$(stat -c '%d:%i:%s:%y' "$holding/forward-conflict")" = "$conflict_before"
+              test "$(sha256sum "$holding/forward-conflict" | cut -d ' ' -f 1)" = "$conflict_hash"
+              echo "L3 Linux intervening forward destination refused and retained"
+
+              # A byte-identical restored file with a changed native mtime
+              # must invalidate the operation even though backup remains valid.
+              restored="$workspace/restore/engineering/project-a/notes.md"
+              restored_before="$(stat -c '%d:%i:%s:%y' "$restored")"
+              mv -T --no-clobber "$restored" "$holding/original-restore"
+              cp -a "$holding/original-restore" "$restored"
+              touch -m -d '2001-01-01 00:00:00 UTC' "$restored"
+              cmp "$holding/original-restore" "$restored"
+              drift_before="$(stat -c '%d:%i:%s:%y' "$restored")"
+              test "$drift_before" != "$restored_before"
+              test "$(stat -c '%y' "$restored")" != "$(stat -c '%y' "$holding/original-restore")"
+              refuse replica-move "$workspace" "$anchor" "$operation"
+              test ! -e "$journal"
+              test "$(stat -c '%d:%i:%s:%y' "$original")" = "$original_before"
+              test ! -e "$target"
+              test "$(stat -c '%d:%i:%s:%y' "$restored")" = "$drift_before"
+              run_recovery verify-backup "$workspace" "$anchor"
+              mv -T --no-clobber "$restored" "$holding/metadata-drift"
+              mv -T --no-clobber "$holding/original-restore" "$restored"
+              test "$(stat -c '%d:%i:%s:%y' "$restored")" = "$restored_before"
+              test "$(stat -c '%d:%i:%s:%y' "$holding/metadata-drift")" = "$drift_before"
+              run_recovery check-restored "$workspace" "$anchor" "$reviewed"
+              echo "L3 Linux identical-byte restore metadata drift refused before intent"
               if test "$scenario" = complete; then
                 run_recovery replica-move "$workspace" "$anchor" "$operation"
               else
@@ -878,6 +922,21 @@ jobs:
                 test "$rc" -eq 137
                 test ! -e "$workspace/source/engineering/project-a/notes.md"
                 test -f "$workspace/source/empty/notes.md"
+                journal_conflict="$(sha256sum "$journal")"
+                target_before="$(stat -c '%d:%i:%s:%y' "$target")"
+                printf 'Fictional intervening inverse destination\n' > "$original"
+                inverse_before="$(stat -c '%d:%i:%s:%y' "$original")"
+                inverse_hash="$(sha256sum "$original" | cut -d ' ' -f 1)"
+                refuse replica-recover "$workspace" "$anchor" "$operation"
+                test "$(sha256sum "$journal")" = "$journal_conflict"
+                test "$(stat -c '%d:%i:%s:%y' "$original")" = "$inverse_before"
+                test "$(sha256sum "$original" | cut -d ' ' -f 1)" = "$inverse_hash"
+                test "$(stat -c '%d:%i:%s:%y' "$target")" = "$target_before"
+                mv -T --no-clobber "$original" "$holding/inverse-conflict"
+                test ! -e "$original"
+                test "$(stat -c '%d:%i:%s:%y' "$holding/inverse-conflict")" = "$inverse_before"
+                test "$(sha256sum "$holding/inverse-conflict" | cut -d ' ' -f 1)" = "$inverse_hash"
+                echo "L3 Linux inverse conflict refused without journal mutation; both files retained"
                 rc=0
                 run_recovery replica-interrupt-inverse "$workspace" "$anchor" "$operation" || rc=$?
                 test "$rc" -eq 137

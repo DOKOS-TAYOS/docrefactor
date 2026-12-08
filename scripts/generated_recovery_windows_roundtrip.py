@@ -1396,6 +1396,112 @@ def worker(native: Native, mode: str, workspace: Path, args: list[str]) -> None:
             raise RuntimeError("invalid_invocation")
 
 
+def operation_conflict_witness(native: Native, workspace: Path, holding: Path,
+                               sid: str, anchor: str, approval: str, run: Callable[..., None],
+                               before: dict, sacls: dict, *, inverse: bool = False) -> None:
+    """Controller creates exactly one conflicting fictional name; retain it."""
+    require(l3_profile() and native.observer is not None, "replica_observer_required")
+    fixed_workspace(workspace)
+    require(holding.parent == workspace.parent and holding != workspace
+            and holding.name.startswith("docrefactor-l2b-win-l3-conflict-"),
+            "operation_conflict_scope_invalid")
+    source = workspace / "source"
+    conflict = source / (OLD if inverse else NEW)
+    retained = holding / ("inverse-conflict" if inverse else "forward-conflict")
+    journal = workspace / OPERATION_JOURNAL
+    expected = (False, True) if inverse else (True, False)
+    observe_operation_state(native, workspace, anchor, approval, sid, expected, before, sacls)
+    marker = b"Fictional intervening operation destination\n"
+    with ExitStack() as stage:
+        handle = new_private_file(native, stage, conflict, sid)
+        write_bytes(native, handle, marker)
+        require(bool(native.flush(handle)), "operation_conflict_flush_failed")
+        marker_id = identity(native, handle)
+        marker_meta = metadata(native, handle)
+    with ExitStack() as check:
+        handle = native.handle(check, conflict, READ, SHARE_READ)
+        require(read_bytes(native, handle, len(marker)) == marker
+                and identity(native, handle) == marker_id
+                and metadata(native, handle) == marker_meta, "operation_conflict_changed")
+        if inverse:
+            fd = native.handle(check, journal, READ)
+            journal_before = read_bytes(native, fd, rehearsal.MAX_JOURNAL_BYTES)
+        else:
+            require(not journal.exists(), "operation_refusal_created_journal")
+    # Close the observation handles before launch; the fixture conflict
+    # itself, not a competing test-handle lock, must cause refusal.
+    run("replica-recover" if inverse else "replica-move", anchor, approval, exit_code=1)
+    with ExitStack() as check:
+        handle = native.handle(check, conflict, READ)
+        require(read_bytes(native, handle, len(marker)) == marker
+                and identity(native, handle) == marker_id
+                and metadata(native, handle) == marker_meta, "operation_conflict_changed")
+        if inverse:
+            fd = native.handle(check, journal, READ)
+            require(read_bytes(native, fd, rehearsal.MAX_JOURNAL_BYTES) == journal_before,
+                    "operation_conflict_journal_changed")
+        else:
+            require(not journal.exists(), "operation_refusal_created_journal")
+    require(not os.path.lexists(retained), "operation_conflict_retention_exists")
+    conflict.rename(retained)
+    with ExitStack() as check:
+        handle = native.handle(check, retained, READ)
+        require(read_bytes(native, handle, len(marker)) == marker
+                and identity(native, handle) == marker_id
+                and metadata(native, handle) == marker_meta, "operation_conflict_changed")
+    observe_operation_state(native, workspace, anchor, approval, sid, expected, before, sacls)
+    print("L3 Windows intervening " + ("inverse" if inverse else "forward")
+          + " destination refused and retained; journal unchanged")
+
+
+def operation_restore_drift(native: Native, workspace: Path, holding: Path,
+                            sid: str, anchor: str, approval: str, run: Callable[..., None],
+                            before: dict, sacls: dict) -> None:
+    require(l3_profile() and native.observer is not None, "replica_observer_required")
+    fixed_workspace(workspace)
+    require(holding.parent == workspace.parent and holding != workspace
+            and holding.name.startswith("docrefactor-l2b-win-l3-conflict-"),
+            "operation_conflict_scope_invalid")
+    journal = workspace / OPERATION_JOURNAL
+    dest = workspace / "restore" / OLD
+    retained, changed_path = holding / "original-restore", holding / "metadata-drift"
+    require(not journal.exists() and not os.path.lexists(retained)
+            and not os.path.lexists(changed_path), "operation_conflict_scope_invalid")
+    data, created, modified = fixture()[OLD]
+    with ExitStack() as check:
+        handle = native.handle(check, dest, READ)
+        retained_meta = native.compare_fixture(handle, dest, data, created, modified)
+        retained_sacl = observe_fixture_sacl(native, workspace, "restore", OLD, handle)
+    dest.rename(retained)
+    with ExitStack() as stage:
+        handle = new_private_file(native, stage, dest, sid)
+        native.write_fixture(handle, data, created, modified + 10_000_000)
+        native.dacl(handle, readonly_dacl(sid))
+    with ExitStack() as check:
+        handle = native.handle(check, dest, READ)
+        changed = native.compare_fixture(handle, dest, data, created, modified + 10_000_000)
+        require(changed[1:3] != retained_meta[1:3], "operation_drift_identity_unconfirmed")
+    run("replica-move", anchor, approval, exit_code=1)
+    require(not journal.exists(), "operation_refusal_created_journal")
+    with ExitStack() as check:
+        handle = native.handle(check, dest, READ)
+        require(native.compare_fixture(handle, dest, data, created, modified + 10_000_000) == changed,
+                "operation_drift_changed")
+    run("verify", anchor)
+    dest.rename(changed_path)
+    retained.rename(dest)
+    with ExitStack() as check:
+        handle = native.handle(check, dest, READ)
+        require(native.compare_fixture(handle, dest, data, created, modified) == retained_meta
+                and observe_fixture_sacl(native, workspace, "restore", OLD, handle) == retained_sacl,
+                "operation_drift_reconciliation_changed")
+        handle = native.handle(check, changed_path, READ)
+        require(native.compare_fixture(handle, changed_path, data, created, modified + 10_000_000)
+                == changed, "operation_drift_changed")
+    observe_operation_state(native, workspace, anchor, approval, sid, (True, False), before, sacls)
+    print("L3 Windows identical-byte restore metadata drift refused before intent; both copies retained")
+
+
 def prove_replica_recovery(native: Native, workspace: Path, sid: str,
                            run: Callable[..., None], restricted: int,
                            transition: Mapping[str, int] | None = None,
@@ -1472,12 +1578,24 @@ def prove_replica_recovery(native: Native, workspace: Path, sid: str,
                     run("replica-move", anchor, "0" * 64, exit_code=1)
                     require(not (workspace / OPERATION_JOURNAL).exists(),
                             "operation_refusal_created_journal")
+                    holding = Path(tempfile.mkdtemp(prefix="docrefactor-l2b-win-l3-conflict-",
+                                                     dir=workspace.parent))
+                    with ExitStack() as hold:
+                        fd = native.handle(hold, holding, READ_CONTROL | WRITE_DAC, directory=True)
+                        native.dacl(fd, private_dacl(sid))
+                        native.require_dacl(fd, private_dacl(sid))
+                    operation_conflict_witness(native, workspace, holding, sid, anchor, approval,
+                                               run, before, sacls)
+                    operation_restore_drift(native, workspace, holding, sid, anchor, approval,
+                                            run, before, sacls)
                     if operation_case == "complete":
                         run("replica-move", anchor, approval)
                     else:
                         run("replica-interrupt-move", anchor, approval, exit_code=73)
                         observe_operation_state(native, workspace, anchor, approval, sid,
                                                 (False, True), before, sacls)
+                        operation_conflict_witness(native, workspace, holding, sid, anchor, approval,
+                                                   run, before, sacls, inverse=True)
                         run("replica-interrupt-inverse", anchor, approval, exit_code=74)
                         observe_operation_state(native, workspace, anchor, approval, sid,
                                                 (True, False), before, sacls)
