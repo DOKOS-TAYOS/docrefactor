@@ -8,6 +8,8 @@ observer. No packet capture, payload, external connection or product authority.
 from __future__ import annotations
 
 import csv
+from datetime import datetime
+import ipaddress
 import ctypes as c
 from ctypes import wintypes as w
 import io
@@ -158,7 +160,7 @@ def parse_event_id(report: str, after: int, events: tuple[int, ...],
         raise RuntimeError("audit_query_response_invalid") from None
 
 
-def matching_event(after: int, events: tuple[int, ...], pids: tuple[int, ...] = ()) -> int | None:
+def event_report(after: int, events: tuple[int, ...], pids: tuple[int, ...] = ()) -> str:
     require(len(pids) <= 3 and all(0 < pid < 2**32 for pid in pids), "audit_query_limit")
     ids = " or ".join("EventID=" + str(event) for event in events)
     query = f"*[System[({ids}) and EventRecordID>{after}]"
@@ -170,9 +172,67 @@ def matching_event(after: int, events: tuple[int, ...], pids: tuple[int, ...] = 
                     values.append(f"Data[@Name='{field}']='{value}'")
         query += " and EventData[" + " or ".join(values) + "]"
     query += "]"
-    out = system_command("wevtutil", "qe", "Security", "/q:" + query,
-                         "/c:1", "/rd:true", "/f:xml", "/e:Events", "/uni:false")
-    return parse_event_id(out, after, events, pids)
+    return system_command("wevtutil", "qe", "Security", "/q:" + query,
+                          "/c:1", "/rd:true", "/f:xml", "/e:Events", "/uni:false")
+
+
+def matching_event(after: int, events: tuple[int, ...], pids: tuple[int, ...] = ()) -> int | None:
+    return parse_event_id(event_report(after, events, pids), after, events, pids)
+
+
+def event_filetime(value: str) -> int:
+    # Preserve 100-ns precision; datetime alone truncates the seventh digit.
+    match = re.fullmatch(r"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,7}))?Z", value)
+    require(match is not None, "audit_event_time_invalid")
+    try:
+        delta = datetime.fromisoformat(match[1]) - datetime(1601, 1, 1)
+    except ValueError:
+        raise RuntimeError("audit_event_time_invalid") from None
+    ticks = (delta.days * 86400 + delta.seconds) * 10_000_000 + int((match[2] or "").ljust(7, "0"))
+    require(ticks > 0, "audit_event_time_invalid")
+    return ticks
+
+
+def address_class(value: str) -> str:
+    # Report only a coarse category; never emit the address or port.
+    try:
+        address = ipaddress.ip_address(value)
+    except ValueError:
+        return "absent-or-unknown"
+    if address.is_loopback:
+        return "loopback"
+    if address.is_unspecified:
+        return "unspecified"
+    return "non-loopback"
+
+
+def worker_event_diagnostic(report: str, after: int, pids: tuple[int, ...],
+                            lifetimes: dict[int, tuple[int, int, str]]) -> str | None:
+    event_id = parse_event_id(report, after, EVENTS, pids)
+    if event_id is None:
+        return None
+    event = ET.fromstring(report)[0]
+    system = event.find(EVENT_NS + "System")
+    created = system.find(EVENT_NS + "TimeCreated")
+    require(created is not None, "audit_event_time_invalid")
+    timestamp = event_filetime(created.get("SystemTime", ""))
+    fields = {item.get("Name"): item.text or "" for item in
+              event.find(EVENT_NS + "EventData").findall(EVENT_NS + "Data")}
+    value = fields.get("ProcessID", fields.get("ProcessId", ""))
+    pid = int(value, 16 if value.lower().startswith("0x") else 10)
+    require(pid in lifetimes, "audit_event_process_unconfirmed")
+    start, end, mode = lifetimes[pid]
+    require(0 < start <= end and re.fullmatch(r"[a-z][a-z-]{0,63}", mode) is not None,
+            "audit_event_process_unconfirmed")
+    relation = "before-creation" if timestamp < start else (
+        "after-exit" if timestamp > end else "during-lifetime")
+    image = fields.get("Application", "").replace("/", "\\").rsplit("\\", 1)[-1]
+    image_class = ("python-name-match" if image.casefold() == Path(sys.executable).name.casefold()
+                   else "other-or-unknown")
+    source = address_class(fields.get("SourceAddress", ""))
+    destination = address_class(fields.get("DestAddress", ""))
+    return (f"event={event_id} mode={mode} time={relation} image={image_class}"
+            f" source={source} destination={destination}")
 
 
 def has_event(after: int, events: tuple[int, ...], pids: tuple[int, ...] = ()) -> bool:
@@ -218,6 +278,9 @@ class Observer:
                               [w.HANDLE, w.HANDLE, w.HANDLE, c.POINTER(w.HANDLE),
                                w.DWORD, w.BOOL, w.DWORD])
         self.process_handles: list[int] = []
+        self.worker_handles: dict[int, tuple[int, str]] = {}
+        self.process_times = bind(kernel, "GetProcessTimes",
+                                  [w.HANDLE, *([c.POINTER(w.FILETIME)] * 4)])
         self.resume = bind(kernel, "ResumeThread", [w.HANDLE], w.DWORD)
         self.pids: set[int] = set()
         self.controls: set[int] = set()
@@ -287,6 +350,8 @@ class Observer:
                                         c.byref(retained), 0x1000, False, 0))
                     and bool(retained.value), "observer_process_handle_unavailable")
             self.process_handles.append(retained.value)
+            if not control:
+                self.worker_handles[pid] = (retained.value, argv[2])
             (self.controls if control else self.pids).add(pid)
             self.launches += 1
             require(self.resume(process.thread) == 1, "observed_worker_resume_failed")
@@ -307,6 +372,20 @@ class Observer:
             self.kill_job(job, 90)
             self.close(job)
 
+    def worker_lifetimes(self) -> dict[int, tuple[int, int, str]]:
+        require(set(self.worker_handles) == self.pids, "audit_event_process_unconfirmed")
+        result = {}
+        for pid, (handle, mode) in self.worker_handles.items():
+            created, exited, kernel, user = (w.FILETIME() for _ in range(4))
+            require(bool(self.process_times(handle, c.byref(created), c.byref(exited),
+                                            c.byref(kernel), c.byref(user))),
+                    "audit_event_process_unconfirmed")
+            start = (created.dwHighDateTime << 32) | created.dwLowDateTime
+            end = (exited.dwHighDateTime << 32) | exited.dwLowDateTime
+            require(0 < start <= end, "audit_event_process_unconfirmed")
+            result[pid] = (start, end, mode)
+        return result
+
     def verify(self) -> None:
         require(self.pids and len(self.controls) == 2
                 and len(self.process_handles) == self.launches == len(self.pids) + len(self.controls)
@@ -326,8 +405,15 @@ class Observer:
         require_loss_free(self.start_record)
         pids = sorted(self.pids)
         for offset in range(0, len(pids), 3):
-            require(not has_event(self.start_record, EVENTS, tuple(pids[offset:offset + 3])),
-                    "worker_network_event_observed")
+            selected = tuple(pids[offset:offset + 3])
+            report = event_report(self.start_record, EVENTS, selected)
+            if parse_event_id(report, self.start_record, EVENTS, selected) is not None:
+                diagnostic = worker_event_diagnostic(report, self.start_record, selected,
+                                                     self.worker_lifetimes())
+                print("L2b Windows WFP refusal category: " + str(diagnostic), file=sys.stderr)
+                # No event is waived, even if its timestamp is outside the
+                # observed process lifetime. Attribution must be investigated.
+                raise RuntimeError("worker_network_event_observed")
         require(audit_setting() == 3, "audit_window_changed")
         require_loss_free(self.start_record)
         require_same_anchor(self.anchor)
