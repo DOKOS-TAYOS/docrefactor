@@ -180,6 +180,46 @@ def walk_parent(stack: ExitStack, root: int, relative: str, *, create: bool = Fa
     return current
 
 
+def require_named_directory(parent: int, name: str, expected: int) -> None:
+    with ExitStack() as check:
+        current = private_dir(check, parent, name)
+        require(identity(current) == identity(expected), "restore_namespace_changed")
+
+
+def restore_parent(stack: ExitStack, workspace: int, relative: str,
+                   created: dict[str, int]) -> int:
+    require_named_directory(workspace, "restore", created[""])
+    current = created[""]
+    prefix = ""
+    for part in relative.split("/")[:-1]:
+        prefix = f"{prefix}/{part}" if prefix else part
+        if prefix not in created:
+            try:
+                created[prefix] = private_dir(stack, current, part, create=True)
+            except FileExistsError:
+                raise RuntimeError("restore_ancestor_exists") from None
+            os.fsync(current)
+        else:
+            require_named_directory(current, part, created[prefix])
+        current = created[prefix]
+    return current
+
+
+def reconcile_restore_namespace(workspace: int, directories: dict[str, int],
+                                revisions: dict[str, str]) -> None:
+    require_named_directory(workspace, "restore", directories[""])
+    for path, handle in directories.items():
+        if path:
+            parent, _, name = path.rpartition("/")
+            require_named_directory(directories[parent], name, handle)
+    with ExitStack() as check:
+        for path, revision in revisions.items():
+            parent, _, name = path.rpartition("/")
+            fd = pinned_file(check, directories[parent], name)
+            require(source_revision_digest(os.fstat(fd)) == revision,
+                    "restore_namespace_changed")
+
+
 def exact_tree(stack: ExitStack, root: int, relative_paths: set[str]) -> None:
     # Enumerate only the expected fixed tree; reject additional children.
     def visit(parent: int, paths: set[str]) -> None:
@@ -503,7 +543,7 @@ def restore_preview(workspace: int, anchor: str) -> str:
 
 def restore(workspace: int, anchor: str, approval: str, *, interrupt: bool = False,
             stall: bool = False, interrupt_before: bool = False,
-            interrupt_publication: bool = False) -> None:
+            interrupt_publication: bool = False, namespace_test: str | None = None) -> None:
     deadline = time.monotonic() + PHASE_SECONDS
     require(restore_preview(workspace, anchor) == approval, "restore_approval_changed")
     with ExitStack() as stack:
@@ -513,10 +553,14 @@ def restore(workspace: int, anchor: str, approval: str, *, interrupt: bool = Fal
         require_capacity(workspace, manifest, backup_phase=False)
         target = private_dir(stack, workspace, "restore", create=True)
         require(identity(target) != backup_id, "restore_destination_alias")
+        directories = {"": target}
+        revisions: dict[str, str] = {}
+        if namespace_test == "collision":
+            restore_namespace_checkpoint()
         expected = fixture()
         for i, entry in enumerate(manifest.entries):
             data, meta = files[entry.relative_path]
-            parent = walk_parent(stack, target, entry.relative_path, create=True)
+            parent = restore_parent(stack, workspace, entry.relative_path, directories)
             name = entry.relative_path.split("/")[-1]
             out = new_file(stack, parent, name)
             stream_copy(data, out, entry.expected_sha256, entry.size, deadline)
@@ -525,6 +569,7 @@ def restore(workspace: int, anchor: str, approval: str, *, interrupt: bool = Fal
             require(os.path.samestat(os.fstat(out), os.fstat(reread)), "restore_identity_changed")
             assert_native(reread, expected[entry.relative_path][0], expected[entry.relative_path][1])
             require(observe_linux_metadata(reread).metadata == meta, "restore_metadata_mismatch")
+            revisions[entry.relative_path] = source_revision_digest(os.fstat(reread))
             os.fsync(parent)
             if stall and i == 0:
                 os.fsync(target)
@@ -535,6 +580,9 @@ def restore(workspace: int, anchor: str, approval: str, *, interrupt: bool = Fal
                 os.fsync(target)
                 os.fsync(workspace)
                 os.kill(os.getpid(), signal.SIGKILL)
+        if namespace_test == "replacement":
+            restore_namespace_checkpoint()
+        reconcile_restore_namespace(workspace, directories, revisions)
         exact_tree(stack, target, set(expected))
         verified_backup(stack, workspace, anchor)
         require(time.monotonic() < deadline, "restore_deadline")
@@ -545,6 +593,7 @@ def restore(workspace: int, anchor: str, approval: str, *, interrupt: bool = Fal
         os.fsync(workspace)
         if interrupt_publication:
             os.kill(os.getpid(), signal.SIGKILL)
+        reconcile_restore_namespace(workspace, directories, revisions)
 
 
 def check_restored(workspace: int, anchor: str, approval: str) -> None:
@@ -653,6 +702,69 @@ def prove_source_change(workspace: Path, fd: int, approval: str) -> None:
     print("L2b Linux independent controller changed source during stream; no completion published")
 
 
+def restore_namespace_checkpoint() -> None:
+    print("restore-namespace-ready", flush=True)
+    require(sys.stdin.buffer.read(1) == b"\n", "restore_namespace_checkpoint_failed")
+
+
+def prove_restore_namespace(workspace: Path, fd: int, anchor: str, approval: str,
+                            case: str) -> None:
+    require(os.environ.get("GITHUB_ACTIONS") == "true"
+            and os.environ.get("DOCREFACTOR_L2_BOUNDARY") != "1", "namespace_test_ci_only")
+    require(set(os.listdir(fd)) == {"backup", "source-offline"},
+            "namespace_fixture_not_fresh")
+    require(restore_preview(fd, anchor) == approval, "restore_approval_changed")
+    target = workspace / "restore"
+    nested = target / "nested"
+    displaced = workspace / "fixture-displaced"
+    marker = nested / "fixture-marker.txt"
+    expected_marker = b"fictional competing directory"
+    with subprocess.Popen(
+        [sys.executable, str(Path(__file__).resolve()), "namespace-restore-" + case,
+         str(workspace), anchor, approval], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE, close_fds=True,
+    ) as child:
+        try:
+            require(child.stdout is not None and child.stdin is not None,
+                    "namespace_channel_unavailable")
+            readable, _, _ = select.select([child.stdout], [], [], 10)
+            require(bool(readable) and os.read(child.stdout.fileno(), 128) == b"restore-namespace-ready\n",
+                    "namespace_checkpoint_unconfirmed")
+            require(target.is_dir() and not displaced.exists(), "namespace_fixture_changed")
+            if case == "replacement":
+                require(nested.is_dir(), "namespace_fixture_changed")
+                nested.rename(displaced)
+            nested.mkdir(mode=0o700)
+            with marker.open("xb") as output:
+                output.write(expected_marker)
+            try:
+                out, err = child.communicate(input=b"\n", timeout=10)
+            except subprocess.TimeoutExpired:
+                raise RuntimeError("namespace_worker_timeout") from None
+            code = "restore_ancestor_exists" if case == "collision" else "restore_namespace_changed"
+            require(child.returncode == 1 and not out
+                    and err.strip() == ("L2b fixed recovery refused: " + code).encode("ascii"),
+                    "namespace_refusal_unconfirmed")
+        finally:
+            if child.poll() is None:
+                child.kill()
+                try:
+                    child.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    raise RuntimeError("namespace_worker_reap_failed") from None
+    require(marker.read_bytes() == expected_marker and set(nested.iterdir()) == {marker}
+            and not (target / "restored.json").exists()
+            and not (target / "restored.json.pending").exists(),
+            "namespace_conflict_modified")
+    if case == "replacement":
+        require((displaced / "second.txt").read_bytes() == fixture()["nested/second.txt"][0],
+                "displaced_fixture_changed")
+    check_offline_source(fd)
+    with ExitStack() as check:
+        verified_backup(check, fd, anchor)
+    print("L2b Linux independent restore namespace " + case + " refused; competing entry retained")
+
+
 def prove_watchdog(command: str, workspace: Path, args: list[str]) -> None:
     require(command in {"watchdog-backup", "watchdog-restore"}, "invalid_watchdog")
     mode = "stall-" + command.split("-", 1)[1]
@@ -712,6 +824,13 @@ def main() -> int:
                              interrupt_publication=command == "interrupt-publication",
                              interrupt_before=command == "interrupt-before-publication",
                              stall=command == "stall-backup"))
+            elif command in ("prove-namespace-collision", "prove-namespace-replacement") and len(args) == 2:
+                prove_restore_namespace(workspace, fd, *args, command.rsplit("-", 1)[1])
+            elif command in ("namespace-restore-collision", "namespace-restore-replacement") and len(args) == 2:
+                require(os.environ.get("GITHUB_ACTIONS") == "true"
+                        and os.environ.get("DOCREFACTOR_L2_BOUNDARY") != "1", "namespace_test_ci_only")
+                restore(fd, *args, namespace_test=command.rsplit("-", 1)[1])
+                raise RuntimeError("expected_namespace_refusal_not_observed")
             elif command == "restore-preview" and len(args) == 1:
                 print(restore_preview(fd, args[0]))
             elif command in ("restore", "interrupt-restore", "stall-restore",
