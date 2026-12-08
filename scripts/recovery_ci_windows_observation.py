@@ -17,6 +17,7 @@ import re
 import subprocess
 import sys
 import time
+import xml.etree.ElementTree as ET
 
 AUDIT_GUID = "{0CCE9226-69AE-11D9-BED3-505054503030}"
 SUBCATEGORY = "/subcategory:" + AUDIT_GUID
@@ -24,6 +25,8 @@ SCRIPT = Path(__file__).with_name("generated_recovery_windows_roundtrip.py").res
 CONTROL = Path(__file__).resolve()
 MAX_PROCESSES = 512
 EVENTS = (5154, 5155, 5156, 5157, 5158, 5159)
+LOSS_EVENTS = (1101, 1102, 1104, 1108)
+EVENT_NS = "{http://schemas.microsoft.com/win/2004/08/events/event}"
 
 
 def require(condition: bool, code: str) -> None:
@@ -90,7 +93,41 @@ def log_bounds() -> tuple[int, int]:
     return start, start + int(count[1]) - 1
 
 
-def has_event(after: int, events: tuple[int, ...], pids: tuple[int, ...] = ()) -> bool:
+def parse_event_id(report: str, after: int, events: tuple[int, ...],
+                   pids: tuple[int, ...] = ()) -> int | None:
+    # Parse only the bounded one-record result from wevtutil /e:Events.
+    # An empty XML container is not an event; malformed or unexpected
+    # responses are not proof of absence. Never print raw event contents.
+    try:
+        root = ET.fromstring(report)
+        require(root.tag == "Events" and not (root.text or "").strip()
+                and len(root) <= 1, "audit_query_response_invalid")
+        if not len(root):
+            return None
+        event = root[0]
+        require(event.tag == EVENT_NS + "Event"
+                and not (event.tail or "").strip(), "audit_query_response_invalid")
+        system = event.find(EVENT_NS + "System")
+        require(system is not None, "audit_query_response_invalid")
+        event_id = int(system.findtext(EVENT_NS + "EventID", ""))
+        record = int(system.findtext(EVENT_NS + "EventRecordID", ""))
+        require(event_id in events and record > after
+                and system.findtext(EVENT_NS + "Channel") == "Security",
+                "audit_query_response_invalid")
+        if pids:
+            data = event.find(EVENT_NS + "EventData")
+            require(data is not None, "audit_query_response_invalid")
+            observed = [int(value.text, 16 if value.text.lower().startswith("0x") else 10)
+                        for value in data.findall(EVENT_NS + "Data")
+                        if value.get("Name") in ("ProcessID", "ProcessId") and value.text]
+            require(len(observed) == 1 and observed[0] in pids,
+                    "audit_query_response_invalid")
+        return event_id
+    except (ET.ParseError, ValueError, TypeError):
+        raise RuntimeError("audit_query_response_invalid") from None
+
+
+def matching_event(after: int, events: tuple[int, ...], pids: tuple[int, ...] = ()) -> int | None:
     require(len(pids) <= 3 and all(0 < pid < 2**32 for pid in pids), "audit_query_limit")
     ids = " or ".join("EventID=" + str(event) for event in events)
     query = f"*[System[({ids}) and EventRecordID>{after}]"
@@ -103,8 +140,17 @@ def has_event(after: int, events: tuple[int, ...], pids: tuple[int, ...] = ()) -
         query += " and EventData[" + " or ".join(values) + "]"
     query += "]"
     out = system_command("wevtutil", "qe", "Security", "/q:" + query,
-                         "/c:1", "/rd:true", "/f:xml", "/uni:false")
-    return bool(out.strip())
+                         "/c:1", "/rd:true", "/f:xml", "/e:Events", "/uni:false")
+    return parse_event_id(out, after, events, pids)
+
+
+def has_event(after: int, events: tuple[int, ...], pids: tuple[int, ...] = ()) -> bool:
+    return matching_event(after, events, pids) is not None
+
+
+def require_loss_free(after: int) -> None:
+    event = matching_event(after, LOSS_EVENTS)
+    require(event is None, "audit_loss_or_reset_observed_" + str(event))
 
 
 class UnicodeString(c.Structure):
@@ -246,14 +292,14 @@ class Observer:
         oldest, latest = log_bounds()
         require(oldest <= self.start_record + 1 and latest > self.start_record,
                 "audit_log_rolled_or_unavailable")
-        require(not has_event(self.start_record, (1101, 1102, 1104, 1108)),
-                "audit_loss_or_reset_observed")
+        require_loss_free(self.start_record)
         pids = sorted(self.pids)
         for offset in range(0, len(pids), 3):
             require(not has_event(self.start_record, EVENTS, tuple(pids[offset:offset + 3])),
                     "worker_network_event_observed")
         require(audit_setting() == 3 and log_bounds()[0] <= self.start_record + 1,
                 "audit_window_changed")
+        require_loss_free(self.start_record)
         print("L2b Windows independent command lines and process accounting verified: " + str(len(pids)))
         print("L2b Windows independent WFP connection observation calibrated; no worker events observed")
 
