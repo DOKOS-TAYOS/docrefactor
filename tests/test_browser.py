@@ -787,6 +787,40 @@ pattern=".secret"
             self.login(page, token)
             page.locator("#taxonomy-load").click()
             expect(page.locator("#taxonomy-current")).to_contain_text("No approved taxonomy")
+            naming = page.locator("#taxonomy-naming")
+            expect(naming.locator("input[type=checkbox]")).to_have_count(5)
+            page.set_viewport_size({"width": 1440, "height": 900})
+            for dark in (False, True):
+                if dark:
+                    page.locator("#theme").click()
+                self.assertEqual(page.evaluate("getComputedStyle(document.documentElement).fontSize"), "16px")
+                geometry = naming.evaluate("""node => {
+                    const rows = [...node.querySelectorAll("label")].map(label => {
+                        const input = label.querySelector("input").getBoundingClientRect();
+                        const text = label.querySelector("span").getBoundingClientRect();
+                        return {width: input.width, height: input.height,
+                                gap: text.left - input.right,
+                                alignment: Math.abs(input.y + input.height / 2 -
+                                                    text.y - text.height / 2),
+                                top: label.getBoundingClientRect().top};
+                    });
+                    return {rows, height: node.getBoundingClientRect().height};
+                }""")
+                self.assertLessEqual(geometry["height"], 145)
+                self.assertLessEqual(len({round(row["top"]) for row in geometry["rows"]}), 2)
+                for row in geometry["rows"]:
+                    self.assertGreaterEqual(row["width"], 16)
+                    self.assertLessEqual(row["width"], 20)
+                    self.assertLessEqual(row["height"], 20)
+                    self.assertGreaterEqual(row["gap"], 0)
+                    self.assertLessEqual(row["alignment"], 2)
+                self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"))
+            page.set_viewport_size({"width": 390, "height": 800})
+            self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"))
+            self.assertTrue(naming.evaluate("""node => [...node.querySelectorAll("label")].every(label =>
+                label.getBoundingClientRect().right <= node.getBoundingClientRect().right)"""))
+            page.set_viewport_size({"width": 1440, "height": 900})
+            page.locator("#theme").click()
             page.locator("#taxonomy-rules").fill(".txt=records")
             page.locator('#taxonomy-naming input[value="no_whitespace"]').check()
             page.locator("#taxonomy-preview").click()
