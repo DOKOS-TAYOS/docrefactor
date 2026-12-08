@@ -448,3 +448,6 @@ Object.assign(words.es,{
 });
 Object.assign(words.en,{workflowNextFolders:"Next folders",workflowEvidence:"Save or review evidence"});
 Object.assign(words.es,{workflowNextFolders:"Siguientes carpetas",workflowEvidence:"Guardar o revisar evidencia"});
+
+Object.assign(words.en,{planOutlineHint:"Expand folders independently. Select a file to highlight its counterpart when visible. Proposed paths are hypothetical; a missing counterpart is not a deletion.",planOutlineLimit:"Tree display limit reached. Collapse a branch or use search."});
+Object.assign(words.es,{planOutlineHint:"Despliega las carpetas de cada árbol por separado. Selecciona un archivo para resaltar su equivalente si está visible. Las rutas propuestas son hipotéticas; la ausencia de un equivalente no implica eliminación.",planOutlineLimit:"Límite de visualización alcanzado. Contrae una rama o utiliza la búsqueda."});
