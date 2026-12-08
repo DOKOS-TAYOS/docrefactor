@@ -275,6 +275,26 @@ jobs:
             refuse verify-backup "$workspace" "$anchor"
             echo "L2b multi-file restore with source absent, approval, no-overwrite and corruption refusals observed"
           )
+          # Independent controller introduces a competing generated directory
+          # while the restoration worker is paused at an actual checkpoint.
+          for case in collision replacement; do
+            (
+              workspace="$(mktemp -d "$RUNNER_TEMP/docrefactor-l2b-XXXXXXXX")"
+              run_recovery prepare "$workspace"
+              sudo mount --bind "$workspace/source" "$workspace/source"
+              trap 'sudo umount "$workspace/source"' EXIT
+              sudo mount -o remount,bind,ro "$workspace/source"
+              approval="$(run_recovery preview "$workspace")"
+              anchor="$(run_recovery backup "$workspace" "$approval")"
+              sudo umount "$workspace/source"
+              trap - EXIT
+              mv "$workspace/source" "$workspace/source-offline"
+              reviewed="$(run_recovery restore-preview "$workspace" "$anchor")"
+              run_recovery "prove-namespace-$case" "$workspace" "$anchor" "$reviewed"
+              refuse restore "$workspace" "$anchor" "$reviewed"
+              run_recovery verify-backup "$workspace" "$anchor"
+            )
+          done
           # Negative fixture: a separate controller retains a pre-mount
           # writable handle. The recovery worker never inherits that handle.
           (
