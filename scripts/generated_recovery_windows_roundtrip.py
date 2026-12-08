@@ -444,12 +444,15 @@ def prove_sacl_access_denied(native: Native, workspace: Path) -> None:
 
 def tree_dirs(native: Native, stack: ExitStack, root: Path, volume: int,
               paths: set[str], *, locked: bool = False,
-              replica_empty_target: bool = False) -> dict[str, int]:
+              replica_empty_target: bool = False,
+              pin_namespace: bool = False) -> dict[str, int]:
+    require(not (locked and pin_namespace), "directory_lock_profile_invalid")
     dirs: dict[str, int] = {}
 
     def visit(path: Path, prefix: str, remaining: set[str]) -> None:
-        handle = native.handle(stack, path, READ if locked else READ_CONTROL,
-                               SHARE_READ if locked else SHARE_ALL, directory=True)
+        handle = native.handle(stack, path, READ if locked or pin_namespace else READ_CONTROL,
+                               SHARE_READ if locked else (SHARE_NO_DELETE if pin_namespace else SHARE_ALL),
+                               directory=True)
         require(identity(native, handle)[0] == volume, "directory_volume_changed")
         dirs[prefix] = handle
         children = {item.split("/")[0] for item in remaining}
@@ -979,7 +982,13 @@ def operation_binding(native: Native, workspace: Path, anchor: str, sid: str, *,
             _, current, _ = source_context(native, workspace, stack, sid)
             require(current == manifest, "replica_recovery_binding_changed")
         source = workspace / "source"
-        dirs = tree_dirs(native, stack, source, parent_id[0], set(fixture()), replica_empty_target=True)
+        # The workspace's existing private DACL permits DELETE_CHILD.
+        # Pin the complete source directory namespace with native no-delete
+        # sharing, as in the verified L2 restore namespace witness. This
+        # does not block add-file/delete-child operations inside the two
+        # selected parents, nor change their effective DACLs.
+        dirs = tree_dirs(native, stack, source, parent_id[0], set(fixture()),
+                         replica_empty_target=True, pin_namespace=not readonly)
         bindings = dict(manifest.bindings)
         dir_ids = {relative: identity(native, handle) for relative, handle in dirs.items()}
         require(digest(dir_ids[""]) == bindings["source_root"]
@@ -1007,9 +1016,24 @@ def operation_binding(native: Native, workspace: Path, anchor: str, sid: str, *,
                     if denied not in (None, INVALID):
                         native.close(denied)
                         raise RuntimeError("operation_excess_parent_rights")
-                    require(c.get_last_error() == 5, "operation_parent_denial_unconfirmed")
+                    require(c.get_last_error() in ((5, 32) if access == 0x10000 else (5,)),
+                            "operation_parent_denial_unconfirmed")
             elif not readonly:
-                deny_writes(native, location, directory=True)
+                # Root DELETE may be authorized through the workspace;
+                # the retained no-delete handle must independently reject
+                # that actual open via sharing, not merely DACL inference.
+                if relative == "":
+                    prove_namespace_delete_denied(native, location)
+                for access, category in ((2, "add_file"), (4, "add_subdirectory"),
+                                         (0x40, "delete_child"), (WRITE_DAC, "write_dac"),
+                                         (0x10000, "delete")):
+                    denied = native.create_file(str(location), access, SHARE_ALL, None, OPEN_EXISTING,
+                                                OPEN_REPARSE | BACKUP_SEMANTICS, None)
+                    if denied not in (None, INVALID):
+                        native.close(denied)
+                        raise RuntimeError("operation_unselected_parent_" + category + "_allowed")
+                    require(c.get_last_error() in ((5, 32) if access == 0x10000 else (5,)),
+                            "operation_unselected_parent_denial_unconfirmed")
         sources, meta, observed = {}, {}, {}
         entries = {entry.relative_path: entry for entry in manifest.entries}
         require(set(entries) == set(fixture()), "operation_fixture_selection_changed")
