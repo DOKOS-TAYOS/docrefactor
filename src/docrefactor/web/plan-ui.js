@@ -14,7 +14,7 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
     epoch++;proposal=null;accepted=null;dirty=true;treeData=null;inspection=null;selection=null;
     clearOutline();treeMode="list";$("plan-tree-term").value="";renderDetails();
     if(clearDisplay)display=null;
-    $("plan-digest").textContent="";$("plan-save").disabled=true;
+    $("plan-digest").textContent="";$("plan-save").disabled=true;renderNextAction();
   }
   function clear(){
     invalidate(true);loaded=null;taxonomy=null;excluded=new Set();renames=new Map();dirty=false;
@@ -56,8 +56,14 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
       if(request===folderEpoch){folderBusy=false;renderJob();}
     }
   }
+  function renderNextAction(){
+    $("plan-next-action").textContent=!loaded?"":t(dirty?"planNextPreview":proposal?"planNextReview":saved()?"planNextCompare":taxonomy?.status==="current_historical"?"planNextAssign":"planNextClassify");
+    $("plan-review-section").hidden=!display;
+    $("plan-review-section").classList.toggle("stale-preview",dirty);
+  }
   function render(){
     $("plan-panel").hidden=!loaded;
+    renderNextAction();
     renderDestinationPicker();
     $("plan-status").textContent=loaded?t("plan_"+(proposal?"preview":dirty?"edited":loaded.status)):"";
     $("plan-binding").textContent=loaded?loaded.scope_digest+" · "+getScanId()+(loaded.id===null?"":" · #"+loaded.id):"";
@@ -93,9 +99,16 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
         invalidate();$("plan-status").textContent=t("plan_edited");renderJob();
       });
       editCell.append(edit);
-      tr.append(cell,make("td",candidate.source_path,"context-text"),
-        make("td",keep.checked?candidate.source_path:candidate.target_path,"context-text"),
-        editCell,make("td",keep.checked?t("planKept"):candidate.blockers.map(code=>t("plan_"+code)).join(" · "),"context-text"));
+      const original=make("td",candidate.source_path,"context-text plan-path-cell");
+      const target=make("td",keep.checked?candidate.source_path:candidate.target_path,"context-text plan-path-cell");
+      const state=make("td","","plan-row-status");
+      state.append(make("strong",t(keep.checked?"planKept":"planProposalOnly"),"plan-status-tag"));
+      if(!keep.checked&&candidate.blockers.length){
+        const reasons=make("ul","","plan-reason-list");
+        for(const code of candidate.blockers)reasons.append(make("li",t("plan_"+code)));
+        state.append(reasons);
+      }
+      tr.append(cell,original,target,editCell,state);
       body.append(tr);
     }
     $("plan-comparison").append(table);
@@ -108,7 +121,9 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
     $("plan-inspection-digest").textContent=inspection?.inspection_digest||"";
     const out=$("plan-inspection-results");out.replaceChildren();
     if(inspection){
-      out.append(make("p",t("planPreflightCaution"),"sub"));
+      const conclusion=make("div","","plan-inspection-conclusion");
+      conclusion.append(make("strong",t("planInspectBlockedTitle")),make("p",t("planInspectBlockedExplain"),"sub"));
+      out.append(conclusion,make("p",t("planPreflightCaution"),"sub"));
       const readiness=make("div","","plan-readiness");
       readiness.append(make("h3",t("planRemainingChecks")));
       const historicalBytes=inspection.selected_logical_bytes===null?t("plan_check_unverified"):BigInt(inspection.selected_logical_bytes).toLocaleString(document.documentElement.lang);
@@ -415,6 +430,7 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
     });
   }
   function updateControls(busy,active,hasReport){
+    renderNextAction();
     $("plan-load").disabled=busy||active||!hasReport;
     $("plan-preview").disabled=busy||active||!loaded||taxonomy?.status!=="current_historical";
     $("plan-save").disabled=busy||active||!proposal;
