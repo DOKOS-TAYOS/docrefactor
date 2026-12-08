@@ -630,14 +630,20 @@ def prove_source_change(workspace: Path, fd: int, approval: str) -> None:
                 require(os.pread(source, 1, 0) == changed
                         and source_revision_digest(os.fstat(source)) != prior,
                         "source_change_not_observed")
-                out, err = child.communicate(input=b"\n", timeout=10)
+                try:
+                    out, err = child.communicate(input=b"\n", timeout=10)
+                except subprocess.TimeoutExpired:
+                    raise RuntimeError("source_change_worker_timeout") from None
                 require(child.returncode == 1 and not out
                         and err.strip() == b"L2b fixed recovery refused: source_content_changed",
                         "source_change_refusal_unconfirmed")
             finally:
                 if child.poll() is None:
                     child.kill()
-                    child.wait(timeout=10)
+                    try:
+                        child.wait(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        raise RuntimeError("source_change_worker_reap_failed") from None
         require(not (workspace / "backup" / "complete.json").exists()
                 and not (workspace / "backup" / "complete.json.pending").exists()
                 and (workspace / "backup").is_dir()
