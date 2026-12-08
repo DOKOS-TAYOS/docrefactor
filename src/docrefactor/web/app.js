@@ -106,7 +106,7 @@ function selectView(view){
   $(audit?"audit-diagnostics-slot":"explore-diagnostics-slot").append($("explore-diagnostics"));
   $("explore-diagnostics").open=audit||view==="all";
   diagnosticsUI.render();
-  for(const details of document.querySelectorAll(".advanced-editor,.technical-detail,.operator-help"))details.open=view==="all";
+  for(const details of document.querySelectorAll(".advanced-editor,.technical-detail"))details.open=view==="all";
   setMapMode(mapMode);
 }
 function setMapMode(mode){
@@ -614,7 +614,7 @@ $("list-mode").addEventListener("click",()=>{clearMapSelection();setMapMode("lis
 let inspectorWidth=30,inspectorExpanded=false,resizePointer=null;
 const divider=$("inspector-divider"),exploreLayout=$("explore-layout");
 function renderInspectorLayout(){
-  exploreLayout.style.setProperty("--inspector-width",inspectorWidth+"%");
+  exploreLayout.dataset.inspectorWidth=String(inspectorWidth);
   divider.setAttribute("aria-valuenow",String(inspectorWidth));
   divider.setAttribute("aria-valuetext",inspectorWidth+"%");
   divider.setAttribute("aria-label",t("inspectorWidth"));divider.title=t("splitterHelp");
