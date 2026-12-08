@@ -1,6 +1,6 @@
 # DocRefactor
 
-**Current development checkpoint (2026-12-08):** L1 and the fixed generated-only L2 profile are accepted (PR #84, CI 48070806239, 12/12). The exact fictional placement replica and blocked plan are now bound to native recovery in hosted Linux and Windows CI (PR #85). A fixed hosted Linux-only operation/inverse and restart witness is implemented, pending native CI. Existing public rehearsal commands remain unchanged; general source writes and production recovery remain disabled. See [development plan](docs/DEVELOPMENT_PLAN.md) and [placement contract](docs/PLACEMENT_CONTRACT.md).
+**Current development checkpoint (2026-12-08):** L1 and the fixed generated-only L2 profile are accepted (PR #84, CI 48070806239, 12/12). The exact fictional placement replica and blocked plan are now bound to native recovery in hosted Linux and Windows CI (PR #85). The fixed hosted Linux-only operation/inverse and restart witness passed native CI and was integrated in PR #86. The next fixed Windows preflight tests minimal parent-rights transition under the existing restricted worker; no Windows move yet. Existing public rehearsal commands remain unchanged; general source writes and production recovery remain disabled. See [development plan](docs/DEVELOPMENT_PLAN.md) and [placement contract](docs/PLACEMENT_CONTRACT.md).
 
 Local-first, human-supervised document inventory and refactoring for existing enterprise file stores.
 
