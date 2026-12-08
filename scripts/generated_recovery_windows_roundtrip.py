@@ -386,9 +386,16 @@ def readonly_dacl(sid: str, *, directory: bool = False) -> str:
     return f"D:P(A;;{rights};;;{sid})(A;;RC;;;S-1-3-4)"
 
 
-def create_dir(native: Native, stack: ExitStack, path: Path, sid: str, volume: int) -> int:
+# Permit normal reads/writes through other handles, but deny delete sharing
+# on the exact directory throughout the bounded restore.
+SHARE_NO_DELETE = 3
+
+
+def create_dir(native: Native, stack: ExitStack, path: Path, sid: str, volume: int,
+               *, pin_namespace: bool = False) -> int:
     path.mkdir()
-    handle = native.handle(stack, path, READ_CONTROL | WRITE_DAC, directory=True)
+    handle = native.handle(stack, path, (READ if pin_namespace else READ_CONTROL) | WRITE_DAC,
+                           SHARE_NO_DELETE if pin_namespace else SHARE_ALL, directory=True)
     native.dacl(handle, private_dacl(sid))
     native.require_dacl(handle, private_dacl(sid))
     require(identity(native, handle)[0] == volume, "destination_volume_changed")
@@ -439,13 +446,36 @@ def tree_dirs(native: Native, stack: ExitStack, root: Path, volume: int,
     return dirs
 
 
+def reconcile_directory(native: Native, path: Path, expected: int, sid: str) -> None:
+    with ExitStack() as check:
+        current = native.handle(check, path, READ_CONTROL, directory=True)
+        native.require_dacl(current, private_dacl(sid))
+        require(identity(native, current) == identity(native, expected),
+                "restore_namespace_changed")
+
+
+def prove_namespace_delete_denied(native: Native, path: Path) -> None:
+    # A distinct native handle requests DELETE, without performing deletion.
+    c.set_last_error(0)
+    competing = native.create_file(str(path), 0x10000, SHARE_ALL, None, OPEN_EXISTING,
+                                  OPEN_REPARSE | BACKUP_SEMANTICS, None)
+    if competing not in (None, INVALID):
+        native.close(competing)
+        raise RuntimeError("namespace_delete_open_allowed")
+    require(c.get_last_error() == 32, "namespace_sharing_denial_unconfirmed")
+
+
 def make_parents(native: Native, stack: ExitStack, root: Path, path: str,
-                 created: dict[str, int], sid: str, volume: int) -> None:
+                 created: dict[str, int], sid: str, volume: int,
+                 *, pin_namespace: bool = False) -> None:
     parts = path.split("/")[:-1]
     for depth in range(1, len(parts) + 1):
         relative = "/".join(parts[:depth])
         if relative not in created:
-            created[relative] = create_dir(native, stack, root / relative, sid, volume)
+            created[relative] = create_dir(native, stack, root / relative, sid, volume,
+                                           pin_namespace=pin_namespace)
+        elif pin_namespace:
+            reconcile_directory(native, root / relative, created[relative], sid)
 
 
 def prepare(native: Native, workspace: Path, sid: str, *, extra_stream: bool = False,
@@ -692,23 +722,32 @@ def restore_approval(anchor: str, record: dict[str, object]) -> str:
 
 def restore(native: Native, workspace: Path, anchor: str, approval: str,
             sid: str, interrupt: bool, *, stall: bool = False,
-            publication_interrupt: str | None = None) -> None:
+            publication_interrupt: str | None = None, namespace_test: bool = False) -> None:
     deadline = time.monotonic() + PHASE_SECONDS
     require(not os.path.lexists(workspace / "restore"), "restore_destination_exists")
     with ExitStack() as stack:
+        parent = native.handle(stack, workspace, READ, SHARE_NO_DELETE, directory=True)
+        native.require_dacl(parent, private_dacl(sid))
         manifest, data, record = verified(native, stack, workspace, anchor, sid)
+        require(identity(native, parent) == record["workspace"], "restore_namespace_changed")
         require(restore_approval(anchor, record) == approval, "restore_approval_changed")
         require(shutil.disk_usage(workspace).free >= reserve_size(workspace, manifest) // 2,
                 "capacity_insufficient")
         target = workspace / "restore"
         volume = record["workspace"][0]
-        dirs = {"": create_dir(native, stack, target, sid, volume)}
+        dirs = {"": create_dir(native, stack, target, sid, volume, pin_namespace=True)}
         require(identity(native, dirs[""]) != record["backup"], "restore_alias")
+        if namespace_test:
+            prove_namespace_delete_denied(native, workspace)
+            prove_namespace_delete_denied(native, target)
+        revisions: dict[str, str] = {}
         known = fixture()
         for i, entry in enumerate(manifest.entries):
             path = entry.relative_path
             meta = record["files"][i]["metadata"]
-            make_parents(native, stack, target, path, dirs, sid, volume)
+            reconcile_directory(native, workspace, parent, sid)
+            reconcile_directory(native, target, dirs[""], sid)
+            make_parents(native, stack, target, path, dirs, sid, volume, pin_namespace=True)
             with ExitStack() as data_stack:
                 out = native.handle(data_stack, target / path, READ | WRITE | WRITE_DAC,
                                     creation=CREATE_NEW)
@@ -719,15 +758,29 @@ def restore(native: Native, workspace: Path, anchor: str, approval: str,
                 native.dacl(out, "D:" + meta["descriptor"].split("D:", 1)[1])
                 require(bool(native.flush(out)), "restore_flush_failed")
                 output_id = identity(native, out)
-            check = native.handle(stack, target / path, READ)
+            check = native.handle(stack, target / path, READ, SHARE_READ)
             actual = native.compare_fixture(check, target / path, *known[path])
             require(list(actual[:3]) == output_id and metadata(native, check) == meta,
                     "restore_native_mismatch")
+            revisions[path] = revision(native, check)
             if stall and i == 0:
                 time.sleep(120)
                 raise RuntimeError("watchdog_not_enforced")
             if interrupt and i == 0:
                 os._exit(73)
+        def reconcile() -> None:
+            reconcile_directory(native, workspace, parent, sid)
+            for relative, handle in dirs.items():
+                path = target / relative
+                reconcile_directory(native, path, handle, sid)
+                if namespace_test:
+                    prove_namespace_delete_denied(native, path)
+            with ExitStack() as check:
+                for relative, expected in revisions.items():
+                    current = native.handle(check, target / relative, READ, SHARE_READ)
+                    require(revision(native, current) == expected, "restore_namespace_changed")
+
+        reconcile()
         tree_dirs(native, stack, target, volume, set(known))
         verified(native, stack, workspace, anchor, sid)
         require(time.monotonic() < deadline, "restore_deadline")
@@ -735,6 +788,9 @@ def restore(native: Native, workspace: Path, anchor: str, approval: str,
                      {"version": 2, "backup": anchor, "approval": approval,
                       "restore": identity(native, dirs[""]), "manifest": manifest.digest},
                      sid=sid, interrupt=publication_interrupt)
+        reconcile()
+        if namespace_test:
+            print("L2b Windows restore namespace delete sharing denied on workspace and created ancestors")
 
 
 class NativeCapacityRefusal(Exception):
@@ -829,6 +885,10 @@ def worker(native: Native, mode: str, workspace: Path, args: list[str]) -> None:
                 else:
                     raise RuntimeError("invalid_invocation")
             raise RuntimeError("expected_stream_fault_not_observed")
+        elif mode == "restore-namespace-locks" and len(args) == 2:
+            require(os.environ.get("GITHUB_ACTIONS") == "true"
+                    and os.environ.get("DOCREFACTOR_L2_BOUNDARY") != "1", "namespace_test_ci_only")
+            restore(native, workspace, args[0], args[1], sid, False, namespace_test=True)
         elif mode == "verify" and len(args) == 1:
             verified(native, stack, workspace, args[0], sid)
         elif mode in ("restore", "interrupt-restore", "stall-restore",
@@ -866,6 +926,7 @@ def parent(native: Native, capacity_phase: str | None = None) -> None:
                       "interrupt-restore-before-publication", "interrupt-restore-after-publication",
                       "manifest-change", "directory-dacl-change", "data-dacl-change",
                       "target-conflict", "state-conflict", "stale-review", "stall-backup", "stall-restore",
+                      "restore-namespace-locks",
                       "fault-restore-metadata", "boundary", *faults)
         if capacity_phase is not None:
             bounded_capacity_root(native, root)
@@ -984,7 +1045,7 @@ def parent(native: Native, capacity_phase: str | None = None) -> None:
                         native.non_elevated(restricted)
                         print("L2b Windows native nonempty audit SACL refused before recovery dispatch")
                         continue
-                    if phase in {"complete", "boundary"}:
+                    if phase in {"complete", "boundary", "restore-namespace-locks"}:
                         sacls = observe_source_sacls(native, workspace, sources)
                     if phase == "capacity-backup":
                         fill_capacity_fixture(native, root, sid)
@@ -1227,7 +1288,8 @@ def parent(native: Native, capacity_phase: str | None = None) -> None:
                     run("verify", anchor)
                     print("L2b Windows incomplete restore refused after abrupt process exit")
                     continue
-                run("restore", anchor, reviewed)
+                run("restore-namespace-locks" if phase == "restore-namespace-locks" else "restore",
+                    anchor, reviewed)
                 if not boundary:
                     run("restore", anchor, reviewed, exit_code=1)
                 with ExitStack() as check:
@@ -1266,6 +1328,9 @@ def parent(native: Native, capacity_phase: str | None = None) -> None:
                 if sacls:
                     print("L2b Windows independent full descriptor: nonempty SACL refused, "
                           "exact empty/absent/null SACL state preserved on " + str(len(sacls)) + " files")
+                if phase == "restore-namespace-locks":
+                    print("L2b Windows independently reconciled restore after namespace sharing witness")
+                    continue
                 if boundary:
                     print("L2b Windows boundary recovery: 32 files, 64 MiB total, 16 MiB per file, source absent")
                 else:
