@@ -226,15 +226,15 @@ jobs:
           trace_dir="$(mktemp -d "$RUNNER_TEMP/docrefactor-l2b-observation-XXXXXXXX")"
           control="$(mktemp "$trace_dir/control-XXXXXXXX")"
           # Calibrate with socket creation only; no connection or payload.
-          strace -f -qq -e trace=execve,execveat,%network -e raw=%network -s 4096 -o "$control" \
+          timeout --signal=KILL 20s strace -f -q -e trace=execve,execveat,%network -e raw=%network -s 4096 -o "$control" \
             "$python_bin" -c 'import socket; socket.socket().close()'
           "$python_bin" "$observer" calibrate "$control"
           run_recovery() {
             local trace rc=0
             trace="$(mktemp "$trace_dir/trace-XXXXXXXX")" || return 90
-            timeout --signal=KILL 120s strace -f -qq -e trace=execve,execveat,%network \
+            timeout --signal=KILL 120s strace -f -q -e trace=execve,execveat,%network \
               -e raw=%network -s 4096 -o "$trace" "$python_bin" "$recovery_script" "$@" || rc=$?
-            "$python_bin" "$observer" verify "$trace" "$@" || return 90
+            "$python_bin" "$observer" verify "$trace" "$rc" "$@" || return 90
             return "$rc"
           }
           refuse() {
