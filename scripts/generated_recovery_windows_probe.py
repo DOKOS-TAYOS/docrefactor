@@ -79,6 +79,7 @@ def ticks(value: w.FILETIME) -> int:
 
 class Native:
     def __init__(self) -> None:
+        self.observer = None
         k, a = c.WinDLL("kernel32", use_last_error=True), c.WinDLL("advapi32", use_last_error=True)
         ptr, hp, dp = c.c_void_p, c.POINTER(w.HANDLE), c.POINTER(w.DWORD)
         self.close = bind(k, "CloseHandle", [w.HANDLE])
@@ -168,14 +169,18 @@ class Native:
                args: tuple[str, ...] = (), expected_exit: int = 0,
                expect_watchdog: bool = False) -> None:
         require(not expect_watchdog or mode in {"stall-backup", "stall-restore"}, "invalid_watchdog_case")
-        command = c.create_unicode_buffer(subprocess.list2cmdline(
-            [sys.executable, str(script or Path(__file__).resolve()), mode, str(workspace), *args]))
+        argv = [sys.executable, str(script or Path(__file__).resolve()), mode, str(workspace), *args]
+        command = c.create_unicode_buffer(subprocess.list2cmdline(argv))
         start, process = Startup(), Process()
         start.cb = c.sizeof(start)
         require(bool(self.create_process(token, sys.executable, command, None, None, False,
-                                         0, None, None, c.byref(start), c.byref(process))),
+                                         4 if self.observer is not None else 0,
+                                         None, None, c.byref(start), c.byref(process))),
                 "restricted_process_unavailable")
+        job = None
         try:
+            if self.observer is not None:
+                job = self.observer.start(process, argv)
             status = self.wait(process.process, 10000 if expect_watchdog else 120000)
             if status != 0:
                 # A wait error is not successful watchdog evidence. Always
@@ -192,8 +197,16 @@ class Native:
             require(not expect_watchdog and bool(self.exit_code(process.process, c.byref(result)))
                     and result.value == expected_exit, "restricted_worker_failed")
         finally:
-            self.close(process.thread)
-            self.close(process.process)
+            try:
+                if self.observer is not None:
+                    if self.wait(process.process, 0) != 0:
+                        self.terminate(process.process, 90)
+                        require(self.wait(process.process, 10000) == 0, "observed_worker_reap_failed")
+                    if job is not None:
+                        self.observer.finish(job)
+            finally:
+                self.close(process.thread)
+                self.close(process.process)
 
     def handle(self, stack: ExitStack, path: Path, access: int, share: int = SHARE_ALL,
                creation: int = OPEN_EXISTING, *, directory: bool = False) -> int:
