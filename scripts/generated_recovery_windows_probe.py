@@ -199,11 +199,13 @@ class Native:
         finally:
             try:
                 if self.observer is not None:
-                    if self.wait(process.process, 0) != 0:
-                        self.terminate(process.process, 90)
-                        require(self.wait(process.process, 10000) == 0, "observed_worker_reap_failed")
-                    if job is not None:
-                        self.observer.finish(job)
+                    try:
+                        if self.wait(process.process, 0) != 0:
+                            self.terminate(process.process, 90)
+                            require(self.wait(process.process, 10000) == 0, "observed_worker_reap_failed")
+                    finally:
+                        if job is not None:
+                            self.observer.finish(job)
             finally:
                 self.close(process.thread)
                 self.close(process.process)
