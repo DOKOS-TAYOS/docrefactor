@@ -1,5 +1,7 @@
 # DocRefactor
 
+**Current development checkpoint (2026-12-08):** L1 and the fixed generated-only L2 profile are accepted (PR #84, CI 48070806239, 12/12). The active L3 increment binds the exact fictional placement replica and blocked plan to actual native recovery in hosted Linux and Windows CI. Linux exact-head evidence passed; Windows extension is pending native verification. Existing rehearsal commands remain unchanged; general source writes, production recovery and the new L3 move remain disabled. See [development plan](docs/DEVELOPMENT_PLAN.md) and [placement contract](docs/PLACEMENT_CONTRACT.md).
+
 Local-first, human-supervised document inventory and refactoring for existing enterprise file stores.
 
 **Development preview (0.1.0a1).** The current model-free preview includes CLI and optional browser auditing of explicitly selected, trusted, read-only copies. Native permission inspection and bounded local TXT/Markdown/Office analysis (optional Linux PDF) require explicit confirmation; saved evidence, conservative human sensitivity review with independent tags and correction history, dependency pages and metadata-only version designation are also available. No cloud requests, source writes, deletion or model inference is implemented. Versioned organization notes and finite model-free inventory queries are available. Duplicate and text analyses read file bytes locally within bounded limits. Do not run against production stores. See [development status](docs/DEVELOPMENT_STATUS.md) and [security](SECURITY.md).

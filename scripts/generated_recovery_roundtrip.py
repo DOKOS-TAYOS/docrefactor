@@ -20,6 +20,10 @@ from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import patch
 
+from docrefactor import plans
+from docrefactor.core import AuditError, Config
+from docrefactor.demo import FIXTURE
+from docrefactor.local_rehearsal import OLD, NEW, _save_fixed_plan
 from docrefactor.generated_recovery import (
     BINDINGS, PHASE_SECONDS, GeneratedEntry, GeneratedManifest, build_manifest,
     check_manifest_binding, directory_identity_digest, observe_source_handle,
@@ -40,9 +44,22 @@ MAX_RECORD = MAX_RECORD_BYTES
 CHUNK = 64 * 1024
 
 
+def l3_profile() -> bool:
+    selected = os.environ.get("DOCREFACTOR_L3_REPLICA", "0")
+    require(selected in {"0", "1"}, "invalid_replica_profile")
+    if selected == "1":
+        require(os.environ.get("GITHUB_ACTIONS") == "true"
+                and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+                and os.environ.get("DOCREFACTOR_L2_BOUNDARY") != "1",
+                "replica_profile_hosted_ci_only")
+    return selected == "1"
+
+
 def fixture() -> dict[str, tuple[bytes, LinuxRecoveryMetadata]]:
     named = expected_metadata()
     plain = LinuxRecoveryMetadata(named.uid, named.gid, 0o600, named.mtime_ns + 101, None)
+    if l3_profile():
+        return {path: (value.encode("utf-8"), plain) for path, value in FIXTURE.items()}
     return {path: (data, named if path in {NAME, "nested/second.txt"} else plain)
             for path, data in generated_fixture_files(
                 DATA, boundary=os.environ.get('DOCREFACTOR_L2_BOUNDARY') == '1').items()}
@@ -220,10 +237,18 @@ def reconcile_restore_namespace(workspace: int, directories: dict[str, int],
                     "restore_namespace_changed")
 
 
-def exact_tree(stack: ExitStack, root: int, relative_paths: set[str]) -> None:
-    # Enumerate only the expected fixed tree; reject additional children.
+def exact_tree(stack: ExitStack, root: int, relative_paths: set[str],
+               *, replica_empty_target: bool = False) -> None:
+    # The L3 fixture includes one fixed empty target directory, not arbitrary
+    # empty-directory restoration or a changed L2 metadata profile.
     def visit(parent: int, paths: set[str]) -> None:
         children = {p.split("/")[0] for p in paths}
+        if parent == root and replica_empty_target:
+            require("empty" not in children, "replica_target_invalid")
+            children.add("empty")
+            empty = open_dir(stack, "empty", root)
+            require(owned_private_directory(empty) and _mount_id(empty) == _mount_id(root)
+                    and not os.listdir(empty), "replica_target_changed")
         require(set(os.listdir(parent)) == children, "fixture_selection_changed")
         for child in sorted(children):
             rest = {p.split("/", 1)[1] for p in paths if p.startswith(child + "/")}
@@ -246,6 +271,8 @@ def prepare(workspace: int) -> None:
             set_metadata(out, metadata)
             assert_native(out, data, metadata)
             os.fsync(parent)
+        if l3_profile():
+            private_dir(stack, source, "empty", create=True)
         os.fsync(source)
         os.fsync(workspace)
 
@@ -254,7 +281,51 @@ def principal() -> str:
     return digest([os.getuid(), os.geteuid(), os.getegid(), sorted(os.getgroups())])
 
 
-def source_context(stack: ExitStack, workspace: int) -> tuple[dict[str, int], GeneratedManifest]:
+def replica_config(workspace: int) -> Config:
+    root = Path(os.readlink(f"/proc/self/fd/{workspace}"))
+    require(root.parent == Path(os.environ["RUNNER_TEMP"]).resolve()
+            and root.name.startswith("docrefactor-l2b-l3-")
+            and os.path.samestat(root.lstat(), os.fstat(workspace)),
+            "replica_workspace_changed")
+    with ExitStack() as stack:
+        private_dir(stack, workspace, "planning")
+    return Config((root / "source",), root / "planning", 8, 64)
+
+
+def replica_plan_binding(workspace: int) -> tuple[str, str]:
+    config = replica_config(workspace)
+    current = plans.current(config)
+    saved = current.get("revision")
+    require(current.get("status") == "current_blocked" and type(saved) is dict
+            and saved.get("execution_authorized") is False
+            and saved["validation"]["actionable_count"] == 0
+            and not saved["excluded_item_ids"]
+            and len(saved["placement"]["candidates"]) == 1,
+            "replica_plan_changed")
+    candidate = saved["placement"]["candidates"][0]
+    require(candidate["source_path"] == OLD and candidate["target_path"] == NEW,
+            "replica_plan_changed")
+    return config.scope_digest, saved["revision_digest"]
+
+
+def prepare_replica_plan(workspace: int) -> None:
+    require(l3_profile() and set(os.listdir(workspace)) == {"source"},
+            "replica_plan_not_fresh")
+    with ExitStack() as stack:
+        # Exercise the actual read-only native source checks before creating
+        # planning state. The unbound manifest cannot reach backup dispatch.
+        handles, _ = source_context(stack, workspace, bind_replica_plan=False)
+        for path, (data, meta) in fixture().items():
+            assert_native(handles[path], data, meta)
+        private_dir(stack, workspace, "planning", create=True)
+    saved = _save_fixed_plan(replica_config(workspace))
+    require(replica_plan_binding(workspace)[1] == saved["revision_digest"],
+            "replica_plan_changed")
+    print("L3 Linux fixed blocked plan saved for exact read-only generated replica")
+
+
+def source_context(stack: ExitStack, workspace: int, *,
+                   bind_replica_plan: bool = True) -> tuple[dict[str, int], GeneratedManifest]:
     require(owned_private_directory(workspace), "workspace_not_private")
     require(os.access(".", os.W_OK | os.X_OK, dir_fd=workspace, effective_ids=True),
             "destination_create_rights_unconfirmed")
@@ -265,7 +336,7 @@ def source_context(stack: ExitStack, workspace: int) -> tuple[dict[str, int], Ge
     require(os.fstat(source).st_dev == os.fstat(workspace).st_dev,
             "source_device_changed")
     expected = fixture()
-    exact_tree(stack, source, set(expected))
+    exact_tree(stack, source, set(expected), replica_empty_target=l3_profile())
     handles, entries = {}, []
     for path, (data, metadata) in sorted(expected.items()):
         parent = walk_parent(stack, source, path)
@@ -288,6 +359,12 @@ def source_context(stack: ExitStack, workspace: int) -> tuple[dict[str, int], Ge
         scope=digest([parent, _mount_id(workspace), identity(source), _mount_id(source)]),
         metadata=digest({path: meta.digest for path, (_, meta) in expected.items()}),
     )
+    if l3_profile() and bind_replica_plan:
+        scope, revision = replica_plan_binding(workspace)
+        bindings["scope"] = digest([bindings["scope"], scope])
+        # Exact immutable blocked-plan revision is the predecessor of a
+        # future separate operation approval; it is not write authority.
+        bindings["predecessor"] = digest(["fixed-l3-replica-plan-v1", revision])
     return handles, build_manifest(tuple(entries), bindings)
 
 
@@ -304,6 +381,10 @@ def restore_manifest(record: dict[str, object], workspace: int) -> GeneratedMani
             and bindings["principal"] == principal()
             and bindings["metadata"] == digest({p: m.digest for p, (_, m) in expected.items()}),
             "manifest_workspace_changed")
+    if l3_profile():
+        _, revision = replica_plan_binding(workspace)
+        require(bindings["predecessor"] == digest(["fixed-l3-replica-plan-v1", revision]),
+                "replica_plan_changed")
     return manifest
 
 
@@ -422,7 +503,8 @@ def require_capacity(workspace: int, manifest: GeneratedManifest, *, backup_phas
 
 
 def preview(workspace: int) -> str:
-    require(os.listdir(workspace) == ["source"], "workspace_not_fresh")
+    require(set(os.listdir(workspace)) == ({"source", "planning"} if l3_profile() else {"source"}),
+            "workspace_not_fresh")
     with ExitStack() as stack:
         _, manifest = source_context(stack, workspace)
         return manifest.digest
@@ -432,7 +514,8 @@ def backup(workspace: int, approval: str, *, interrupt: bool = False,
            interrupt_publication: bool = False, interrupt_before: bool = False,
            stall: bool = False, source_change_test: bool = False) -> str:
     deadline = time.monotonic() + PHASE_SECONDS
-    require(os.listdir(workspace) == ["source"], "workspace_not_fresh")
+    require(set(os.listdir(workspace)) == ({"source", "planning"} if l3_profile() else {"source"}),
+            "workspace_not_fresh")
     with ExitStack() as stack:
         sources, manifest = source_context(stack, workspace)
         require(check_manifest_binding(manifest, approval), "backup_approval_changed")
@@ -584,8 +667,11 @@ def restore(workspace: int, anchor: str, approval: str, *, interrupt: bool = Fal
                 os.kill(os.getpid(), signal.SIGKILL)
         if namespace_test == "replacement":
             restore_namespace_checkpoint()
+        if l3_profile():
+            directories["empty"] = private_dir(stack, target, "empty", create=True)
+            os.fsync(target)
         reconcile_restore_namespace(workspace, directories, revisions)
-        exact_tree(stack, target, set(expected))
+        exact_tree(stack, target, set(expected), replica_empty_target=l3_profile())
         verified_backup(stack, workspace, anchor)
         require(time.monotonic() < deadline, "restore_deadline")
         write_record(stack, target, "restored.json",
@@ -606,7 +692,8 @@ def check_restored(workspace: int, anchor: str, approval: str) -> None:
         target = private_dir(stack, workspace, "restore")
         require(identity(target) != backup_id, "restore_destination_alias")
         expected = fixture()
-        exact_tree(stack, target, set(expected) | {"restored.json"})
+        exact_tree(stack, target, set(expected) | {"restored.json"},
+                   replica_empty_target=l3_profile())
         complete = pinned_file(stack, target, "restored.json")
         private_file(complete)
         record = {"version": 2, "backup": anchor, "approval": approval,
@@ -621,6 +708,28 @@ def check_restored(workspace: int, anchor: str, approval: str) -> None:
             assert_native(restored, raw, meta)
             require(observe_linux_metadata(restored).metadata == meta, "restore_metadata_mismatch")
     print("L2b Linux independent restored record, exact tree and native metadata verified")
+
+
+def check_replica_recovery(workspace: int, anchor: str, approval: str) -> None:
+    """Prove that the actual recovery belongs to this exact selected replica."""
+    require(l3_profile(), "replica_profile_required")
+    with ExitStack() as stack:
+        sources, current = source_context(stack, workspace)
+        manifest, backups, _ = verified_backup(stack, workspace, anchor)
+        require(current == manifest, "replica_recovery_binding_changed")
+        check_restored(workspace, anchor, approval)
+        restored_root = private_dir(stack, workspace, "restore")
+        for path, (data, meta) in fixture().items():
+            source = sources[path]
+            restored_parent = walk_parent(stack, restored_root, path)
+            restored = pinned_file(stack, restored_parent, path.split("/")[-1])
+            assert_native(source, data, meta)
+            require(not os.path.samestat(os.fstat(source), os.fstat(backups[path][0]))
+                    and not os.path.samestat(os.fstat(source), os.fstat(restored)),
+                    "replica_recovery_alias")
+        _, after = source_context(stack, workspace)
+        require(after == manifest, "replica_recovery_binding_changed")
+    print("L3 Linux exact selected replica, immutable blocked plan, native backup and distinct restore bound")
 
 
 def check_offline_source(workspace: int) -> None:
@@ -801,8 +910,13 @@ def main() -> int:
         command, path, *args = sys.argv[1:]
         workspace = Path(path)
         root = Path(os.environ["RUNNER_TEMP"]).resolve()
-        require(workspace.parent == root and workspace.name.startswith("docrefactor-l2b-"),
+        require(workspace.parent == root and workspace.name.startswith("docrefactor-l2b-")
+                and workspace.name.startswith("docrefactor-l2b-l3-") == l3_profile(),
                 "generated_runner_workspace_required")
+        if l3_profile():
+            require(command in {"prepare", "replica-plan", "preview", "backup", "verify-backup",
+                                "restore-preview", "restore", "check-restored", "replica-check"},
+                    "replica_command_unsupported")
         require(all(len(arg) == 64 and all(c in "0123456789abcdef" for c in arg) for arg in args),
                 "invalid_approval_digest")
         with ExitStack() as stack:
@@ -810,6 +924,10 @@ def main() -> int:
             require(owned_private_directory(fd), "workspace_not_private")
             if command == "prepare" and not args:
                 prepare(fd)
+            elif command == "replica-plan" and not args:
+                prepare_replica_plan(fd)
+            elif command == "replica-check" and len(args) == 2:
+                check_replica_recovery(fd, *args)
             elif command == "check-offline-source" and not args:
                 check_offline_source(fd)
             elif command == "preview" and not args:
@@ -875,7 +993,7 @@ def main() -> int:
     except InjectedStreamFailure as exc:
         print("L2b Linux injected stream fault observed: " + str(exc), file=sys.stderr)
         return 76
-    except (OSError, ValueError, RuntimeError, KeyError, TypeError, IndexError) as exc:
+    except (OSError, ValueError, RuntimeError, AuditError, KeyError, TypeError, IndexError) as exc:
         # Fixed RuntimeError categories originate exclusively in this script.
         # Other exceptions may contain private native paths/IDs; never print them.
         print("L2b fixed recovery refused: " + (str(exc) if type(exc) is RuntimeError else type(exc).__name__),

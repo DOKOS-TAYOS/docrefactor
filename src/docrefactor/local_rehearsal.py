@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Iterator, TextIO
 
 from . import plans, taxonomy
-from .core import AuditError, is_link, load_config, plain_directory
+from .core import AuditError, Config, is_link, load_config, plain_directory
 from .demo import CONFIG, FIXTURE, initialize
 from .duplicates import fingerprint
 from .permissions import native_observation
@@ -280,18 +280,8 @@ def _restore(original: Path, target: Path, identity: tuple, journal: TextIO,
     _require_security(original, target, security)
 
 
-def run(workspace: Path, scenario_digest: str, *, confirmed: bool = False) -> dict:
-    """Execute and roll back exactly one fictional move in a new directory."""
-    if confirmed is not True:
-        raise AuditError("explicit_rehearsal_confirmation_required")
-    scenario = preview(workspace)
-    if type(scenario_digest) is not str or scenario_digest != scenario["scenario_digest"]:
-        raise AuditError("stale_rehearsal_scenario")
-    workspace = workspace.absolute()
-    # Existing paths, including an existing empty workspace, are rejected by
-    # initialize's exclusive mkdir. No config, source path or operation input.
-    initialize(workspace, synthetic=True)
-    config = load_config(workspace / "docrefactor.toml")
+def _save_fixed_plan(config: Config) -> dict:
+    """Reuse the fixed fictional plan; saving it never grants execution."""
     scan_id = scan(config)["scan_id"]
     tax = taxonomy.preview_revision(config, [".md=notes"], [])
     approved = taxonomy.approve_revision(config, [".md=notes"], [],
@@ -307,6 +297,22 @@ def run(workspace: Path, scenario_digest: str, *, confirmed: bool = False) -> di
             or saved["validation"]["actionable_count"] != 0
             or plans.current(config)["revision"] != saved):
         raise AuditError("unexpected_rehearsal_plan")
+    return saved
+
+
+def run(workspace: Path, scenario_digest: str, *, confirmed: bool = False) -> dict:
+    """Execute and roll back exactly one fictional move in a new directory."""
+    if confirmed is not True:
+        raise AuditError("explicit_rehearsal_confirmation_required")
+    scenario = preview(workspace)
+    if type(scenario_digest) is not str or scenario_digest != scenario["scenario_digest"]:
+        raise AuditError("stale_rehearsal_scenario")
+    workspace = workspace.absolute()
+    # Existing paths, including an existing empty workspace, are rejected by
+    # initialize's exclusive mkdir. No config, source path or operation input.
+    initialize(workspace, synthetic=True)
+    config = load_config(workspace / "docrefactor.toml")
+    saved = _save_fixed_plan(config)
     source = workspace / "copy"
     baseline_source = _tree(source)
     # Generate another independent tree. No source bytes are copied from any

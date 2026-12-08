@@ -6,7 +6,7 @@ from unittest.mock import patch
 from scripts.recovery_ci_linux_observation import verify_trace
 from scripts.recovery_ci_windows_observation import (
     AUDIT_GUID, log_anchor, parse_audit_setting, parse_event_id, parse_log_anchor,
-    require_same_anchor,
+    require_same_anchor, event_filetime, worker_event_diagnostic,
 )
 
 
@@ -126,6 +126,33 @@ class WindowsLogAnchorTests(unittest.TestCase):
         lookup.return_value = anchor
         with self.assertRaises(RuntimeError):
             require_same_anchor(anchor)
+
+
+class WindowsWorkerDiagnosticTests(unittest.TestCase):
+    def test_exact_timestamp_precision(self) -> None:
+        self.assertEqual(event_filetime("1601-01-01T00:00:01.0000001Z"), 10_000_001)
+        with self.assertRaises(RuntimeError):
+            event_filetime("not-a-time")
+
+    def test_sanitized_categories_never_expose_raw_event(self) -> None:
+        stamp = "2026-12-08T12:00:00.1234567Z"
+        ticks = event_filetime(stamp)
+        report = ('<Events><Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">'
+                  '<System><EventID>5156</EventID><EventRecordID>102</EventRecordID>'
+                  f'<TimeCreated SystemTime="{stamp}"/><Channel>Security</Channel></System>'
+                  '<EventData><Data Name="ProcessID">42</Data>'
+                  '<Data Name="Application">private-fixture.exe</Data>'
+                  '<Data Name="SourceAddress">127.0.0.1</Data>'
+                  '<Data Name="DestAddress">192.0.2.1</Data></EventData></Event></Events>')
+        for start, end, expected in ((ticks + 1, ticks + 2, "before-creation"),
+                                     (ticks - 1, ticks + 1, "during-lifetime"),
+                                     (ticks - 2, ticks - 1, "after-exit")):
+            result = worker_event_diagnostic(report, 100, (42,), {42: (start, end, "backup")})
+            self.assertEqual(result, f"event=5156 mode=backup time={expected} image=other-or-unknown"
+                                     " source=loopback destination=non-loopback")
+        self.assertIsNone(worker_event_diagnostic("<Events/>", 100, (42,), {}))
+        with self.assertRaises(RuntimeError):
+            worker_event_diagnostic(report, 100, (42,), {})
 
 
 if __name__ == "__main__":
