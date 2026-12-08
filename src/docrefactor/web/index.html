@@ -258,8 +258,7 @@
         <div class="help-tip"><button type="button" class="secondary help-trigger" aria-expanded="false" aria-controls="help-2" data-help-label="workflowDetails">?</button><div class="help-content" id="help-2" hidden><p class="sub" data-t="taxonomyHint">Historical metadata and operator preferences only. No classification of content, placement or write authorization.</p></div></div>
         <div class="start-guidance" data-start-for="taxonomy-panel"><p data-t="taxonomyStartHint">Load taxonomy to define categories and naming preferences before drafting a plan.</p></div>
         <div id="taxonomy-panel" hidden>
-          <p id="taxonomy-current" role="status"></p>
-          <div class="help-tip technical-tip"><button type="button" class="secondary help-trigger" aria-expanded="false" aria-controls="technical-help-1" data-help-label="workflowTechnical">?</button><div class="help-content" id="technical-help-1" hidden><strong data-t="workflowTechnical">Technical details</strong><p id="taxonomy-scope" class="path"></p></div></div>
+          <div class="status-with-help"><p id="taxonomy-current" role="status"></p><div class="help-tip technical-tip"><button type="button" class="secondary help-trigger" aria-expanded="false" aria-controls="technical-help-1" data-help-label="workflowTechnical">?</button><div class="help-content" id="technical-help-1" hidden><strong data-t="workflowTechnical">Technical details</strong><p id="taxonomy-scope" class="path"></p></div></div></div>
           <form id="taxonomy-form" class="context-form">
             <div class="context-wide guided-editor">
               <h3 data-t="workflowRules">File categories</h3>
@@ -316,7 +315,7 @@
         <p class="plan-safety-note" data-t="workflowBlocked">Draft only. No file moves are authorized.</p><div class="help-tip"><button type="button" class="secondary help-trigger" aria-expanded="false" aria-controls="help-3" data-help-label="workflowDetails">?</button><div class="help-content" id="help-3" hidden><p class="sub" data-t="planHint">Historical candidates only. Compare affected files, keep files in place, and save an immutable blocked draft. No operation is approved or executable.</p></div></div>
         <div class="start-guidance" data-start-for="plan-panel"><p data-t="planStartHint">Load the plan to assign categories to folders, preview changes and compare structures.</p></div>
         <div id="plan-panel" hidden>
-          <div class="plan-status-line"><p id="plan-status" role="status"></p><p id="plan-next-action" class="sub"></p></div><div class="help-tip technical-tip"><button type="button" class="secondary help-trigger" aria-expanded="false" aria-controls="technical-help-3" data-help-label="workflowTechnical">?</button><div class="help-content" id="technical-help-3" hidden><strong data-t="workflowTechnical">Technical details</strong><p id="plan-binding" class="path"></p></div></div>
+          <div class="plan-status-line"><p id="plan-status" role="status"></p><div class="help-tip technical-tip"><button type="button" class="secondary help-trigger" aria-expanded="false" aria-controls="technical-help-3" data-help-label="workflowTechnical">?</button><div class="help-content" id="technical-help-3" hidden><strong data-t="workflowTechnical">Technical details</strong><p id="plan-binding" class="path"></p></div></div><p id="plan-next-action" class="sub" aria-live="polite"></p></div>
           <p id="plan-categories" class="sub"></p>
           <form id="plan-form" class="context-form">
             <div class="context-wide guided-editor">
@@ -370,7 +369,7 @@
             <p id="plan-outline-status" class="sub" role="status" aria-live="polite"></p>
             <div class="inspector-card plan-map-inspector">
               <h3 data-t="mapInspector">Document inspector</h3>
-              <p id="plan-selection-empty" class="sub" data-t="planMapChoose">Select a document in either map.</p>
+              <p id="plan-selection-empty" class="sub" data-t="planMapChoose">Select a document in either tree.</p>
               <div id="plan-selection-detail" hidden>
                 <div id="plan-selection-paths" class="plan-trees"></div>
                 <p id="plan-selection-status" class="sub" role="status"></p>
