@@ -32,6 +32,8 @@ jobs:
         run: python scripts/generated_recovery_windows_probe.py
       - name: Generated-only Windows actual backup and restore
         if: runner.os == 'Windows' && matrix.python == '3.12'
+        env:
+          DOCREFACTOR_L2_OBSERVE: '1'
         run: |
           python scripts/generated_recovery_windows_roundtrip.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -215,7 +217,25 @@ jobs:
         run: |
           set -euo pipefail
           zero="$(printf '%064d' 0)"
-          run_recovery() { timeout --signal=KILL 120s python scripts/generated_recovery_roundtrip.py "$@"; }
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          command -v strace >/dev/null
+          python_bin="$(python -c 'import sys; print(sys.executable)')"
+          recovery_script="$(pwd)/scripts/generated_recovery_roundtrip.py"
+          observer="$(pwd)/scripts/recovery_ci_linux_observation.py"
+          trace_dir="$(mktemp -d "$RUNNER_TEMP/docrefactor-l2b-observation-XXXXXXXX")"
+          control="$(mktemp "$trace_dir/control-XXXXXXXX")"
+          # Calibrate with socket creation only; no connection or payload.
+          strace -f -qq -e trace=execve,execveat,%network -e raw=%network -s 4096 -o "$control" \
+            "$python_bin" -c 'import socket; socket.socket().close()'
+          "$python_bin" "$observer" calibrate "$control"
+          run_recovery() {
+            local trace rc=0
+            trace="$(mktemp "$trace_dir/trace-XXXXXXXX")" || return 90
+            timeout --signal=KILL 120s strace -f -qq -e trace=execve,execveat,%network \
+              -e raw=%network -s 4096 -o "$trace" "$python_bin" "$recovery_script" "$@" || rc=$?
+            "$python_bin" "$observer" verify "$trace" "$@" || return 90
+            return "$rc"
+          }
           refuse() {
             local rc=0
             run_recovery "$@" || rc=$?
@@ -259,8 +279,14 @@ jobs:
             run_recovery restore "$workspace" "$anchor" "$reviewed"
             run_recovery check-restored "$workspace" "$anchor" "$reviewed"
             refuse restore "$workspace" "$anchor" "$reviewed"
+            # Retention is fixture-lifetime only. No expiration/deletion
+            # command is admitted, even with a valid completion anchor.
+            refuse expire "$workspace" "$anchor"
+            refuse delete "$workspace" "$anchor"
+            run_recovery check-restored "$workspace" "$anchor" "$reviewed"
             run_recovery check-offline-source "$workspace"
             run_recovery verify-backup "$workspace" "$anchor"
+            echo "L2b Linux expiration and deletion requests refused; verified copy retained"
             # Change only a generated restored file, never the source or backup.
             chmod 400 "$workspace/restore/empty.txt"
             rc=0
@@ -786,6 +812,8 @@ jobs:
             test ! -e "$workspace/backup"
             echo "L2b Linux sparse file refused before backup"
           )
+          echo "L2b Linux independent exec/network traces verified: $(find "$trace_dir" -maxdepth 1 -type f -name 'trace-*' | wc -l)"
+          # Private traces remain with the disposable runner; no artifact upload.
 
 
   linux-pdf-isolation:
