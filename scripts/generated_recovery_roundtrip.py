@@ -9,11 +9,13 @@ import ctypes as c
 import errno
 import hashlib
 import os
+import select
 import signal
 import stat
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import patch
@@ -265,7 +267,8 @@ def restore_manifest(record: dict[str, object], workspace: int) -> GeneratedMani
     return manifest
 
 
-def stream_copy(source: int, destination: int, expected_sha: str, size: int, deadline: float) -> None:
+def stream_copy(source: int, destination: int, expected_sha: str, size: int, deadline: float,
+                *, checkpoint: Callable[[], None] | None = None) -> None:
     revision = source_revision_digest(os.fstat(source))
     if size:
         os.posix_fallocate(destination, 0, size)
@@ -275,6 +278,8 @@ def stream_copy(source: int, destination: int, expected_sha: str, size: int, dea
         require(time.monotonic() < deadline, "copy_deadline")
         block = os.pread(source, min(CHUNK, size - offset), offset)
         require(bool(block), "source_short_read")
+        if checkpoint is not None and offset == 0:
+            checkpoint()
         write_all(destination, block)
         observed.update(block)
         offset += len(block)
@@ -385,7 +390,7 @@ def preview(workspace: int) -> str:
 
 def backup(workspace: int, approval: str, *, interrupt: bool = False,
            interrupt_publication: bool = False, interrupt_before: bool = False,
-           stall: bool = False) -> str:
+           stall: bool = False, source_change_test: bool = False) -> str:
     deadline = time.monotonic() + PHASE_SECONDS
     require(os.listdir(workspace) == ["source"], "workspace_not_fresh")
     with ExitStack() as stack:
@@ -406,7 +411,11 @@ def backup(workspace: int, approval: str, *, interrupt: bool = False,
             data, meta = expected[entry.relative_path]
             source = sources[entry.relative_path]
             out = new_file(stack, target, name)
-            stream_copy(source, out, entry.expected_sha256, entry.size, deadline)
+            if source_change_test and entry.relative_path == "fictional.txt":
+                stream_copy(source, out, entry.expected_sha256, entry.size, deadline,
+                            checkpoint=source_change_checkpoint)
+            else:
+                stream_copy(source, out, entry.expected_sha256, entry.size, deadline)
             reread = pinned_file(stack, target, name)
             private_file(reread)
             require(os.path.samestat(os.fstat(out), os.fstat(reread))
@@ -575,6 +584,75 @@ def check_offline_source(workspace: int) -> None:
             assert_native(pinned_file(stack, parent, path.split("/")[-1]), data, meta)
 
 
+def source_change_checkpoint() -> None:
+    require(os.environ.get("GITHUB_ACTIONS") == "true"
+            and os.environ.get("DOCREFACTOR_L2_BOUNDARY") != "1", "source_change_test_ci_only")
+    # The worker has read from its pinned read-only handle. It can only wait
+    # for the independent controller, never receive a writable descriptor.
+    print("source-change-read", flush=True)
+    require(sys.stdin.buffer.read(1) == b"\n", "source_change_checkpoint_failed")
+
+
+def prove_source_change(workspace: Path, fd: int, approval: str) -> None:
+    require(os.environ.get("GITHUB_ACTIONS") == "true"
+            and os.environ.get("DOCREFACTOR_L2_BOUNDARY") != "1", "source_change_test_ci_only")
+    require(os.listdir(fd) == ["source"], "fixture_workspace_not_empty")
+    # The CI fixture controller alone inherits FD 8, opened before the
+    # read-only bind. Prove it denotes the exact fixed fictional file.
+    writer = 8
+    data, meta = fixture()["fictional.txt"]
+    with ExitStack() as stack:
+        sources, manifest = source_context(stack, fd)
+        source = sources["fictional.txt"]
+        require(check_manifest_binding(manifest, approval) and bool(data),
+                "source_change_fixture_binding_failed")
+        require(os.path.samestat(os.fstat(writer), os.fstat(source))
+                and not (os.fstatvfs(writer).f_flag & os.ST_RDONLY),
+                "source_change_controller_identity_unconfirmed")
+        assert_native(writer, data, meta)
+        prior = source_revision_digest(os.fstat(source))
+        with subprocess.Popen(
+            [sys.executable, str(Path(__file__).resolve()), "source-change-backup",
+             str(workspace), approval], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, close_fds=True,
+        ) as child:
+            try:
+                require(child.stdout is not None and child.stdin is not None,
+                        "source_change_channel_unavailable")
+                readable, _, _ = select.select([child.stdout], [], [], 10)
+                require(bool(readable) and os.read(child.stdout.fileno(), 128) == b"source-change-read\n",
+                        "source_change_checkpoint_unconfirmed")
+                # Only this independent controller changes one known fixture
+                # byte; never restore it or treat this negative case as valid.
+                changed = bytes([data[0] ^ 1])
+                require(os.pwrite(writer, changed, 0) == 1, "source_change_write_failed")
+                os.fsync(writer)
+                require(os.pread(source, 1, 0) == changed
+                        and source_revision_digest(os.fstat(source)) != prior,
+                        "source_change_not_observed")
+                try:
+                    out, err = child.communicate(input=b"\n", timeout=10)
+                except subprocess.TimeoutExpired:
+                    raise RuntimeError("source_change_worker_timeout") from None
+                require(child.returncode == 1 and not out
+                        and err.strip() == b"L2b fixed recovery refused: source_content_changed",
+                        "source_change_refusal_unconfirmed")
+            finally:
+                if child.poll() is None:
+                    child.kill()
+                    try:
+                        child.wait(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        raise RuntimeError("source_change_worker_reap_failed") from None
+        require(not (workspace / "backup" / "complete.json").exists()
+                and not (workspace / "backup" / "complete.json.pending").exists()
+                and (workspace / "backup").is_dir()
+                and not (workspace / "restore").exists(),
+                "changed_source_published_completion")
+        require(os.pread(writer, 1, 0) == changed, "negative_fixture_not_retained")
+    print("L2b Linux independent controller changed source during stream; no completion published")
+
+
 def prove_watchdog(command: str, workspace: Path, args: list[str]) -> None:
     require(command in {"watchdog-backup", "watchdog-restore"}, "invalid_watchdog")
     mode = "stall-" + command.split("-", 1)[1]
@@ -622,6 +700,12 @@ def main() -> int:
                 check_offline_source(fd)
             elif command == "preview" and not args:
                 print(preview(fd))
+            elif command == "prove-source-change" and len(args) == 1:
+                prove_source_change(workspace, fd, args[0])
+            elif command == "source-change-backup" and len(args) == 1:
+                require(os.environ.get("GITHUB_ACTIONS") == "true"
+                        and os.environ.get("DOCREFACTOR_L2_BOUNDARY") != "1", "source_change_test_ci_only")
+                print(backup(fd, args[0], source_change_test=True))
             elif command in ("backup", "interrupt-backup", "interrupt-publication",
                              "interrupt-before-publication", "stall-backup") and len(args) == 1:
                 print(backup(fd, args[0], interrupt=command == "interrupt-backup",

@@ -521,3 +521,38 @@ Object.assign(words.es,{
   "guideFinishTitle": "Terminar la evaluación ficticia",
   "guideFinishBody": "Prueba la navegación por teclado, ambos idiomas y temas. Cierra sesión y detén el servidor con Ctrl+C. En el mismo checkout ejecuta python -m scripts.l1_demo_check --expect HUELLA con la huella inicial. Exige verified y before_after_match true. Informa de pasos incompletos y problemas de uso; no certifica ACL nativas ni ausencia de escrituras transitorias."
 });
+
+Object.assign(words.en,{
+  "planNextClassify": "First approve a file classification in Classify.",
+  "planNextAssign": "1. Assign categories to folders, then preview the draft.",
+  "planNextPreview": "The settings changed. Preview again before saving; the previous paths are not updated yet.",
+  "planNextReview": "2. Review the proposed paths below, adjust names or keep files in place. Preview any edits, then save.",
+  "planNextCompare": "3. Compare the saved trees or check current metadata. No file has been moved.",
+  "planReviewTitle": "Review proposed changes",
+  "planReviewExplain": "Each row shows one proposed relocation. Keep in place excludes it; changing a filename requires a new preview. Saving records a draft only.",
+  "planProposalOnly": "Proposal only · blocked",
+  "planCompareTitle": "Compare current and proposed structures",
+  "planCompareExplain": "Left: the recorded inventory. Right: how the same files would be arranged if the draft were applied. Select a file to compare its two paths. Nothing has moved.",
+  "planRecordedTree": "Recorded inventory",
+  "planHypotheticalTree": "Simulated result · no changes made",
+  "planInspectBlockedTitle": "No moves can be executed",
+  "planInspectBlockedExplain": "This check observes current paths and limited metadata. It does not confirm that the proposed moves are safe or permitted. The conditions below must still be verified."
+});
+Object.assign(words.es,{
+  "planNextClassify": "Primero aprueba una clasificación de archivos en Clasificar.",
+  "planNextAssign": "1. Asigna categorías a carpetas y previsualiza el borrador.",
+  "planNextPreview": "La configuración ha cambiado. Previsualiza de nuevo antes de guardar; las rutas anteriores aún no se han actualizado.",
+  "planNextReview": "2. Revisa las rutas propuestas, ajusta nombres o conserva archivos en su lugar. Previsualiza los cambios y guarda.",
+  "planNextCompare": "3. Compara los árboles guardados o comprueba los metadatos actuales. No se ha movido ningún archivo.",
+  "planReviewTitle": "Revisar cambios propuestos",
+  "planReviewExplain": "Cada fila representa un traslado propuesto. Conservar ubicación lo excluye; cambiar el nombre requiere otra previsualización. Guardar solo registra un borrador.",
+  "planProposalOnly": "Solo propuesta · bloqueada",
+  "planCompareTitle": "Comparar estructuras actual y propuesta",
+  "planCompareExplain": "Izquierda: inventario registrado. Derecha: cómo quedarían los mismos archivos si se aplicase el borrador. Selecciona un archivo para comparar sus dos rutas. No se ha movido nada.",
+  "planRecordedTree": "Inventario registrado",
+  "planHypotheticalTree": "Resultado simulado · sin cambios reales",
+  "planInspectBlockedTitle": "No se puede ejecutar ningún traslado",
+  "planInspectBlockedExplain": "Esta comprobación observa rutas y metadatos actuales de forma limitada. No confirma que los movimientos propuestos sean seguros ni estén permitidos. Aún hay que verificar las condiciones de abajo."
+});
+Object.assign(words.en,{planMapChoose:"Select a file in either tree to compare its paths.",planOutlineHint:"Expand either tree independently. The counts at the top refer to the current level or search results, not the whole tree. Selecting a file highlights its counterpart if visible. A missing counterpart on this page is not deletion."});
+Object.assign(words.es,{planMapChoose:"Selecciona un archivo en cualquiera de los árboles para comparar sus rutas.",planOutlineHint:"Despliega cada árbol por separado. Los recuentos superiores corresponden al nivel actual o a la búsqueda, no al árbol completo. Al seleccionar un archivo se resalta su equivalente si está visible. Que no aparezca en esta página no significa que se elimine."});
