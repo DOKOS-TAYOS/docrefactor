@@ -50,12 +50,27 @@ def system_command(name: str, *args: str) -> str:
     return result.stdout.decode("utf-8-sig", errors="replace")
 
 
+def parse_audit_setting(report: str) -> int:
+    # auditpol /get /r normally has six columns, unlike the policy backup
+    # CSV. Only accept the known English system-policy report on hosted CI.
+    rows = list(csv.reader(io.StringIO(report)))
+    header = ["Machine Name", "Policy Target", "Subcategory", "Subcategory GUID",
+              "Inclusion Setting", "Exclusion Setting"]
+    require(len(rows) == 2 and rows[0] in (header, header + ["Setting Value"]),
+            "audit_setting_unconfirmed")
+    row = rows[1]
+    require(len(row) == len(rows[0]) and row[1] == "System"
+            and row[3].strip().lower() == AUDIT_GUID.lower() and not row[5].strip(),
+            "audit_setting_unconfirmed")
+    values = {"No Auditing": 0, "Success": 1, "Failure": 2, "Success and Failure": 3}
+    require(row[4] in values, "audit_setting_unconfirmed")
+    value = values[row[4]]
+    require(len(row) == 6 or row[6] == str(value), "audit_setting_unconfirmed")
+    return value
+
+
 def audit_setting() -> int:
-    rows = list(csv.reader(io.StringIO(system_command("auditpol", "/get", SUBCATEGORY, "/r"))))
-    matches = [row for row in rows if AUDIT_GUID.lower() in [field.lower().strip() for field in row]]
-    require(len(matches) == 1 and len(matches[0]) >= 7
-            and matches[0][-1].strip() in {"0", "1", "2", "3"}, "audit_setting_unconfirmed")
-    return int(matches[0][-1])
+    return parse_audit_setting(system_command("auditpol", "/get", SUBCATEGORY, "/r"))
 
 
 def set_audit(value: int) -> None:
