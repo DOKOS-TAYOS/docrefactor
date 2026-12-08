@@ -18,7 +18,8 @@ import subprocess
 import sys
 import time
 
-SUBCATEGORY = "/subcategory:Filtering Platform Connection"
+AUDIT_GUID = "{0CCE9226-69AE-11D9-BED3-505054503030}"
+SUBCATEGORY = "/subcategory:" + AUDIT_GUID
 SCRIPT = Path(__file__).with_name("generated_recovery_windows_roundtrip.py").resolve()
 CONTROL = Path(__file__).resolve()
 MAX_PROCESSES = 512
@@ -51,7 +52,7 @@ def system_command(name: str, *args: str) -> str:
 
 def audit_setting() -> int:
     rows = list(csv.reader(io.StringIO(system_command("auditpol", "/get", SUBCATEGORY, "/r"))))
-    matches = [row for row in rows if "Filtering Platform Connection" in row]
+    matches = [row for row in rows if AUDIT_GUID.lower() in [field.lower().strip() for field in row]]
     require(len(matches) == 1 and len(matches[0]) >= 7
             and matches[0][-1].strip() in {"0", "1", "2", "3"}, "audit_setting_unconfirmed")
     return int(matches[0][-1])
@@ -197,17 +198,18 @@ class Observer:
             self.close(job)
 
     def verify(self) -> None:
-        require(self.pids and len(self.controls) == 1 and audit_setting() == 3,
+        require(self.pids and len(self.controls) == 2 and audit_setting() == 3,
                 "audit_control_unconfirmed")
-        control = tuple(self.controls)
-        # Allow a short bounded delivery delay for the kernel audit events.
-        for _ in range(10):
-            if has_event(self.start_record, (5156,), control):
-                break
-            time.sleep(0.5)
-        else:
-            raise RuntimeError("audit_connection_control_missing")
-        require(has_event(self.start_record, (5158,), control), "audit_bind_control_missing")
+        # Both endpoints of the observation window have a local positive
+        # control; allow bounded delivery delay without exposing records.
+        for pid in sorted(self.controls):
+            for _ in range(10):
+                if has_event(self.start_record, (5156,), (pid,)):
+                    break
+                time.sleep(0.5)
+            else:
+                raise RuntimeError("audit_connection_control_missing")
+            require(has_event(self.start_record, (5158,), (pid,)), "audit_bind_control_missing")
         oldest, latest = log_bounds()
         require(oldest <= self.start_record + 1 and latest > self.start_record,
                 "audit_log_rolled_or_unavailable")
