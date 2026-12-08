@@ -68,6 +68,7 @@ def read_private(path: Path) -> str:
             and info.st_uid == os.geteuid() and stat.S_IMODE(info.st_mode) == 0o600
             and stat.S_ISDIR(parent.st_mode) and parent.st_uid == os.geteuid()
             and stat.S_IMODE(parent.st_mode) == 0o700
+            and path.parent.parent == Path(os.environ["DOCREFACTOR_L2_OBSERVATION_ROOT"]).resolve()
             and path.parent.name.startswith("docrefactor-l2b-observation-")
             and 0 < info.st_size <= MAX_TRACE, "trace_scope_invalid")
     return path.read_text(encoding="ascii")
