@@ -190,13 +190,12 @@ def empty_sacl_observation(native: Native, handle: int) -> tuple[str, int, bool]
 
 
 def observe_fixture_sacl(native: Native, workspace: Path, tree: str, relative: str,
-                         ordinary: int, *, links: int = 1) -> tuple[str, int, bool]:
+                         ordinary: int) -> tuple[str, int, bool]:
     """Independent controller only: exact regular files in its fixed fixture."""
     fixed_workspace(workspace)
     operation_name = l3_profile() and tree == "source" and relative in {OLD, NEW}
     require(tree in {"source", "source-offline", "restore"}
-            and (relative in fixture() or operation_name)
-            and (links == 1 or (links == 2 and operation_name)),
+            and (relative in fixture() or operation_name),
             "sacl_verifier_scope_invalid")
     path = workspace / tree / relative
     expected_identity = identity(native, ordinary)
@@ -205,7 +204,7 @@ def observe_fixture_sacl(native: Native, workspace: Path, tree: str, relative: s
         # Open the minimum security handle while privileged; drop the
         # privilege before querying or any subsequent worker launch.
         with controller_security_privilege(native):
-            handle = native.handle(stack, path, READ_CONTROL | 0x01000000, SHARE_READ, links=links)
+            handle = native.handle(stack, path, READ_CONTROL | 0x01000000, SHARE_READ)
         require(identity(native, handle) == expected_identity, "sacl_verifier_identity_changed")
         result = empty_sacl_observation(native, handle)
         require(identity(native, handle) == expected_identity
@@ -978,14 +977,12 @@ def operation_state(native: Native, workspace: Path, anchor: str, sid: str, *,
             "operation_workspace_changed")
     replica = workspace / "source"
     old, new = rehearsal._exists(replica / OLD), rehearsal._exists(replica / NEW)
-    require((old or new) and (not readonly or (old and not new)), "operation_name_conflict")
-    baseline = rehearsal._tree(replica, moved=not old, both=old and new)
+    require(old != new and (not readonly or old), "operation_name_conflict")
+    baseline = rehearsal._tree(replica, moved=not old)
     if new:
-        moved = baseline.pop(NEW)
-        require(not old or baseline[OLD] == moved, "operation_alias_conflict")
-        baseline[OLD] = moved
+        baseline[OLD] = baseline.pop(NEW)
     live = {path: NEW if path == OLD and not old else path for path in fixture()}
-    paths = set(live.values()) | ({NEW} if old and new else set())
+    paths = set(live.values())
     scope, plan = replica_plan_binding(native, workspace, sid)
     with ExitStack() as stack:
         parent = native.handle(stack, workspace, READ_CONTROL, directory=True)
@@ -1055,8 +1052,7 @@ def operation_state(native: Native, workspace: Path, anchor: str, sid: str, *,
         recorded_metadata = {item["path"]: item["metadata"] for item in record["files"]}
         for path, (data, created, modified) in fixture().items():
             location = source / live[path]
-            links = 2 if path == OLD and old and new else 1
-            handle = native.handle(stack, location, READ, SHARE_ALL, links=links)
+            handle = native.handle(stack, location, READ, SHARE_ALL)
             native.require_dacl(handle, readonly_dacl(sid))
             native.streams(location, len(data))
             actual = revision(native, handle)
@@ -1068,39 +1064,30 @@ def operation_state(native: Native, workspace: Path, anchor: str, sid: str, *,
             meta[path] = metadata(native, handle)
             require(meta[path] == recorded_metadata[path],
                     "operation_source_metadata_changed")
-        if old and new:
-            alias = native.handle(stack, source / NEW, READ, SHARE_ALL, links=2)
-            native.streams(source / NEW, len(fixture()[OLD][0]))
-            require(identity(native, alias) == identity(native, sources[OLD])
-                    and revision(native, alias) == entries[OLD].source_revision, "operation_alias_conflict")
-            native.compare_fixture(alias, source / NEW, *fixture()[OLD])
         if not readonly:
-            for relative in ({OLD, NEW} if old and new else {live[OLD]}):
-                # A DELETE-access handle conflicts with the CRT's subsequent
-                # readonly open (which does not share DELETE). Complete the
-                # actual rights/identity check, then close only this handle;
-                # the directory and nonmoving-file pins remain in force.
-                with ExitStack() as rights_check:
-                    moving = native.handle(rights_check, source / relative, READ_CONTROL | 0x10000,
-                                           SHARE_ALL, links=2 if old and new else 1)
-                    require(identity(native, moving) == identity(native, sources[OLD]),
-                            "operation_source_identity_changed")
-                for access in (WRITE, WRITE_DAC, 0x80000):
-                    denied = native.create_file(str(source / relative), access, SHARE_ALL, None,
-                                                OPEN_EXISTING, OPEN_REPARSE, None)
-                    if denied not in (None, INVALID):
-                        native.close(denied)
-                        raise RuntimeError("operation_excess_file_rights")
-                    require(c.get_last_error() == 5, "operation_file_denial_unconfirmed")
+            relative = live[OLD]
+            # Complete actual DELETE/identity observation before CRT reread.
+            with ExitStack() as rights_check:
+                moving = native.handle(rights_check, source / relative, READ_CONTROL | 0x10000,
+                                       SHARE_ALL)
+                require(identity(native, moving) == identity(native, sources[OLD]),
+                        "operation_source_identity_changed")
+            for access in (WRITE, WRITE_DAC, 0x80000):
+                denied = native.create_file(str(source / relative), access, SHARE_ALL, None,
+                                            OPEN_EXISTING, OPEN_REPARSE, None)
+                if denied not in (None, INVALID):
+                    native.close(denied)
+                    raise RuntimeError("operation_excess_file_rights")
+                require(c.get_last_error() == 5, "operation_file_denial_unconfirmed")
         verify_replica_restored(native, workspace, stack, sid, anchor, approved_restore,
                                 manifest, sources, backups, record, meta)
-        after = rehearsal._tree(replica, moved=not old, both=old and new)
-        require(after == ({**baseline, NEW: baseline[OLD]} if old and new else
-                          ({p: v for p, v in {**baseline, NEW: baseline[OLD]}.items()
-                            if p != OLD} if new else baseline)), "operation_tree_changed")
+        after = rehearsal._tree(replica, moved=not old)
+        if new:
+            after[OLD] = after.pop(NEW)
+        require(after == baseline, "operation_tree_changed")
         # No general reference analysis: the five known fixture strings
         # are the complete dependency closure for this fixed experiment.
-        return {"version": 2, "profile": "fixed-windows-replica-move-inverse",
+        return {"version": 3, "profile": "fixed-windows-native-no-replace-rename-inverse",
                        "workspace": parent_id, "scope": scope, "plan_revision": plan,
                        "principal": bindings["principal"], "manifest": manifest.digest,
                        "backup_anchor": anchor, "restore_approval": approved_restore,
@@ -1156,7 +1143,7 @@ def operation_phase(stage: str) -> Iterator[None]:
     # Report only fixed stages and numeric native error codes; never
     # emit exception text, paths, descriptors, PIDs or fixture contents.
     require(stage in {"pin", "initial-admission", "journal-open", "journal-admission",
-                      "intent", "forward-link", "forward-alias-removal",
+                      "intent", "forward-rename",
                       "forward-postcondition", "inverse", "inverse-postcondition",
                       "terminal-record"}, "operation_stage_invalid")
     try:
@@ -1170,11 +1157,33 @@ def operation_phase(stage: str) -> Iterator[None]:
         raise
 
 
+def fixed_rename(source: Path, destination: Path, inode: tuple, *,
+                 original: Path, target: Path, security: dict[str, str]) -> None:
+    """Same-volume fixed native rename, no copy, replace or retry fallback."""
+    require(sys.platform == "win32" and (source, destination) in
+            {(original, target), (target, original)}, "operation_rename_scope_invalid")
+    rehearsal._require_security(original, target, security)
+    rehearsal._file(source, rehearsal.DATA, inode)
+    require(not rehearsal._exists(destination)
+            and source.parent.stat().st_dev == destination.parent.stat().st_dev == inode[0],
+            "operation_rename_conflict")
+    # MoveFileExW with flags=0: no REPLACE_EXISTING or COPY_ALLOWED.
+    # See Microsoft Win32 MoveFileExW contract. Independent pins and
+    # before/after exact native identity checks remain mandatory.
+    move = bind(c.WinDLL("kernel32", use_last_error=True), "MoveFileExW",
+                [w.LPCWSTR, w.LPCWSTR, w.DWORD])
+    if not move(str(source), str(destination), 0):
+        raise c.WinError(c.get_last_error())
+    require(not rehearsal._exists(source), "operation_rename_conflict")
+    rehearsal._file(destination, rehearsal.DATA, inode)
+    rehearsal._require_security(original, target, security)
+
+
 def replica_operation(native: Native, workspace: Path, anchor: str, approval: str, sid: str, *,
                       recover: bool = False, interrupt: str | None = None) -> None:
     """Only the fixed move/inverse; no forward replay after an interrupted intent."""
-    require(interrupt in {None, "source-removed", "inverse-linked"}
-            and (interrupt != "inverse-linked" or recover), "operation_interrupt_invalid")
+    require(interrupt in {None, "forward-renamed", "inverse-renamed"}
+            and (interrupt != "inverse-renamed" or recover), "operation_interrupt_invalid")
     original, target = workspace / "source" / OLD, workspace / "source" / NEW
     with ExitStack() as pins:
         with operation_phase("pin"):
@@ -1197,7 +1206,7 @@ def replica_operation(native: Native, workspace: Path, anchor: str, approval: st
                     require(state == (True, False) and interrupt is None, "operation_name_conflict")
                     print("L3 Windows completed inverse reverified without journal mutation")
                     return
-                require(interrupt != "inverse-linked" or state == (False, True), "operation_interrupt_invalid")
+                require(interrupt != "inverse-renamed" or state == (False, True), "operation_interrupt_invalid")
                 require(os.fstat(journal.fileno()).st_size <= rehearsal.MAX_JOURNAL_BYTES - 4096,
                         "operation_journal_limit")
                 rehearsal._event(journal, "restart_recovery_started")
@@ -1211,15 +1220,10 @@ def replica_operation(native: Native, workspace: Path, anchor: str, approval: st
             if not recover:
                 with operation_phase("journal-admission"):
                     require_operation_state(native, workspace, anchor, approval, sid, (True, False))
-                with operation_phase("forward-link"):
-                    rehearsal._link(original, target, inode, original=original, target=target, security=security)
-                with operation_phase("forward-postcondition"):
-                    require_operation_state(native, workspace, anchor, approval, sid, (True, True))
-                    rehearsal._event(journal, "destination_linked")
-                with operation_phase("forward-alias-removal"):
-                    rehearsal._remove_alias(original, target, inode, original=original, target=target,
-                                            security=security)
-                if interrupt == "source-removed":
+                with operation_phase("forward-rename"):
+                    fixed_rename(original, target, inode, original=original, target=target,
+                                 security=security)
+                if interrupt == "forward-renamed":
                     os._exit(73)
                 with operation_phase("forward-postcondition"):
                     require_operation_state(native, workspace, anchor, approval, sid, (False, True))
@@ -1227,16 +1231,18 @@ def replica_operation(native: Native, workspace: Path, anchor: str, approval: st
                     rehearsal._event(journal, "move_verified")
                 print("L3 Windows exact same-volume move and postconditions verified", flush=True)
 
-            def inverse_checkpoint(phase: str) -> None:
-                if phase == "rollback_linked_unrecorded":
-                    require_operation_state(native, workspace, anchor, approval, sid, (True, True))
-                    if interrupt == "inverse-linked":
-                        os._exit(74)
-
             with operation_phase("inverse"):
-                require_operation_state(native, workspace, anchor, approval, sid)
-                with patch.object(rehearsal, "_checkpoint", side_effect=inverse_checkpoint):
-                    rehearsal._restore(original, target, inode, journal, security)
+                _, current = require_operation_state(native, workspace, anchor, approval, sid)
+                rehearsal._event(journal, "rollback_intent",
+                                 original_exists=current[0], target_exists=current[1])
+                if current == (False, True):
+                    fixed_rename(target, original, inode, original=original, target=target,
+                                 security=security)
+                    if interrupt == "inverse-renamed":
+                        os._exit(74)
+                    rehearsal._event(journal, "rollback_target_removed")
+                else:
+                    require(current == (True, False), "operation_name_conflict")
             with operation_phase("inverse-postcondition"):
                 require_operation_state(native, workspace, anchor, approval, sid, (True, False))
             with operation_phase("terminal-record"):
@@ -1250,15 +1256,12 @@ def observe_operation_state(native: Native, workspace: Path, anchor: str, approv
     old, new = expected
     with ExitStack() as check:
         for path, values in fixture().items():
-            names = ({OLD, NEW} if old and new else {OLD if old else NEW}) if path == OLD else {path}
-            for relative in names:
-                location = workspace / "source" / relative
-                links = len(names)
-                handle = native.handle(check, location, READ, SHARE_READ, links=links)
-                require(native.compare_fixture(handle, location, *values) == before[path]
-                        and observe_fixture_sacl(native, workspace, "source", relative, handle,
-                                                 links=links) == sacls[path],
-                        "operation_independent_native_mismatch")
+            relative = NEW if path == OLD and new else path
+            location = workspace / "source" / relative
+            handle = native.handle(check, location, READ, SHARE_READ)
+            require(native.compare_fixture(handle, location, *values) == before[path]
+                    and observe_fixture_sacl(native, workspace, "source", relative, handle) == sacls[path],
+                    "operation_independent_native_mismatch")
 
 
 class NativeCapacityRefusal(Exception):
@@ -1328,8 +1331,8 @@ def worker(native: Native, mode: str, workspace: Path, args: list[str]) -> None:
                       "replica-interrupt-inverse"} and len(args) == 2:
             replica_operation(native, workspace, args[0], args[1], sid,
                               recover=mode in {"replica-recover", "replica-interrupt-inverse"},
-                              interrupt={"replica-interrupt-move": "source-removed",
-                                         "replica-interrupt-inverse": "inverse-linked"}.get(mode))
+                              interrupt={"replica-interrupt-move": "forward-renamed",
+                                         "replica-interrupt-inverse": "inverse-renamed"}.get(mode))
         elif mode == "replica-plan" and not args:
             prepare_replica_plan(native, workspace, sid)
         elif mode == "replica-check" and len(args) == 2:
@@ -1477,7 +1480,7 @@ def prove_replica_recovery(native: Native, workspace: Path, sid: str,
                                                 (False, True), before, sacls)
                         run("replica-interrupt-inverse", anchor, approval, exit_code=74)
                         observe_operation_state(native, workspace, anchor, approval, sid,
-                                                (True, True), before, sacls)
+                                                (True, False), before, sacls)
                         run("replica-recover", anchor, approval)
                     observe_operation_state(native, workspace, anchor, approval, sid,
                                             (True, False), before, sacls)

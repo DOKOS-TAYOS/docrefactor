@@ -213,8 +213,7 @@ class Native:
                 self.close(process.process)
 
     def handle(self, stack: ExitStack, path: Path, access: int, share: int = SHARE_ALL,
-               creation: int = OPEN_EXISTING, *, directory: bool = False, links: int = 1) -> int:
-        require(links in (1, 2) and (not directory or links == 1), "file_link_profile_invalid")
+               creation: int = OPEN_EXISTING, *, directory: bool = False) -> int:
         flags = OPEN_REPARSE | (BACKUP_SEMANTICS if directory else 0)
         handle = self.create_file(str(path), access, share, None, creation, flags, None)
         require(handle not in (None, INVALID), "native_open_failed")
@@ -223,7 +222,7 @@ class Native:
         require(not info.attributes & 0x400 and bool(info.attributes & 0x10) == directory,
                 "reparse_or_kind_unsupported")
         if not directory:
-            require(info.links == links and info.attributes in (0x20, 0x80), "file_profile_unsupported")
+            require(info.links == 1 and info.attributes in (0x20, 0x80), "file_profile_unsupported")
         return handle
 
     def stat(self, handle: int) -> FileInfo:
