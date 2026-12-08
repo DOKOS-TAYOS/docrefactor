@@ -136,6 +136,11 @@ class Observer:
                             [w.HANDLE, c.c_int, pointer, w.DWORD, c.POINTER(w.DWORD)])
         self.kill_job = bind(kernel, "TerminateJobObject", [w.HANDLE, w.UINT])
         self.close = bind(kernel, "CloseHandle", [w.HANDLE])
+        self.current_process = bind(kernel, "GetCurrentProcess", [], w.HANDLE)
+        self.duplicate = bind(kernel, "DuplicateHandle",
+                              [w.HANDLE, w.HANDLE, w.HANDLE, c.POINTER(w.HANDLE),
+                               w.DWORD, w.BOOL, w.DWORD])
+        self.process_handles: list[int] = []
         self.resume = bind(kernel, "ResumeThread", [w.HANDLE], w.DWORD)
         self.pids: set[int] = set()
         self.controls: set[int] = set()
@@ -186,12 +191,23 @@ class Observer:
         require(self.command_line(process.process) == subprocess.list2cmdline(argv),
                 "observed_command_line_mismatch")
         pid = process.pid
-        require(pid > 0 and pid not in self.pids and pid not in self.controls
-                and self.launches < MAX_PROCESSES, "observed_process_identity_ambiguous")
+        require(self.launches < MAX_PROCESSES, "observed_process_limit")
+        require(pid > 0 and pid not in self.pids and pid not in self.controls,
+                "observed_process_identity_ambiguous")
         job = self.create_job(None, None)
         require(bool(job), "observer_job_unavailable")
         try:
             require(bool(self.assign(job, process.process)), "observer_job_assignment_failed")
+            # Retain a non-inheritable duplicate until the last PID-filtered
+            # audit query. Windows may reuse a PID once the process object
+            # is freed; the launcher closes its own handle after each exit.
+            # PROCESS_QUERY_LIMITED_INFORMATION only, no extra privileges.
+            retained = w.HANDLE()
+            current = self.current_process()
+            require(bool(self.duplicate(current, process.process, current,
+                                        c.byref(retained), 0x1000, False, 0))
+                    and bool(retained.value), "observer_process_handle_unavailable")
+            self.process_handles.append(retained.value)
             (self.controls if control else self.pids).add(pid)
             self.launches += 1
             require(self.resume(process.thread) == 1, "observed_worker_resume_failed")
@@ -213,7 +229,9 @@ class Observer:
             self.close(job)
 
     def verify(self) -> None:
-        require(self.pids and len(self.controls) == 2 and audit_setting() == 3,
+        require(self.pids and len(self.controls) == 2
+                and len(self.process_handles) == self.launches == len(self.pids) + len(self.controls)
+                and audit_setting() == 3,
                 "audit_control_unconfirmed")
         # Both endpoints of the observation window have a local positive
         # control; allow bounded delivery delay without exposing records.
@@ -244,10 +262,15 @@ class Observer:
             if kind is None:
                 self.verify()
         finally:
-            if self.prior != 3:
-                set_audit(self.prior)
-            else:
-                require(audit_setting() == self.prior, "audit_setting_changed")
+            try:
+                if self.prior != 3:
+                    set_audit(self.prior)
+                else:
+                    require(audit_setting() == self.prior, "audit_setting_changed")
+            finally:
+                closed = [bool(self.close(handle)) for handle in self.process_handles]
+                self.process_handles.clear()
+                require(all(closed), "observer_process_handle_close_failed")
         print("L2b Windows prior audit setting restored and verified")
         return False
 
