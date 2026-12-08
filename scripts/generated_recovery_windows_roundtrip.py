@@ -1145,19 +1145,19 @@ def parent(native: Native, capacity_phase: str | None = None) -> None:
                         run("restore", zero, zero, exit_code=1)
                         require(not (workspace / "restore").exists(), "interrupted_restore_created")
                         incomplete = workspace / "backup" / "data-00.bin"
-                    with ExitStack() as check:
-                        fd = native.handle(check, incomplete, READ)
-                        before = revision(native, fd), read_bytes(native, fd, 1024 * 1024)
-                    entries = {p.name for p in (workspace / "backup").iterdir()}
-                    run("expire", zero, exit_code=1)
-                    run("delete", zero, exit_code=1)
-                    with ExitStack() as check:
-                        fd = native.handle(check, incomplete, READ)
-                        require((revision(native, fd), read_bytes(native, fd, 1024 * 1024)) == before
-                                and {p.name for p in (workspace / "backup").iterdir()} == entries
-                                and not (workspace / "backup" / "complete.json").exists(),
-                                "incomplete_retention_changed")
-                    print("L2b Windows incomplete backup refused after abrupt process exit")
+                        with ExitStack() as check:
+                            fd = native.handle(check, incomplete, READ)
+                            before = revision(native, fd), read_bytes(native, fd, 1024 * 1024)
+                        entries = {p.name for p in (workspace / "backup").iterdir()}
+                        run("expire", zero, exit_code=1)
+                        run("delete", zero, exit_code=1)
+                        with ExitStack() as check:
+                            fd = native.handle(check, incomplete, READ)
+                            require((revision(native, fd), read_bytes(native, fd, 1024 * 1024)) == before
+                                    and {p.name for p in (workspace / "backup").iterdir()} == entries
+                                    and not (workspace / "backup" / "complete.json").exists(),
+                                    "incomplete_retention_changed")
+                        print("L2b Windows incomplete backup refused after abrupt process exit")
                         continue
                     if not boundary:
                         run("backup", zero, exit_code=1)
