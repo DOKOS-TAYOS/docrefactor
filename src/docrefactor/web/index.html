@@ -11,14 +11,32 @@
   <header>
     <div><h1>DocRefactor</h1><span class="sub" data-t="preview">Local audit preview</span></div>
     <div class="header-preferences">
-    <label class="locale"><span data-t="themeLabel">Theme</span>
-      <select id="theme"><option value="light" data-t="themeLight">Light</option><option value="dark" data-t="themeDark">Dark</option></select>
-    </label>
-    <label class="locale"><span data-t="language">Language</span>
+    <button type="button" class="secondary icon-button theme-toggle" id="theme" aria-pressed="false" aria-label="Switch to dark theme" title="Switch to dark theme">
+      <svg class="theme-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2" stroke-linecap="round"/></svg>
+      <svg class="theme-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M20.8 15.1A9 9 0 0 1 8.9 3.2 9 9 0 1 0 20.8 15.1Z" stroke-linejoin="round"/></svg>
+    </button>
+    <button id="guide-open" type="button" class="secondary" title="Operator guide"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 5v15M3 4h5a4 4 0 0 1 4 3 4 4 0 0 1 4-3h5v15h-5a4 4 0 0 0-4 2 4 4 0 0 0-4-2H3Z" stroke-linejoin="round"/></svg><span data-t="guideTitle">Guide</span></button>
+    <label class="locale language-control"><span class="sr-only" data-t="language">Language</span>
       <select id="lang"><option value="en">English</option><option value="es">Español</option></select>
     </label>
     </div>
   </header>
+  <dialog id="operator-guide" aria-labelledby="guide-title">
+    <div class="guide-heading"><h2 id="guide-title" data-t="guideTitle">Guide</h2><button type="button" id="guide-close" class="secondary" data-t="closeEvidence">Close</button></div>
+    <div class="guide-body">
+      <p class="guide-safety" data-t="guideSafety"></p>
+      <section><h3 data-t="guideStartTitle"></h3><p data-t="guideStartBody"></p></section>
+      <section><h3 data-t="guideExploreTitle"></h3><p data-t="guideExploreBody"></p></section>
+      <section><h3 data-t="guideEvidenceTitle"></h3><p data-t="guideEvidenceBody"></p></section>
+      <section><h3 data-t="guideClassifyTitle"></h3><p data-t="guideClassifyBody"></p></section>
+      <section><h3 data-t="guideOrganizeTitle"></h3><p data-t="guideOrganizeBody"></p></section>
+      <section><h3 data-t="guideCompareTitle"></h3><p data-t="guideCompareBody"></p></section>
+      <section><h3 data-t="guideAskTitle"></h3><p data-t="guideAskBody"></p></section>
+      <section><h3 data-t="guideAuditTitle"></h3><p data-t="guideAuditBody"></p></section>
+      <section><h3 data-t="guideAdvancedTitle"></h3><p data-t="guideAdvancedBody"></p></section>
+      <section><h3 data-t="guideFinishTitle"></h3><p data-t="guideFinishBody"></p></section>
+    </div>
+  </dialog>
   <main>
     <section id="login" class="panel narrow">
       <h2 data-t="login">Workspace access</h2>
@@ -47,15 +65,6 @@
         <button type="button" class="secondary auxiliary-nav" data-jump="policies-title"><svg class="nav-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 5-4 8-8 10-4-2-8-5-8-10V6zM9 12l2 2 4-4"/></svg><span data-t="policiesTitle"></span></button>
         <button type="button" class="secondary auxiliary-nav" id="all-sections"><svg class="nav-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16M4 12h16M4 19h16"/></svg><span data-t="allSections">All sections</span></button>
       </nav>
-      <div id="operator-flow" class="operator-flow" hidden>
-        <span class="sub" data-t="workflowNext">Workflow</span>
-        <button type="button" class="secondary" data-go="explore-title"><span class="step-number">1</span><span data-t="explore"></span></button>
-        <span class="step-arrow" aria-hidden="true">›</span>
-        <button type="button" class="secondary" data-go="taxonomy-title"><span class="step-number">2</span><span data-t="workflowClassify"></span></button>
-        <span class="step-arrow" aria-hidden="true">›</span>
-        <button type="button" class="secondary" data-go="plan-title"><span class="step-number">3</span><span data-t="workflowPlan"></span></button>
-        <p id="workflow-status" class="sub" role="status"></p>
-      </div>
       <section class="panel" id="inventory-panel">
         <div class="heading">
           <h2 id="overview-title" tabindex="-1" data-t="overview">Inventory overview</h2>
@@ -94,9 +103,9 @@
       <section class="panel">
         <div class="heading"><h2 id="explore-title" tabindex="-1" data-t="explore">Explore</h2>
           <div class="actions explore-modes">
-            <button type="button" id="outline-mode" class="secondary" aria-pressed="false" data-t="mapOutline">Tree</button>
-            <button type="button" id="map-mode" class="secondary" aria-pressed="true" data-t="mapVisual">Visual map</button>
-            <button type="button" id="list-mode" class="secondary" aria-pressed="false" data-t="mapList">File list</button>
+            <button type="button" id="outline-mode" class="secondary" aria-pressed="true" data-t="mapOutline">Tree</button>
+            <button type="button" id="map-mode" class="secondary" aria-pressed="false" data-t="mapVisual">Visual map</button>
+            <button type="button" id="list-mode" class="secondary icon-button table-mode" aria-pressed="false" title="Table view"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 14h18M9 4v16"/></svg><span class="sr-only" data-t="tableView">Table view</span></button>
           </div>
         </div>
         <div class="toolbar">
@@ -127,11 +136,12 @@
         <p id="format-capabilities" class="sub"></p>
         </details>
         </div>
-        <div class="explore-layout" id="explore-layout" data-inspector-size="normal">
+        <div class="explore-layout" id="explore-layout" data-inspector-width="30">
           <div class="explore-main">
             <div id="map-panel">
               <div class="map-tools">
-                <strong id="map-view-title" data-t="mapVisual">Visual map</strong>
+                <div class="map-heading"><strong id="map-view-title" data-t="mapOutline">File tree</strong><div class="help-tip"><button type="button" class="secondary help-trigger" aria-expanded="false" aria-controls="help-1" data-help-label="mapHelp">?</button><div class="help-content" id="help-1" hidden><p class="sub" data-t="mapHint">Expand folders and select a document to inspect. Connectors are containment only; colors distinguish branches, not risk. Historical inventory, not live coverage.</p>
+              <p class="sub map-navigation-hint" data-t="mapNavigationHint">Drag the background to pan, or use scrollbars and keyboard scrolling. Ctrl + wheel changes map zoom.</p></div></div></div>
                 <span id="map-count" class="sub" role="status"></span>
                 <button type="button" id="map-smaller" class="secondary" data-t="mapSmaller">Smaller</button>
                 <button type="button" id="map-larger" class="secondary" data-t="mapLarger">Larger</button>
@@ -139,15 +149,9 @@
                 <input type="range" id="map-zoom" min="50" max="150" step="5" value="100">
                 <output id="map-zoom-value" for="map-zoom">100%</output>
                 <button type="button" id="map-reset" class="secondary" data-t="mapReset">Reset size</button>
-                <div class="inspector-width-tools">
-                  <label for="inspector-width" data-t="inspectorWidth">Inspector width</label>
-                  <input type="range" id="inspector-width" min="0" max="4" step="1" value="2" aria-valuetext="Standard">
-                  <button type="button" id="inspector-reset" class="secondary" data-t="inspectorReset">Reset width</button>
-                  <button type="button" id="map-expand" class="secondary" aria-pressed="false" data-t="mapExpand">Expand map</button>
-                </div>
+                <button type="button" id="map-expand" class="secondary icon-button" aria-pressed="false"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5M3 3l6 6m12-6-6 6M3 21l6-6m12 6-6-6"/></svg><span class="sr-only" data-t="mapExpand">Expand map</span></button>
               </div>
-              <details class="context-help operator-help"><summary data-t="mapHelp">Map help</summary><p class="sub" data-t="mapHint">Expand folders and select a document to inspect. Connectors are containment only; colors distinguish branches, not risk. Historical inventory, not live coverage.</p>
-              <p class="sub map-navigation-hint" data-t="mapNavigationHint">Drag the background to pan, or use scrollbars and keyboard scrolling. Ctrl + wheel changes map zoom.</p></details>
+              
               <div id="map-canvas" class="map-canvas" data-zoom="100" tabindex="0" role="region" aria-label="Visual document map">
                 <div id="map-tree"></div>
               </div>
@@ -161,6 +165,7 @@
               <button id="more" class="secondary" data-t="more" hidden>Load more</button>
             </div>
           </div>
+          <div id="inspector-divider" role="separator" aria-orientation="vertical" aria-controls="explore-inspector" aria-valuemin="22" aria-valuemax="48" aria-valuenow="30" tabindex="0"></div>
           <aside id="explore-inspector" aria-labelledby="inspector-title">
             <div id="map-selection" class="inspector-card">
               <h3 id="inspector-title" data-t="mapInspector">Document inspector</h3>
@@ -250,7 +255,7 @@
       <section class="panel">
         <div class="heading"><h2 id="taxonomy-title" tabindex="-1" data-t="taxonomyTitle">Taxonomy revisions</h2>
           <button id="taxonomy-load" type="button" data-t="taxonomyLoad">Load taxonomy</button></div>
-        <details class="context-help operator-help"><summary data-t="workflowDetails">How it works</summary><p class="sub" data-t="taxonomyHint">Historical metadata and operator preferences only. No classification of content, placement or write authorization.</p></details>
+        <div class="help-tip"><button type="button" class="secondary help-trigger" aria-expanded="false" aria-controls="help-2" data-help-label="workflowDetails">?</button><div class="help-content" id="help-2" hidden><p class="sub" data-t="taxonomyHint">Historical metadata and operator preferences only. No classification of content, placement or write authorization.</p></div></div>
         <div class="start-guidance" data-start-for="taxonomy-panel"><p data-t="taxonomyStartHint">Load taxonomy to define categories and naming preferences before drafting a plan.</p></div>
         <div id="taxonomy-panel" hidden>
           <p id="taxonomy-current" role="status"></p>
@@ -308,7 +313,7 @@
       <section class="panel">
         <div class="heading"><h2 id="plan-title" tabindex="-1" data-t="planTitle">Reorganization draft</h2>
           <button type="button" id="plan-load" data-t="planLoad">Load plan</button></div>
-        <p class="plan-safety-note" data-t="workflowBlocked">Draft only. No file moves are authorized.</p><details class="context-help operator-help"><summary data-t="workflowDetails">How it works</summary><p class="sub" data-t="planHint">Historical candidates only. Compare affected files, keep files in place, and save an immutable blocked draft. No operation is approved or executable.</p></details>
+        <p class="plan-safety-note" data-t="workflowBlocked">Draft only. No file moves are authorized.</p><div class="help-tip"><button type="button" class="secondary help-trigger" aria-expanded="false" aria-controls="help-3" data-help-label="workflowDetails">?</button><div class="help-content" id="help-3" hidden><p class="sub" data-t="planHint">Historical candidates only. Compare affected files, keep files in place, and save an immutable blocked draft. No operation is approved or executable.</p></div></div>
         <div class="start-guidance" data-start-for="plan-panel"><p data-t="planStartHint">Load the plan to assign categories to folders, preview changes and compare structures.</p></div>
         <div id="plan-panel" hidden>
           <p id="plan-status" role="status"></p><details class="technical-detail" open><summary data-t="workflowTechnical">Technical details</summary><p id="plan-binding" class="path"></p></details>
@@ -389,7 +394,7 @@
       </section>
       <section class="panel">
         <div class="heading"><h2 id="ask-title" tabindex="-1" data-t="askTitle">Model-free query console</h2><span class="ask-mode" data-t="askLocalMode">Local · no model</span></div>
-        <details class="context-help operator-help"><summary data-t="workflowDetails">How it works</summary><p class="sub" data-t="askHint">Use supported commands or listed questions: summary, extensions, largest files, folders, naming patterns, search: TERM, files with extension: .txt, files in category: records, unclassified files, classification suggestions, reference classification suggestions, context. Category queries require a current approved taxonomy. No model or document content read. Results are historical, scoped metadata, not live access verification.</p></details>
+        <div class="help-tip"><button type="button" class="secondary help-trigger" aria-expanded="false" aria-controls="help-4" data-help-label="workflowDetails">?</button><div class="help-content" id="help-4" hidden><p class="sub" data-t="askHint">Use supported commands or listed questions: summary, extensions, largest files, folders, naming patterns, search: TERM, files with extension: .txt, files in category: records, unclassified files, classification suggestions, reference classification suggestions, context. Category queries require a current approved taxonomy. No model or document content read. Results are historical, scoped metadata, not live access verification.</p></div></div>
         <div class="ask-workspace">
           <aside class="ask-sidebar">
             <div class="heading"><h3 data-t="askRecent">Recent questions</h3><button type="button" class="secondary" id="ask-reset" data-t="askNew">New conversation</button></div>

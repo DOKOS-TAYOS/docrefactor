@@ -328,18 +328,18 @@ def create_app(config_path: Path, token: str, port: int = 8765) -> ASGIApp:
     @app.get("/api/tree")
     def tree(
         request: Request, root: int = 0, parent: str = ".", after: str = "",
-        limit: int = 100, scan_id: str | None = None,
+        limit: int = 100, scan_id: str | None = None, summaries: bool = False,
     ) -> dict[str, object]:
         sessions.authenticate(request)
-        return page(config(), root, parent=parent, after=after, limit=limit, scan_id=scan_id)
+        return page(config(), root, parent=parent, after=after, limit=limit, scan_id=scan_id, summaries=summaries)
 
     @app.get("/api/search")
     def search(
         request: Request, term: str, root: int = 0, after: str = "",
-        limit: int = 100, scan_id: str | None = None,
+        limit: int = 100, scan_id: str | None = None, summaries: bool = False,
     ) -> dict[str, object]:
         sessions.authenticate(request)
-        return page(config(), root, term=term, after=after, limit=limit, scan_id=scan_id)
+        return page(config(), root, term=term, after=after, limit=limit, scan_id=scan_id, summaries=summaries)
 
     @app.get("/api/jobs")
     def jobs(request: Request) -> dict[str, object]:

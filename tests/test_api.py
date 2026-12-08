@@ -113,6 +113,55 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.request("/api/logout", "POST", {})[0], 200)
         self.assertEqual(self.request("/api/config")[0], 401)
 
+    def test_recorded_tree_summaries_are_scoped_bounded_and_literal(self) -> None:
+        from unittest.mock import patch
+
+        from docrefactor.demo import FIXTURE
+
+        root = self.workspace / "copy"
+        for name, content in (("literal_%/deep/a.txt", b"abc"),
+                              ("literal_X/other.txt", b"outside"),
+                              ("literal_%0/no.txt", b"outside")):
+            target = root / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(content)
+        self.assertEqual(self.request("/api/tree?summaries=true")[0], 401)
+        self.login()
+        self.assertEqual(self.request("/api/scan", "POST", {})[0], 200)
+
+        def rows(path: str) -> dict:
+            status, _, body = self.request(path)
+            self.assertEqual(status, 200, body)
+            return {item["relative_path"]: item for item in json.loads(body)["items"]}
+
+        plain = rows("/api/tree")
+        self.assertNotIn("descendant_summary", plain["engineering"])
+        tree = rows("/api/tree?summaries=true")
+        expected_bytes = sum(len(data.encode("utf-8")) for name, data in FIXTURE.items()
+                             if name.startswith("engineering/"))
+        self.assertEqual(tree["engineering"]["descendant_summary"], {
+            "files": 4, "directories": 2, "logical_bytes": str(expected_bytes),
+            "max_depth": 2, "complete": True, "bytes_complete": True,
+        })
+        self.assertEqual(tree["empty"]["descendant_summary"], {
+            "files": 0, "directories": 0, "logical_bytes": "0",
+            "max_depth": 0, "complete": True, "bytes_complete": True,
+        })
+        literal = tree["literal_%"]["descendant_summary"]
+        self.assertEqual((literal["files"], literal["directories"], literal["logical_bytes"],
+                          literal["max_depth"]), (1, 1, "3", 2))
+        note = rows("/api/search?term=notes.md&summaries=true")["engineering/project-a/notes.md"]
+        self.assertEqual(note["logical_bytes"], str(len(FIXTURE[note["relative_path"]].encode("utf-8"))))
+        with patch("docrefactor.query.SUMMARY_DIRECTORY_BUDGET", 1):
+            partial = rows("/api/tree?summaries=true")["engineering"]["descendant_summary"]
+            self.assertFalse(partial["complete"])
+            self.assertFalse(partial["bytes_complete"])
+            self.assertLessEqual(partial["files"] + partial["directories"], 1)
+        with patch("docrefactor.query.SUMMARY_PAGE_BUDGET", 1):
+            limited = rows("/api/tree?summaries=true")
+            self.assertIsNone(limited["engineering"]["descendant_summary"])
+        self.assertEqual(self.request("/api/tree?root=1&summaries=true")[0], 409)
+
     def test_duplicate_confirmation_and_no_write_endpoint(self) -> None:
         self.login()
         status, _, inventory = self.request("/api/scan", "POST", {})
