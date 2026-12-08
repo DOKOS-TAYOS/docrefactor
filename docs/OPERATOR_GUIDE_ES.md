@@ -68,7 +68,7 @@ Completa este recorrido, sin necesidad de tomar capturas salvo para ilustrar un 
 | 3 | Analiza `notes.md`, pulsa Guardar o revisar evidencia y confirma Registrar observación; consulta dependencias y permisos. |
 | 4 | Pulsa Clasificar en el flujo superior; introduce extensión `.md` y categoría `records`, añade la regla, previsualiza y aprueba. Pulsa Siguiente: elegir carpetas de destino. Elige categoría `records` y carpeta `empty`, y pulsa Asignar carpeta. |
 | 5 | Pulsa Previsualizar borrador, cambia el nombre candidato a `notes-reviewed.md`, vuelve a previsualizar y guarda el borrador bloqueado. |
-| 6 | Comparar árboles actual/propuesto y ejecutar la inspección confirmada; comprobar que no existe ninguna operación ejecutable. |
+| 6 | Pulsa Comparar árboles guardados. Despliega `engineering/project-a` en el árbol actual y `empty` en el propuesto. Selecciona `notes.md` o `notes-reviewed.md` para comprobar la correspondencia; cambia al mapa visual si lo deseas. Ejecuta la inspección confirmada y comprueba que no existe ninguna operación ejecutable. |
 | 7 | Probar una consulta local, la navegación con teclado y cerrar sesión. |
 
 Cuando termines, detén el servidor con Ctrl+C. Desde el mismo checkout ejecuta (sustituye HUELLA por el valor hexadecimal conservado):
@@ -159,3 +159,5 @@ En la consola, Revisión de clasificación ofrece accesos directos a archivos si
 ### Reevaluación L1: recorrido guiado (revisión 2.37)
 
 El operador de la revisión anterior no pudo descubrir cómo continuar a partir del paso 3. La navegación principal ahora separa Explorar, Clasificar, Organizar y Consultar; las acciones técnicas secundarias tienen iconos con nombres accesibles y ayuda. Los editores de reglas y destinos ofrecen campos y selectores, con el texto avanzado disponible bajo demanda. La clasificación y el borrador siguen siendo históricos, con previsualización y confirmación exactas; no hay movimiento autorizado. Los cambios requieren CI y nueva prueba independiente. No vuelvas a usar una demo ya alterada para comparar con la huella de otra sesión.
+
+La comparación de borradores guardados abre dos árboles independientes y permite desplegar sus ramas, con la misma identidad resaltada si ambos archivos son visibles. El mapa por niveles y la búsqueda compartida siguen disponibles. Las rutas propuestas son hipotéticas, no movimientos ejecutados. Validación CI de este incremento y reevaluación independiente pendientes.
