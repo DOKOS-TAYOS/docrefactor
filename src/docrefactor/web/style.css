@@ -519,3 +519,8 @@ header{padding:9px 16px}
 .technical-tip .help-content{overflow-wrap:anywhere;max-height:12rem;overflow:auto}
 .technical-tip .help-content p{margin:.3rem 0}
 @media(max-width:650px){.plan-tree-heading{display:block}.plan-status-line{display:block}}
+.status-with-help{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap}
+.status-with-help p{margin:.25rem 0}
+.plan-tree-item .plan-map-flag::before,.plan-map-node .plan-map-flag::before{content:"";display:inline-block;width:.65rem;height:.65rem;border-radius:2px;background:var(--selected-border);margin-inline-end:.35rem}
+.plan-tree-item .plan-map-flag.collision::before,.plan-map-node .plan-map-flag.collision::before{background:var(--warning-ink)}
+.plan-status-line>.technical-tip,.status-with-help>.technical-tip{margin:0}
