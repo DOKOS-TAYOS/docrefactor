@@ -83,14 +83,45 @@ def set_audit(value: int) -> None:
     require(audit_setting() == value, "audit_setting_changed")
 
 
-def log_bounds() -> tuple[int, int]:
+def oldest_record() -> int:
     text = system_command("wevtutil", "gli", "Security")
     oldest = re.search(r"(?mi)^\s*oldestRecordNumber:\s*(\d+)\s*$", text)
     count = re.search(r"(?mi)^\s*numberOfLogRecords:\s*(\d+)\s*$", text)
-    require(oldest is not None and count is not None and int(count[1]) > 0,
-            "audit_log_bounds_unconfirmed")
-    start = int(oldest[1])
-    return start, start + int(count[1]) - 1
+    require(oldest is not None and count is not None
+            and int(oldest[1]) > 0 and int(count[1]) > 0, "audit_log_bounds_unconfirmed")
+    return int(oldest[1])
+
+
+def parse_log_anchor(report: str) -> tuple[int, int, int]:
+    match = re.fullmatch(r"([0-9]{1,20}),([0-9]{1,19}),([0-9]{1,5})", report.strip())
+    require(match is not None, "audit_log_anchor_invalid")
+    record, ticks, event_id = (int(value) for value in match.groups())
+    require(0 < record < 2**64 and 0 < ticks <= 3155378975999999999
+            and 0 <= event_id <= 65535, "audit_log_anchor_invalid")
+    return record, ticks, event_id
+
+
+def log_anchor(record: int | None = None) -> tuple[int, int, int]:
+    # The number of retained records is not a reliable last-record ID.
+    # Get only system metadata, never render the unrelated event message,
+    # account identifiers, or payload. No query accepts caller-supplied text.
+    require(record is None or 0 < record < 2**64, "audit_log_anchor_invalid")
+    filter_arg = "" if record is None else f" -FilterXPath '*[System[EventRecordID={record}]]'"
+    command = ("$ErrorActionPreference='Stop'; "
+               "$event=Get-WinEvent -LogName Security -MaxEvents 1" + filter_arg
+               + "; if ($null -eq $event.RecordId -or $null -eq $event.TimeCreated) "
+               "{ throw 'audit_log_anchor_invalid' }; "
+               "'{0},{1},{2}' -f $event.RecordId,$event.TimeCreated.ToUniversalTime().Ticks,$event.Id")
+    result = parse_log_anchor(system_command("WindowsPowerShell/v1.0/powershell",
+                                             "-NoLogo", "-NoProfile", "-NonInteractive",
+                                             "-Command", command))
+    require(record is None or result[0] == record, "audit_log_anchor_invalid")
+    return result
+
+
+def require_same_anchor(anchor: tuple[int, int, int]) -> None:
+    require(oldest_record() <= anchor[0] and log_anchor(anchor[0]) == anchor,
+            "audit_log_anchor_lost_or_changed")
 
 
 def parse_event_id(report: str, after: int, events: tuple[int, ...],
@@ -199,7 +230,9 @@ class Observer:
         try:
             if self.prior != 3:
                 set_audit(3)
-            _, self.start_record = log_bounds()
+            self.anchor = log_anchor()
+            self.start_record = self.anchor[0]
+            require_same_anchor(self.anchor)
         except BaseException:
             if self.prior != 3:
                 set_audit(self.prior)
@@ -289,17 +322,15 @@ class Observer:
             else:
                 raise RuntimeError("audit_connection_control_missing")
             require(has_event(self.start_record, (5158,), (pid,)), "audit_bind_control_missing")
-        oldest, latest = log_bounds()
-        require(oldest <= self.start_record + 1 and latest > self.start_record,
-                "audit_log_rolled_or_unavailable")
+        require_same_anchor(self.anchor)
         require_loss_free(self.start_record)
         pids = sorted(self.pids)
         for offset in range(0, len(pids), 3):
             require(not has_event(self.start_record, EVENTS, tuple(pids[offset:offset + 3])),
                     "worker_network_event_observed")
-        require(audit_setting() == 3 and log_bounds()[0] <= self.start_record + 1,
-                "audit_window_changed")
+        require(audit_setting() == 3, "audit_window_changed")
         require_loss_free(self.start_record)
+        require_same_anchor(self.anchor)
         print("L2b Windows independent command lines and process accounting verified: " + str(len(pids)))
         print("L2b Windows independent WFP connection observation calibrated; no worker events observed")
 
