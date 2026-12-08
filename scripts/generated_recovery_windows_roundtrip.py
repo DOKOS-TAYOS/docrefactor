@@ -1,7 +1,8 @@
 """Multi-file Windows generated-only recovery, never a product writer.
 
 External controller creates fixed fictional data and holds source locks.
-The non-elevated worker writes only new private destinations. The independent
+The non-elevated worker writes only new private destinations in L2. L3 adds
+one separately approved generated-only move and inverse. The independent
 completion anchor and persisted manifest suffice after the source disappears.
 """
 from __future__ import annotations
@@ -20,7 +21,7 @@ from contextlib import ExitStack, contextmanager
 from collections.abc import Callable, Iterator, Mapping
 from unittest.mock import patch
 
-from docrefactor import plans
+from docrefactor import local_rehearsal as rehearsal, plans
 from docrefactor.core import AuditError, Config
 from docrefactor.demo import FIXTURE
 from docrefactor.local_rehearsal import OLD, NEW, _save_fixed_plan
@@ -189,10 +190,13 @@ def empty_sacl_observation(native: Native, handle: int) -> tuple[str, int, bool]
 
 
 def observe_fixture_sacl(native: Native, workspace: Path, tree: str, relative: str,
-                         ordinary: int) -> tuple[str, int, bool]:
+                         ordinary: int, *, links: int = 1) -> tuple[str, int, bool]:
     """Independent controller only: exact regular files in its fixed fixture."""
     fixed_workspace(workspace)
-    require(tree in {"source", "source-offline", "restore"} and relative in fixture(),
+    operation_name = l3_profile() and tree == "source" and relative in {OLD, NEW}
+    require(tree in {"source", "source-offline", "restore"}
+            and (relative in fixture() or operation_name)
+            and (links == 1 or (links == 2 and operation_name)),
             "sacl_verifier_scope_invalid")
     path = workspace / tree / relative
     expected_identity = identity(native, ordinary)
@@ -201,7 +205,7 @@ def observe_fixture_sacl(native: Native, workspace: Path, tree: str, relative: s
         # Open the minimum security handle while privileged; drop the
         # privilege before querying or any subsequent worker launch.
         with controller_security_privilege(native):
-            handle = native.handle(stack, path, READ_CONTROL | 0x01000000, SHARE_READ)
+            handle = native.handle(stack, path, READ_CONTROL | 0x01000000, SHARE_READ, links=links)
         require(identity(native, handle) == expected_identity, "sacl_verifier_identity_changed")
         result = empty_sacl_observation(native, handle)
         require(identity(native, handle) == expected_identity
@@ -456,8 +460,7 @@ def tree_dirs(native: Native, stack: ExitStack, root: Path, volume: int,
         require(identity(native, handle)[0] == volume, "directory_volume_changed")
         dirs[prefix] = handle
         children = {item.split("/")[0] for item in remaining}
-        if prefix == "" and replica_empty_target:
-            require("empty" not in children, "replica_target_invalid")
+        if prefix == "" and replica_empty_target and "empty" not in children:
             children.add("empty")
             visit(path / "empty", "empty", set())
         require({child.name for child in path.iterdir()} == children, "fixture_selection_changed")
@@ -960,17 +963,29 @@ def check_replica_recovery(native: Native, workspace: Path, anchor: str, approva
     print("L3 Windows exact selected replica, immutable blocked plan, native backup and distinct restore bound")
 
 
-def operation_binding(native: Native, workspace: Path, anchor: str, sid: str, *,
-                      readonly: bool) -> str:
-    """Bind the exact readonly fixture to the minimal two-parent transition.
+OPERATION_JOURNAL = "replica-operation.jsonl"
 
-    This gate performs no file move. Keep L2's source_context unchanged and
-    never admit general paths. The actual restricted token opens the exact
-    native directory and file rights required for the proposed operation.
-    """
+
+def operation_state(native: Native, workspace: Path, anchor: str, sid: str, *,
+                    readonly: bool, journal_allowed: bool = False) -> tuple[dict, tuple[bool, bool]]:
+    """Bind the same native recovery to the observed exact fixed name state."""
     require(l3_profile(), "replica_profile_required")
-    require({p.name for p in workspace.iterdir()} == {"source", "planning", "backup", "restore"},
+    fixed_workspace(workspace)
+    require(workspace.name.startswith("docrefactor-l2b-win-l3-"), "operation_workspace_changed")
+    names = {p.name for p in workspace.iterdir()}
+    expected_names = {"source", "planning", "backup", "restore"}
+    require(names == expected_names or (journal_allowed and names == expected_names | {OPERATION_JOURNAL}),
             "operation_workspace_changed")
+    replica = workspace / "source"
+    old, new = rehearsal._exists(replica / OLD), rehearsal._exists(replica / NEW)
+    require((old or new) and (not readonly or (old and not new)), "operation_name_conflict")
+    baseline = rehearsal._tree(replica, moved=not old, both=old and new)
+    if new:
+        moved = baseline.pop(NEW)
+        require(not old or baseline[OLD] == moved, "operation_alias_conflict")
+        baseline[OLD] = moved
+    live = {path: NEW if path == OLD and not old else path for path in fixture()}
+    paths = set(live.values()) | ({NEW} if old and new else set())
     scope, plan = replica_plan_binding(native, workspace, sid)
     with ExitStack() as stack:
         parent = native.handle(stack, workspace, READ_CONTROL, directory=True)
@@ -987,7 +1002,7 @@ def operation_binding(native: Native, workspace: Path, anchor: str, sid: str, *,
         # sharing, as in the verified L2 restore namespace witness. This
         # does not block add-file/delete-child operations inside the two
         # selected parents, nor change their effective DACLs.
-        dirs = tree_dirs(native, stack, source, parent_id[0], set(fixture()),
+        dirs = tree_dirs(native, stack, source, parent_id[0], paths,
                          replica_empty_target=True, pin_namespace=not readonly)
         bindings = dict(manifest.bindings)
         dir_ids = {relative: identity(native, handle) for relative, handle in dirs.items()}
@@ -1039,8 +1054,9 @@ def operation_binding(native: Native, workspace: Path, anchor: str, sid: str, *,
         require(set(entries) == set(fixture()), "operation_fixture_selection_changed")
         recorded_metadata = {item["path"]: item["metadata"] for item in record["files"]}
         for path, (data, created, modified) in fixture().items():
-            location = source / path
-            handle = native.handle(stack, location, READ, SHARE_ALL)
+            location = source / live[path]
+            links = 2 if path == OLD and old and new else 1
+            handle = native.handle(stack, location, READ, SHARE_ALL, links=links)
             native.require_dacl(handle, readonly_dacl(sid))
             native.streams(location, len(data))
             actual = revision(native, handle)
@@ -1052,33 +1068,157 @@ def operation_binding(native: Native, workspace: Path, anchor: str, sid: str, *,
             meta[path] = metadata(native, handle)
             require(meta[path] == recorded_metadata[path],
                     "operation_source_metadata_changed")
+        if old and new:
+            alias = native.handle(stack, source / NEW, READ, SHARE_ALL, links=2)
+            native.streams(source / NEW, len(fixture()[OLD][0]))
+            require(identity(native, alias) == identity(native, sources[OLD])
+                    and revision(native, alias) == entries[OLD].source_revision, "operation_alias_conflict")
+            native.compare_fixture(alias, source / NEW, *fixture()[OLD])
         if not readonly:
-            # Opening DELETE is non-mutating and exercises the actual
-            # file/parent authorization under the worker's restricted token.
-            moving = native.handle(stack, source / OLD, READ_CONTROL | 0x10000, SHARE_ALL)
-            require(identity(native, moving) == identity(native, sources[OLD]),
-                    "operation_source_identity_changed")
-            for access in (WRITE, WRITE_DAC, 0x80000):
-                denied = native.create_file(str(source / OLD), access, SHARE_ALL, None,
-                                            OPEN_EXISTING, OPEN_REPARSE, None)
-                if denied not in (None, INVALID):
-                    native.close(denied)
-                    raise RuntimeError("operation_excess_file_rights")
-                require(c.get_last_error() == 5, "operation_file_denial_unconfirmed")
+            for relative in ({OLD, NEW} if old and new else {live[OLD]}):
+                moving = native.handle(stack, source / relative, READ_CONTROL | 0x10000,
+                                       SHARE_ALL, links=2 if old and new else 1)
+                require(identity(native, moving) == identity(native, sources[OLD]),
+                        "operation_source_identity_changed")
+                for access in (WRITE, WRITE_DAC, 0x80000):
+                    denied = native.create_file(str(source / relative), access, SHARE_ALL, None,
+                                                OPEN_EXISTING, OPEN_REPARSE, None)
+                    if denied not in (None, INVALID):
+                        native.close(denied)
+                        raise RuntimeError("operation_excess_file_rights")
+                    require(c.get_last_error() == 5, "operation_file_denial_unconfirmed")
         verify_replica_restored(native, workspace, stack, sid, anchor, approved_restore,
                                 manifest, sources, backups, record, meta)
-        require(not os.path.lexists(source / NEW), "operation_target_exists")
+        after = rehearsal._tree(replica, moved=not old, both=old and new)
+        require(after == ({**baseline, NEW: baseline[OLD]} if old and new else
+                          ({p: v for p, v in {**baseline, NEW: baseline[OLD]}.items()
+                            if p != OLD} if new else baseline)), "operation_tree_changed")
         # No general reference analysis: the five known fixture strings
         # are the complete dependency closure for this fixed experiment.
-        return digest({"version": 1, "profile": "fixed-windows-replica-parent-transition",
+        return {"version": 2, "profile": "fixed-windows-replica-move-inverse",
                        "workspace": parent_id, "scope": scope, "plan_revision": plan,
                        "principal": bindings["principal"], "manifest": manifest.digest,
                        "backup_anchor": anchor, "restore_approval": approved_restore,
                        "source": OLD, "target": NEW, "fixture": digest(FIXTURE),
                        "directories": dir_ids, "directory_security": directory_security,
-                       "files": observed,
+                       "files": observed, "baseline": {p: list(v) for p, v in baseline.items()},
                        "expected_transition": digest([readonly_dacl(sid, directory=True),
-                                                       operation_dacl(sid), sorted(OPERATION_PARENTS)])})
+                                                       operation_dacl(sid), sorted(OPERATION_PARENTS)])}, (old, new)
+
+
+def operation_binding(native: Native, workspace: Path, anchor: str, sid: str, *,
+                      readonly: bool, journal_allowed: bool = False) -> str:
+    binding, state = operation_state(native, workspace, anchor, sid, readonly=readonly,
+                                     journal_allowed=journal_allowed)
+    require(state == (True, False), "operation_name_conflict")
+    return digest(binding)
+
+
+def pin_operation_namespace(native: Native, stack: ExitStack, workspace: Path, sid: str) -> None:
+    root = native.handle(stack, workspace, READ, SHARE_NO_DELETE, directory=True)
+    native.require_dacl(root, private_dacl(sid))
+    source = workspace / "source"
+    for relative in sorted(rehearsal._fixture_directories()):
+        handle = native.handle(stack, source / relative, READ, SHARE_NO_DELETE, directory=True)
+        require(identity(native, handle)[0] == identity(native, root)[0], "operation_parent_identity_changed")
+        native.require_dacl(handle, operation_dacl(sid) if relative in OPERATION_PARENTS
+                            else readonly_dacl(sid, directory=True))
+    for relative in sorted(set(fixture()) - {OLD}):
+        location = source / relative
+        handle = native.handle(stack, location, READ, SHARE_READ)
+        native.require_dacl(handle, readonly_dacl(sid))
+        native.compare_fixture(handle, location, *fixture()[relative])
+        denied = native.create_file(str(location), 0x10000, SHARE_ALL, None, OPEN_EXISTING,
+                                    OPEN_REPARSE, None)
+        if denied not in (None, INVALID):
+            native.close(denied)
+            raise RuntimeError("operation_unselected_file_delete_allowed")
+        require(c.get_last_error() in (5, 32), "operation_unselected_file_denial_unconfirmed")
+
+
+def require_operation_state(native: Native, workspace: Path, anchor: str, approval: str, sid: str,
+                            expected: tuple[bool, bool] | None = None,
+                            *, journal_allowed: bool = True) -> tuple[dict, tuple[bool, bool]]:
+    binding, state = operation_state(native, workspace, anchor, sid, readonly=False,
+                                     journal_allowed=journal_allowed)
+    require(digest(binding) == approval, "operation_approval_changed")
+    require(expected is None or state == expected, "operation_name_conflict")
+    return binding, state
+
+
+def replica_operation(native: Native, workspace: Path, anchor: str, approval: str, sid: str, *,
+                      recover: bool = False, interrupt: str | None = None) -> None:
+    """Only the fixed move/inverse; no forward replay after an interrupted intent."""
+    require(interrupt in {None, "source-removed", "inverse-linked"}
+            and (interrupt != "inverse-linked" or recover), "operation_interrupt_invalid")
+    original, target = workspace / "source" / OLD, workspace / "source" / NEW
+    with ExitStack() as pins:
+        pin_operation_namespace(native, pins, workspace, sid)
+        if not recover:
+            require_operation_state(native, workspace, anchor, approval, sid, (True, False),
+                                    journal_allowed=False)
+        with rehearsal._journal(workspace / OPERATION_JOURNAL, create=not recover) as journal:
+            binding, state = require_operation_state(native, workspace, anchor, approval, sid)
+            if recover:
+                events, phases = rehearsal._read_events(journal)
+                require(events[0] == {"phase": "intent", "binding": binding,
+                                      "intent_digest": approval}, "operation_intent_changed")
+                if phases[-1] == "restored":
+                    require(state == (True, False) and interrupt is None, "operation_name_conflict")
+                    print("L3 Windows completed inverse reverified without journal mutation")
+                    return
+                require(interrupt != "inverse-linked" or state == (False, True), "operation_interrupt_invalid")
+                require(os.fstat(journal.fileno()).st_size <= rehearsal.MAX_JOURNAL_BYTES - 4096,
+                        "operation_journal_limit")
+                rehearsal._event(journal, "restart_recovery_started")
+            else:
+                require(state == (True, False), "operation_name_conflict")
+                rehearsal._event(journal, "intent", binding=binding, intent_digest=approval)
+            inode = tuple(binding["baseline"][OLD])
+            security = rehearsal._security_state(original, target)
+            if not recover:
+                require_operation_state(native, workspace, anchor, approval, sid, (True, False))
+                rehearsal._link(original, target, inode, original=original, target=target, security=security)
+                require_operation_state(native, workspace, anchor, approval, sid, (True, True))
+                rehearsal._event(journal, "destination_linked")
+                rehearsal._remove_alias(original, target, inode, original=original, target=target,
+                                        security=security)
+                if interrupt == "source-removed":
+                    os._exit(73)
+                require_operation_state(native, workspace, anchor, approval, sid, (False, True))
+                rehearsal._event(journal, "source_removed")
+                rehearsal._event(journal, "move_verified")
+                print("L3 Windows exact same-volume move and postconditions verified", flush=True)
+
+            def inverse_checkpoint(phase: str) -> None:
+                if phase == "rollback_linked_unrecorded":
+                    require_operation_state(native, workspace, anchor, approval, sid, (True, True))
+                    if interrupt == "inverse-linked":
+                        os._exit(74)
+
+            require_operation_state(native, workspace, anchor, approval, sid)
+            with patch.object(rehearsal, "_checkpoint", side_effect=inverse_checkpoint):
+                rehearsal._restore(original, target, inode, journal, security)
+            require_operation_state(native, workspace, anchor, approval, sid, (True, False))
+            rehearsal._event(journal, "restored", interrupted=recover, move_verified=not recover)
+    print("L3 Windows exact replica inverse and native recovery independently reverified")
+
+
+def observe_operation_state(native: Native, workspace: Path, anchor: str, approval: str, sid: str,
+                            expected: tuple[bool, bool], before: dict, sacls: dict) -> None:
+    require_operation_state(native, workspace, anchor, approval, sid, expected)
+    old, new = expected
+    with ExitStack() as check:
+        for path, values in fixture().items():
+            names = ({OLD, NEW} if old and new else {OLD if old else NEW}) if path == OLD else {path}
+            for relative in names:
+                location = workspace / "source" / relative
+                links = len(names)
+                handle = native.handle(check, location, READ, SHARE_READ, links=links)
+                require(native.compare_fixture(handle, location, *values) == before[path]
+                        and observe_fixture_sacl(native, workspace, "source", relative, handle,
+                                                 links=links) == sacls[path],
+                        "operation_independent_native_mismatch")
 
 
 class NativeCapacityRefusal(Exception):
@@ -1126,7 +1266,8 @@ def worker(native: Native, mode: str, workspace: Path, args: list[str]) -> None:
             "replica_workspace_changed")
     if l3_profile():
         require(mode in {"prepare", "prepare-operation", "replica-plan", "backup", "verify", "restore",
-                         "replica-check", "operation-preflight"},
+                         "replica-check", "operation-preflight", "replica-move", "replica-recover",
+                         "replica-interrupt-move", "replica-interrupt-inverse"},
                 "replica_command_unsupported")
     require(all(len(arg) == 64 and all(ch in "0123456789abcdef" for ch in arg) for arg in args),
             "invalid_approval")
@@ -1143,6 +1284,12 @@ def worker(native: Native, mode: str, workspace: Path, args: list[str]) -> None:
             require(operation_binding(native, workspace, args[0], sid, readonly=False) == args[1],
                     "operation_approval_changed")
             print("L3 Windows exact replica and restricted forward/inverse parent rights verified")
+        elif mode in {"replica-move", "replica-recover", "replica-interrupt-move",
+                      "replica-interrupt-inverse"} and len(args) == 2:
+            replica_operation(native, workspace, args[0], args[1], sid,
+                              recover=mode in {"replica-recover", "replica-interrupt-inverse"},
+                              interrupt={"replica-interrupt-move": "source-removed",
+                                         "replica-interrupt-inverse": "inverse-linked"}.get(mode))
         elif mode == "replica-plan" and not args:
             prepare_replica_plan(native, workspace, sid)
         elif mode == "replica-check" and len(args) == 2:
@@ -1208,7 +1355,10 @@ def worker(native: Native, mode: str, workspace: Path, args: list[str]) -> None:
 
 def prove_replica_recovery(native: Native, workspace: Path, sid: str,
                            run: Callable[..., None], restricted: int,
-                           transition: Mapping[str, int] | None = None) -> None:
+                           transition: Mapping[str, int] | None = None,
+                           operation_case: str | None = None) -> None:
+    require(operation_case in {None, "complete", "interrupted"}
+            and (operation_case is None or transition is not None), "operation_case_invalid")
     # Controller observes exact source identities and SACLs before any worker
     # copies bytes. No new SACL write or privilege assignment is introduced.
     require(l3_profile() and native.observer is not None, "replica_observer_required")
@@ -1255,6 +1405,9 @@ def prove_replica_recovery(native: Native, workspace: Path, sid: str,
         require(set(transition) == OPERATION_PARENTS, "operation_parent_selection_invalid")
         approval = operation_binding(native, workspace, anchor, sid, readonly=True)
         run("operation-preflight", anchor, approval, exit_code=1)
+        if operation_case is not None:
+            run("replica-move", anchor, approval, exit_code=1)
+            require(not (workspace / OPERATION_JOURNAL).exists(), "operation_refusal_created_journal")
         # Reuse the retained exact WRITE_DAC handles opened before sealing.
         # Only the existing SID receives the minimal two-parent permissions,
         # and both DACLs are returned to readonly even on ordinary failure.
@@ -1270,19 +1423,51 @@ def prove_replica_recovery(native: Native, workspace: Path, sid: str,
                 native.require_dacl(handle, operation_dacl(sid))
             run("operation-preflight", anchor, "0" * 64, exit_code=1)
             run("operation-preflight", anchor, approval)
+            if operation_case is not None:
+                with ExitStack() as pins:
+                    pin_operation_namespace(native, pins, workspace, sid)
+                    run("replica-move", anchor, "0" * 64, exit_code=1)
+                    require(not (workspace / OPERATION_JOURNAL).exists(),
+                            "operation_refusal_created_journal")
+                    if operation_case == "complete":
+                        run("replica-move", anchor, approval)
+                    else:
+                        run("replica-interrupt-move", anchor, approval, exit_code=73)
+                        observe_operation_state(native, workspace, anchor, approval, sid,
+                                                (False, True), before, sacls)
+                        run("replica-interrupt-inverse", anchor, approval, exit_code=74)
+                        observe_operation_state(native, workspace, anchor, approval, sid,
+                                                (True, True), before, sacls)
+                        run("replica-recover", anchor, approval)
+                    observe_operation_state(native, workspace, anchor, approval, sid,
+                                            (True, False), before, sacls)
+                    with ExitStack() as check:
+                        fd = native.handle(check, workspace / OPERATION_JOURNAL, READ)
+                        journal_before = read_bytes(native, fd, rehearsal.MAX_JOURNAL_BYTES)
+                    run("replica-recover", anchor, approval)
+                    with ExitStack() as check:
+                        fd = native.handle(check, workspace / OPERATION_JOURNAL, READ)
+                        require(read_bytes(native, fd, rehearsal.MAX_JOURNAL_BYTES) == journal_before,
+                                "operation_terminal_journal_changed")
+                    run("verify", anchor)
         finally:
             for handle in transition.values():
                 native.dacl(handle, readonly_dacl(sid, directory=True))
                 native.require_dacl(handle, readonly_dacl(sid, directory=True))
         run("replica-check", anchor, reviewed)
-        require(operation_binding(native, workspace, anchor, sid, readonly=True) == approval,
+        require(operation_binding(native, workspace, anchor, sid, readonly=True,
+                                  journal_allowed=operation_case is not None) == approval,
                 "operation_approval_changed")
         with ExitStack() as check:
             sources, after, after_meta = source_context(native, workspace, check, sid)
             require(after == manifest and after_meta == meta
                     and observe_source_sacls(native, workspace, sources) == sacls,
                     "operation_source_or_sacl_changed")
-        print("L3 Windows restricted parent transition and readonly restoration verified; no move dispatched")
+        if operation_case is None:
+            print("L3 Windows restricted parent transition and readonly restoration verified; no move dispatched")
+        else:
+            print("L3 Windows fixed move/inverse, full file SACL and idempotent recovery verified: "
+                  + operation_case)
         return
     # Retain both generated trees; a different identical-byte source must
     # not inherit the original source's recovery. The controller alone
@@ -1341,7 +1526,8 @@ def parent(native: Native, capacity_phase: str | None = None) -> None:
                       "restore-namespace-locks", "destination-denied-backup", "destination-denied-restore",
                       "fault-restore-metadata", "boundary", *faults)
         if os.environ.get("DOCREFACTOR_L2_OBSERVE") == "1" and capacity_phase is None:
-            phases += ("replica-recovery", "replica-operation-preflight")
+            phases += ("replica-recovery", "replica-operation-preflight",
+                       "replica-operation-complete", "replica-operation-interrupted")
         if capacity_phase is not None:
             bounded_capacity_root(native, root)
             require(capacity_phase in {"capacity-backup", "capacity-restore"}, "invalid_capacity_phase")
@@ -1350,7 +1536,8 @@ def parent(native: Native, capacity_phase: str | None = None) -> None:
             boundary = phase == "boundary"
             os.environ["DOCREFACTOR_L2_BOUNDARY"] = "1" if boundary else "0"
             os.environ["DOCREFACTOR_L3_REPLICA"] = "1" if phase in {
-                "replica-recovery", "replica-operation-preflight"} else "0"
+                "replica-recovery", "replica-operation-preflight",
+                "replica-operation-complete", "replica-operation-interrupted"} else "0"
             known = fixture()
             with ExitStack() as scenario:
                 prefix = "docrefactor-l2b-win-l3-" if l3_profile() else "docrefactor-l2b-win-"
@@ -1426,7 +1613,7 @@ def parent(native: Native, capacity_phase: str | None = None) -> None:
                     require(not (workspace / "backup").exists(), "unsupported_stream_created_backup")
                     print("L2b Windows additional stream refused before backup")
                     continue
-                if phase == "replica-operation-preflight":
+                if phase.startswith("replica-operation-"):
                     run("prepare-operation")
                     transition = {}
                     for relative in sorted(OPERATION_PARENTS):
@@ -1437,7 +1624,10 @@ def parent(native: Native, capacity_phase: str | None = None) -> None:
                     for handle in transition.values():
                         native.dacl(handle, readonly_dacl(sid, directory=True))
                         native.require_dacl(handle, readonly_dacl(sid, directory=True))
-                    prove_replica_recovery(native, workspace, sid, run, restricted, transition)
+                    operation_case = (None if phase == "replica-operation-preflight"
+                                      else phase.removeprefix("replica-operation-"))
+                    prove_replica_recovery(native, workspace, sid, run, restricted, transition,
+                                           operation_case)
                     continue
                 run("prepare")
                 if phase == "replica-recovery":
