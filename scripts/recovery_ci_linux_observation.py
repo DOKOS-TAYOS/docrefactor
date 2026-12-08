@@ -44,22 +44,38 @@ def trace_calls(raw: str) -> list[str]:
     return calls
 
 
-def verify_trace(raw: str, expected: list[str]) -> int:
+def verify_trace(raw: str, expected: list[str], returncode: int) -> int:
     allowed = [expected]
     if expected[2] in CHILDREN:
         allowed.append([*expected[:2], CHILDREN[expected[2]], *expected[3:]])
-    actual = []
-    for call in trace_calls(raw):
+    actual, pids, exits = [], [], {}
+    for line in raw.splitlines():
+        if not line.strip():
+            continue
+        record = re.fullmatch(r"(?:\[pid\s+)?(\d+)\]?\s+(.*)", line)
+        require(record is not None, "trace_process_identity_missing")
+        pid, call = int(record[1]), record[2].strip()
+        if call.startswith("--- SIG"):
+            continue
+        ended = re.fullmatch(r"\+\+\+ exited with (\d+) \+\+\+", call)
+        if ended or call == "+++ killed by SIGKILL +++":
+            require(pid in pids and pid not in exits, "unexpected_trace_exit")
+            exits[pid] = int(ended[1]) if ended else 137
+            continue
         match = EXEC.fullmatch(call)
         require(match is not None, "unexpected_network_or_exec_trace")
         executable, argv = json.loads(match[1]), json.loads(match[2])
-        require(executable == expected[0], "unexpected_executable")
+        require(executable == expected[0] and pid not in pids, "unexpected_executable")
         require(isinstance(argv, list) and all(isinstance(arg, str) for arg in argv),
                 "invalid_exec_arguments")
         actual.append(argv)
-    require(actual == allowed, "unexpected_exec_arguments")
+        pids.append(pid)
+    require(actual == allowed and set(exits) == set(pids)
+            and exits[pids[0]] == returncode, "unexpected_exec_arguments_or_exit")
+    if len(pids) == 2:
+        require(exits[pids[1]] == (137 if expected[2].startswith("watchdog-") else 1),
+                "unexpected_child_exit")
     return len(actual)
-
 
 def read_private(path: Path) -> str:
     info = path.lstat()
@@ -87,13 +103,16 @@ def main() -> int:
                     "network_observation_control_missing")
             print("L2b Linux independent network syscall observer calibrated")
         elif action == "verify":
+            require(3 <= len(args) <= 5 and args[0].isdigit()
+                    and 0 <= int(args[0]) <= 255, "observer_exit_invalid")
+            returncode, args = int(args[0]), args[1:]
             require(2 <= len(args) <= 4 and MODE.fullmatch(args[0]) is not None
                     and all(DIGEST.fullmatch(arg) for arg in args[2:]),
                     "observer_arguments_invalid")
             workspace = Path(args[1])
             require(workspace.parent == Path(os.environ["RUNNER_TEMP"]).resolve()
                     and workspace.name.startswith("docrefactor-l2b-"), "observer_scope_invalid")
-            verify_trace(raw, [sys.executable, str(SCRIPT), *args])
+            verify_trace(raw, [sys.executable, str(SCRIPT), *args], returncode)
         else:
             raise RuntimeError("observer_arguments_invalid")
         return 0
