@@ -1144,11 +1144,19 @@ def parent(native: Native, capacity_phase: str | None = None) -> None:
                         run("verify", zero, exit_code=1)
                         run("restore", zero, zero, exit_code=1)
                         require(not (workspace / "restore").exists(), "interrupted_restore_created")
-                        run("expire", zero, exit_code=1)
+                        incomplete = workspace / "backup" / "data-00.bin"
+                    with ExitStack() as check:
+                        fd = native.handle(check, incomplete, READ)
+                        before = revision(native, fd), read_bytes(native, fd, 1024 * 1024)
+                    entries = {p.name for p in (workspace / "backup").iterdir()}
+                    run("expire", zero, exit_code=1)
                     run("delete", zero, exit_code=1)
-                    require((workspace / "backup" / "data-00.bin").is_file()
-                            and not (workspace / "backup" / "complete.json").exists(),
-                            "incomplete_retention_changed")
+                    with ExitStack() as check:
+                        fd = native.handle(check, incomplete, READ)
+                        require((revision(native, fd), read_bytes(native, fd, 1024 * 1024)) == before
+                                and {p.name for p in (workspace / "backup").iterdir()} == entries
+                                and not (workspace / "backup" / "complete.json").exists(),
+                                "incomplete_retention_changed")
                     print("L2b Windows incomplete backup refused after abrupt process exit")
                         continue
                     if not boundary:
@@ -1359,6 +1367,7 @@ def parent(native: Native, capacity_phase: str | None = None) -> None:
                     anchor, reviewed)
                 if not boundary:
                     run("restore", anchor, reviewed, exit_code=1)
+                retained_restored = {}
                 with ExitStack() as check:
                     target = workspace / "restore"
                     directories = tree_dirs(native, check, target, expected_record["workspace"][0],
@@ -1377,6 +1386,7 @@ def parent(native: Native, capacity_phase: str | None = None) -> None:
                         dest = workspace / "restore" / path
                         restored_handle = native.handle(check, dest, READ)
                         actual = native.compare_fixture(restored_handle, dest, *value)
+                        retained_restored[path] = actual
                         require(metadata(native, restored_handle) == meta[path], "independent_label_mismatch")
                         before = expected[path]
                         require(actual[0] == before[0] and actual[1:3] != before[1:3]
@@ -1403,7 +1413,7 @@ def parent(native: Native, capacity_phase: str | None = None) -> None:
                                 "retained_restore_record_changed")
                         for path, value in known.items():
                             restored_handle = native.handle(check, target / path, READ)
-                            require(native.compare_fixture(restored_handle, target / path, *value)[3:] == expected[path][3:]
+                            require(native.compare_fixture(restored_handle, target / path, *value) == retained_restored[path]
                                     and metadata(native, restored_handle) == meta[path],
                                     "retained_restore_changed")
                     print("L2b Windows expiration and deletion requests refused; verified copy retained")
@@ -1449,6 +1459,9 @@ def parent(native: Native, capacity_phase: str | None = None) -> None:
                     print("L2b Windows multi-file restore with source absent, exact metadata, integrity-label observation, allocation and refusal checks observed")
                     print("L2b Windows full SACL access denied under restricted worker; "
                           "independent controller evidence only")
+        if native.observer is not None:
+            native.launch(restricted, "loopback-control", workspace,
+                          script=SCRIPT.with_name("recovery_ci_windows_observation.py"))
 
 
 def main() -> int:
