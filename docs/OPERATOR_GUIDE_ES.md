@@ -64,7 +64,7 @@ Completa este recorrido, sin necesidad de tomar capturas salvo para ilustrar un 
 | Paso | Tarea |
 |---|---|
 | 1 | Iniciar sesión, alternar idioma y tema, navegar por las vistas. |
-| 2 | Explora el árbol de archivos desplegable y el mapa visual; busca `notes.md`, revisa el inspector y prueba zoom y desplazamiento en el mapa. |
+| 2 | Explora el árbol de archivos predeterminado; comprueba tamaños, totales registrados y profundidad. Pasa el ratón sobre una fila para ver su ruta relativa completa. Busca `notes.md`, arrastra el divisor del inspector y prueba zoom y desplazamiento en el mapa visual. |
 | 3 | Analiza `notes.md`, pulsa Guardar o revisar evidencia y confirma Registrar observación; consulta dependencias y permisos. |
 | 4 | Pulsa Clasificar en el flujo superior; introduce extensión `.md` y categoría `records`, añade la regla, previsualiza y aprueba. Pulsa Siguiente: elegir carpetas de destino. Elige categoría `records` y carpeta `empty`, y pulsa Asignar carpeta. |
 | 5 | Pulsa Previsualizar borrador, cambia el nombre candidato a `notes-reviewed.md`, vuelve a previsualizar y guarda el borrador bloqueado. |
@@ -161,3 +161,7 @@ En la consola, Revisión de clasificación ofrece accesos directos a archivos si
 El operador de la revisión anterior no pudo descubrir cómo continuar a partir del paso 3. La navegación principal ahora separa Explorar, Clasificar, Organizar y Consultar; las acciones técnicas secundarias tienen iconos con nombres accesibles y ayuda. Los editores de reglas y destinos ofrecen campos y selectores, con el texto avanzado disponible bajo demanda. La clasificación y el borrador siguen siendo históricos, con previsualización y confirmación exactas; no hay movimiento autorizado. Los cambios requieren CI y nueva prueba independiente. No vuelvas a usar una demo ya alterada para comparar con la huella de otra sesión.
 
 La comparación de borradores guardados abre dos árboles independientes y permite desplegar sus ramas, con la misma identidad resaltada si ambos archivos son visibles. El mapa por niveles y la búsqueda compartida siguen disponibles. Las rutas propuestas son hipotéticas, no movimientos ejecutados. Validación CI de este incremento y reevaluación independiente pendientes.
+
+### Reevaluación visual: interfaz compacta (revisión 2.39)
+
+La barra principal tiene una sola navegación con nombres visibles. El icono de sol/luna alterna el tema y el botón Guía abre el recorrido completo dentro de la aplicación. Los botones (?) muestran ayuda al pasar el ratón, enfocarlos o pulsarlos. Explorar abre el árbol; la tabla queda como vista avanzada y el mapa visual mantiene sus controles de zoom. Los totales de carpeta cuentan descendientes registrados (sin incluir la propia carpeta), los bytes lógicos y la profundidad máxima relativa. `≥` indica una cota inferior por el límite de consulta o por tamaños desconocidos; un total no disponible no equivale a cero. No son mediciones en vivo ni cobertura completa del origen. En escritorio arrastra el divisor del inspector; las flechas ajustan su ancho, Inicio/Fin aplican los límites e Intro o doble clic restablece el valor. Los paneles se apilan en ventanas estrechas. Estas instrucciones sustituyen las antiguas referencias al selector de tema y al control de anchura. CI y aceptación independiente de este incremento pendientes.
