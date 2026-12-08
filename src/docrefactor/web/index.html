@@ -259,7 +259,7 @@
         <div class="start-guidance" data-start-for="taxonomy-panel"><p data-t="taxonomyStartHint">Load taxonomy to define categories and naming preferences before drafting a plan.</p></div>
         <div id="taxonomy-panel" hidden>
           <p id="taxonomy-current" role="status"></p>
-          <details class="technical-detail" open><summary data-t="workflowTechnical">Technical details</summary><p id="taxonomy-scope" class="path"></p></details>
+          <div class="help-tip technical-tip"><button type="button" class="secondary help-trigger" aria-expanded="false" aria-controls="technical-help-1" data-help-label="workflowTechnical">?</button><div class="help-content" id="technical-help-1" hidden><strong data-t="workflowTechnical">Technical details</strong><p id="taxonomy-scope" class="path"></p></div></div>
           <form id="taxonomy-form" class="context-form">
             <div class="context-wide guided-editor">
               <h3 data-t="workflowRules">File categories</h3>
@@ -288,7 +288,7 @@
             <p id="taxonomy-summary" role="status"></p>
             <div id="taxonomy-counts" class="metrics"></div>
             <div id="taxonomy-groups"></div>
-            <details class="technical-detail" open><summary data-t="workflowTechnical">Technical details</summary><p id="taxonomy-digest" class="path"></p></details>
+            <div class="help-tip technical-tip"><button type="button" class="secondary help-trigger" aria-expanded="false" aria-controls="technical-help-2" data-help-label="workflowTechnical">?</button><div class="help-content" id="technical-help-2" hidden><strong data-t="workflowTechnical">Technical details</strong><p id="taxonomy-digest" class="path"></p></div></div>
             <button id="taxonomy-approve" type="button" data-t="taxonomyApprove">Approve exact revision</button>
           </div>
           <div class="workflow-continuation"><button type="button" id="taxonomy-to-plan" data-go="plan-title" data-t="continuePlan" disabled>Choose destination folders</button></div>
@@ -316,7 +316,7 @@
         <p class="plan-safety-note" data-t="workflowBlocked">Draft only. No file moves are authorized.</p><div class="help-tip"><button type="button" class="secondary help-trigger" aria-expanded="false" aria-controls="help-3" data-help-label="workflowDetails">?</button><div class="help-content" id="help-3" hidden><p class="sub" data-t="planHint">Historical candidates only. Compare affected files, keep files in place, and save an immutable blocked draft. No operation is approved or executable.</p></div></div>
         <div class="start-guidance" data-start-for="plan-panel"><p data-t="planStartHint">Load the plan to assign categories to folders, preview changes and compare structures.</p></div>
         <div id="plan-panel" hidden>
-          <p id="plan-status" role="status"></p><details class="technical-detail" open><summary data-t="workflowTechnical">Technical details</summary><p id="plan-binding" class="path"></p></details>
+          <div class="plan-status-line"><p id="plan-status" role="status"></p><p id="plan-next-action" class="sub"></p></div><div class="help-tip technical-tip"><button type="button" class="secondary help-trigger" aria-expanded="false" aria-controls="technical-help-3" data-help-label="workflowTechnical">?</button><div class="help-content" id="technical-help-3" hidden><strong data-t="workflowTechnical">Technical details</strong><p id="plan-binding" class="path"></p></div></div>
           <p id="plan-categories" class="sub"></p>
           <form id="plan-form" class="context-form">
             <div class="context-wide guided-editor">
@@ -342,14 +342,14 @@
             <div class="context-wide actions"><button id="plan-preview" data-t="planPreview">Preview draft</button>
               <button type="button" id="plan-save" disabled data-t="planSave">Save exact blocked draft</button></div>
           </form>
-          <details class="technical-detail" open><summary data-t="workflowTechnical">Technical details</summary><p id="plan-digest" class="path"></p></details><div id="plan-summary" class="metrics"></div>
-          <div class="table-wrap" id="plan-comparison"></div>
-          <div class="actions">
+          <div class="help-tip technical-tip"><button type="button" class="secondary help-trigger" aria-expanded="false" aria-controls="technical-help-4" data-help-label="workflowTechnical">?</button><div class="help-content" id="technical-help-4" hidden><strong data-t="workflowTechnical">Technical details</strong><p id="plan-digest" class="path"></p></div></div><div id="plan-summary" class="metrics"></div>
+          <section id="plan-review-section" class="plan-stage" hidden aria-labelledby="plan-review-title"><div class="heading"><h3 id="plan-review-title" data-t="planReviewTitle">Review proposed changes</h3></div><p class="sub" data-t="planReviewExplain"></p><div class="table-wrap" id="plan-comparison"></div></section>
+          <div class="actions plan-review-actions">
             <button type="button" class="secondary" id="plan-tree-open" data-t="planTreeOpen">Compare saved trees</button>
             <button type="button" class="secondary" id="plan-inspect" data-t="planInspect">Inspect live metadata</button>
           </div>
           <div id="plan-tree-panel" hidden>
-            <p class="sub" data-t="planTreeHint">Paired historical trees, including unchanged entries and conflicts. The proposed tree is hypothetical.</p>
+            <div class="heading"><h3 data-t="planCompareTitle">Compare current and proposed structures</h3></div><p class="sub" data-t="planCompareExplain"></p>
             <form id="plan-tree-form" class="rule-form">
               <label><span data-t="search">Search</span><input id="plan-tree-term" maxlength="256" autocomplete="off"></label>
               <button id="plan-tree-search" data-t="search">Search</button>
@@ -366,12 +366,8 @@
                 <button type="button" class="secondary" id="plan-list-mode" aria-pressed="true" data-t="mapOutline">File tree</button>
               </div>
             </div>
-            <p id="plan-tree-help" class="sub"></p>
+            <div class="plan-tree-legend"><span class="plan-legend-item"><span class="plan-legend-mark moved" aria-hidden="true"></span><span data-t="planMoved"></span></span><span class="plan-legend-item"><span class="plan-legend-mark conflict" aria-hidden="true"></span><span data-t="planCollision"></span></span><div class="help-tip"><button type="button" class="secondary help-trigger" aria-expanded="false" aria-controls="plan-tree-help-popover" data-help-label="planCompareTitle">?</button><div class="help-content" id="plan-tree-help-popover" hidden><p id="plan-tree-help" class="sub"></p></div></div></div>
             <p id="plan-outline-status" class="sub" role="status" aria-live="polite"></p>
-            <div class="plan-trees paired-tree-workspace">
-              <div><h3 data-t="planBefore">Current location</h3><div id="plan-tree-before" class="plan-map-surface"></div></div>
-              <div><h3 data-t="planAfter">Proposed location</h3><div id="plan-tree-after" class="plan-map-surface"></div></div>
-            </div>
             <div class="inspector-card plan-map-inspector">
               <h3 data-t="mapInspector">Document inspector</h3>
               <p id="plan-selection-empty" class="sub" data-t="planMapChoose">Select a document in either map.</p>
@@ -384,10 +380,14 @@
                 </div>
               </div>
             </div>
+            <div class="plan-trees paired-tree-workspace">
+              <div><div class="plan-tree-heading"><h3 data-t="planBefore">Current location</h3><small data-t="planRecordedTree"></small></div><div id="plan-tree-before" class="plan-map-surface"></div></div>
+              <div><div class="plan-tree-heading"><h3 data-t="planAfter">Proposed location</h3><small data-t="planHypotheticalTree"></small></div><div id="plan-tree-after" class="plan-map-surface"></div></div>
+            </div>
           </div>
           <div id="plan-inspection-panel" hidden>
             <h3 data-t="planInspect">Inspect live metadata</h3>
-            <p class="path" id="plan-inspection-digest"></p>
+            <div class="help-tip technical-tip"><button type="button" class="secondary help-trigger" aria-expanded="false" aria-controls="inspection-help" data-help-label="workflowTechnical">?</button><div class="help-content" id="inspection-help" hidden><strong data-t="workflowTechnical">Technical details</strong><p class="path" id="plan-inspection-digest"></p></div></div>
             <div class="table-wrap" id="plan-inspection-results"></div>
           </div>
         </div>
@@ -457,7 +457,7 @@
         <p class="sub" data-t="extractionHint">Heuristic signals and limited references only. Sensitivity remains unclassified. No egress or removal is authorized.</p>
         <div id="extraction-metrics" class="metrics"></div>
         <div class="actions"><button type="button" class="secondary extract-action" id="extraction-evidence" data-t="workflowEvidence">Save or review evidence</button></div>
-        <details class="technical-detail" open><summary data-t="workflowTechnical">Technical details</summary><p id="extraction-digest" class="path"></p></details>
+        <div class="help-tip technical-tip"><button type="button" class="secondary help-trigger" aria-expanded="false" aria-controls="technical-help-5" data-help-label="workflowTechnical">?</button><div class="help-content" id="technical-help-5" hidden><strong data-t="workflowTechnical">Technical details</strong><p id="extraction-digest" class="path"></p></div></div>
         <div id="extraction-format-details" class="format-details" hidden></div>
         <h3 data-t="referencesTitle">Reference observations</h3>
         <p id="extraction-coverage" class="sub"></p>
@@ -473,7 +473,7 @@
         <div class="actions"><button id="saved-record" data-t="recordEvidence">Record new observation</button></div>
         <div id="saved-observation" hidden>
           <div class="metrics" id="saved-metrics"></div>
-          <details class="technical-detail" open><summary data-t="workflowTechnical">Technical details</summary><p id="saved-content-hash" class="path"></p><p id="saved-digest" class="path"></p></details>
+          <div class="help-tip technical-tip"><button type="button" class="secondary help-trigger" aria-expanded="false" aria-controls="technical-help-6" data-help-label="workflowTechnical">?</button><div class="help-content" id="technical-help-6" hidden><strong data-t="workflowTechnical">Technical details</strong><p id="saved-content-hash" class="path"></p><p id="saved-digest" class="path"></p></div></div>
           <div id="saved-format-details" class="format-details" hidden></div>
           <p id="saved-review" role="status"></p>
           <p id="review-tags-summary" class="sub"></p>
