@@ -357,12 +357,13 @@
             <div class="plan-map-toolbar">
               <p class="path" id="plan-tree-parent"></p>
               <div class="actions">
-                <button type="button" class="secondary" id="plan-map-mode" aria-pressed="true" data-t="mapVisual">Visual map</button>
-                <button type="button" class="secondary" id="plan-list-mode" aria-pressed="false" data-t="mapOutline">File tree</button>
+                <button type="button" class="secondary" id="plan-map-mode" aria-pressed="false" data-t="mapVisual">Visual map</button>
+                <button type="button" class="secondary" id="plan-list-mode" aria-pressed="true" data-t="mapOutline">File tree</button>
               </div>
             </div>
-            <p class="sub" data-t="planMapHint">Both sides show the same folder or search page. Select a document to compare its identity and recorded proposal. A missing counterpart on this page is not a deletion.</p>
-            <div class="plan-trees">
+            <p id="plan-tree-help" class="sub"></p>
+            <p id="plan-outline-status" class="sub" role="status" aria-live="polite"></p>
+            <div class="plan-trees paired-tree-workspace">
               <div><h3 data-t="planBefore">Current location</h3><div id="plan-tree-before" class="plan-map-surface"></div></div>
               <div><h3 data-t="planAfter">Proposed location</h3><div id="plan-tree-after" class="plan-map-surface"></div></div>
             </div>
