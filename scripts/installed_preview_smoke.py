@@ -149,9 +149,43 @@ def smoke(root: Path) -> dict[str, object]:
             "human_acceptance": False}
 
 
+def installed_task_smoke(root: Path) -> dict[str, object]:
+    """Exercise the current wheel, not imports from the checkout."""
+    require(sys.prefix != sys.base_prefix, "isolated_environment_required")
+    working = root / "distribution-smoke"
+    reports = {}
+    for module in ("inventory_task_benchmark", "workflow_task_benchmark"):
+        completed = subprocess.run(
+            [sys.executable, "-I", "-m", "docrefactor." + module],
+            cwd=working, stdin=subprocess.DEVNULL, capture_output=True, timeout=120, check=False,
+        )
+        require(completed.returncode == 0 and len(completed.stdout) <= MAX_RESPONSE,
+                "installed_task_benchmark_failed")
+        report = json.loads(completed.stdout)
+        require(report["synthetic_only"] is True and report["independent_holdout"] is False
+                and report["model_calls"] == 0 and report["execution_authorized"] is False,
+                "installed_task_benchmark_authority")
+        reports[module] = report
+    inventory = reports["inventory_task_benchmark"]
+    workflow = reports["workflow_task_benchmark"]
+    require(inventory["metrics"]["exact"] == inventory["metrics"]["cases"] == 20
+            and inventory["metrics"]["exact_refusals"] == 8
+            and inventory["source_fixture_verified"] is True
+            and workflow["family"]["pairs"] == 276
+            and workflow["family"]["restricted_partial_refusal_verified"] is True
+            and workflow["family"]["source_fixture_verified"] is True
+            and workflow["planning"]["actionable_operations"] == 0
+            and workflow["planning"]["source_fixture_verified"] is True,
+            "installed_task_benchmark_mismatch")
+    return {"inventory_exact": 20, "inventory_exact_refusals": 8, "family_pairs": 276,
+            "blocked_plan_operations": workflow["planning"]["selected_operations"],
+            "independent_holdout_verified": False, "human_acceptance": False}
+
+
 def main() -> int:
     try:
         result = smoke(Path.cwd())
+        result["installed_task_benchmarks"] = installed_task_smoke(Path.cwd())
     except (OSError, ValueError, KeyError, TypeError, RuntimeError,
             subprocess.SubprocessError, http.client.HTTPException) as exc:
         # Never echo credential, response body, command line or path.
