@@ -849,6 +849,51 @@ jobs:
             test "$result" = "L2b fixed recovery refused: replica_recovery_binding_changed"
             echo "L3 Linux different generated replica refused despite identical bytes"
           )
+          # Actual operation on a separate fixed generated replica only.
+          for scenario in complete interrupted; do
+            (
+              export DOCREFACTOR_L3_REPLICA=1
+              workspace="$(mktemp -d "$RUNNER_TEMP/docrefactor-l2b-l3-XXXXXXXX")"
+              run_recovery prepare "$workspace"
+              sudo mount --bind "$workspace/source" "$workspace/source"
+              trap 'sudo umount "$workspace/source"' EXIT
+              sudo mount -o remount,bind,ro "$workspace/source"
+              run_recovery replica-plan "$workspace"
+              approval="$(run_recovery preview "$workspace")"
+              anchor="$(run_recovery backup "$workspace" "$approval")"
+              reviewed="$(run_recovery restore-preview "$workspace" "$anchor")"
+              run_recovery restore "$workspace" "$anchor" "$reviewed"
+              operation="$(run_recovery operation-review "$workspace" "$anchor")"
+              refuse replica-move "$workspace" "$anchor" "$operation"
+              test ! -e "$workspace/replica-operation.jsonl"
+              sudo umount "$workspace/source"
+              trap - EXIT
+              refuse replica-move "$workspace" "$anchor" "$zero"
+              test ! -e "$workspace/replica-operation.jsonl"
+              if test "$scenario" = complete; then
+                run_recovery replica-move "$workspace" "$anchor" "$operation"
+              else
+                rc=0
+                run_recovery replica-interrupt-move "$workspace" "$anchor" "$operation" || rc=$?
+                test "$rc" -eq 137
+                test ! -e "$workspace/source/engineering/project-a/notes.md"
+                test -f "$workspace/source/empty/notes.md"
+                rc=0
+                run_recovery replica-interrupt-inverse "$workspace" "$anchor" "$operation" || rc=$?
+                test "$rc" -eq 137
+                test "$workspace/source/engineering/project-a/notes.md" -ef "$workspace/source/empty/notes.md"
+                run_recovery replica-recover "$workspace" "$anchor" "$operation"
+              fi
+              test -f "$workspace/source/engineering/project-a/notes.md"
+              test ! -e "$workspace/source/empty/notes.md"
+              journal_before="$(sha256sum "$workspace/replica-operation.jsonl")"
+              run_recovery replica-recover "$workspace" "$anchor" "$operation"
+              test "$(sha256sum "$workspace/replica-operation.jsonl")" = "$journal_before"
+              run_recovery verify-backup "$workspace" "$anchor"
+              run_recovery check-restored "$workspace" "$anchor" "$reviewed"
+              echo "L3 Linux verified fixed move/inverse and idempotent recovery: $scenario"
+            )
+          done
           echo "L2b Linux independent exec/network traces verified: $(find "$trace_dir" -maxdepth 1 -type f -name 'trace-*' | wc -l)"
           # Private traces remain with the disposable runner; no artifact upload.
 

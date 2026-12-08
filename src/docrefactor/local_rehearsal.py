@@ -401,7 +401,7 @@ def run(workspace: Path, scenario_digest: str, *, confirmed: bool = False) -> di
     }
 
 
-def _read_intent(journal: TextIO, scenario_digest: str) -> tuple[dict, list[str]]:
+def _read_events(journal: TextIO) -> tuple[list[dict], list[str]]:
     size = os.fstat(journal.fileno()).st_size
     if not 0 < size <= MAX_JOURNAL_BYTES:
         raise AuditError("invalid_rehearsal_journal")
@@ -416,6 +416,14 @@ def _read_intent(journal: TextIO, scenario_digest: str) -> tuple[dict, list[str]
                 or any(phase not in PHASES for phase in phases)
                 or "restored" in phases[:-1]):
             raise ValueError
+    except (ValueError, KeyError, TypeError, UnicodeError) as exc:
+        raise AuditError("invalid_rehearsal_journal") from exc
+    return events, phases
+
+
+def _read_intent(journal: TextIO, scenario_digest: str) -> tuple[dict, list[str]]:
+    events, phases = _read_events(journal)
+    try:
         fields = dict(events[0])
         fields.pop("phase")
         intent_digest = fields.pop("intent_digest")

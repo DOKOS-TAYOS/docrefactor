@@ -20,7 +20,7 @@ from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import patch
 
-from docrefactor import plans
+from docrefactor import local_rehearsal as rehearsal, plans
 from docrefactor.core import AuditError, Config
 from docrefactor.demo import FIXTURE
 from docrefactor.local_rehearsal import OLD, NEW, _save_fixed_plan
@@ -29,7 +29,9 @@ from docrefactor.generated_recovery import (
     check_manifest_binding, directory_identity_digest, observe_source_handle,
     source_revision_digest,
 )
-from docrefactor.generated_recovery_metadata import ACL_NAME, LinuxRecoveryMetadata, observe_linux_metadata
+from docrefactor.generated_recovery_metadata import (
+    ACL_NAME, LinuxRecoveryMetadata, _EXTENTS, _file_flags, observe_linux_metadata,
+)
 from docrefactor.generated_recovery_record import (
     MAX_RECORD_BYTES, decode_verified_record, digest, encode, generated_fixture_files,
     manifest_from_payload, manifest_payload, restore_confirmation, sha,
@@ -684,7 +686,7 @@ def restore(workspace: int, anchor: str, approval: str, *, interrupt: bool = Fal
         reconcile_restore_namespace(workspace, directories, revisions)
 
 
-def check_restored(workspace: int, anchor: str, approval: str) -> None:
+def check_restored(workspace: int, anchor: str, approval: str, *, announce: bool = True) -> None:
     with ExitStack() as stack:
         manifest, files, backup_id = verified_backup(stack, workspace, anchor)
         require(restore_confirmation(anchor, identity(workspace), backup_id, manifest.digest) == approval,
@@ -707,7 +709,8 @@ def check_restored(workspace: int, anchor: str, approval: str) -> None:
                     "restore_alias")
             assert_native(restored, raw, meta)
             require(observe_linux_metadata(restored).metadata == meta, "restore_metadata_mismatch")
-    print("L2b Linux independent restored record, exact tree and native metadata verified")
+    if announce:
+        print("L2b Linux independent restored record, exact tree and native metadata verified")
 
 
 def check_replica_recovery(workspace: int, anchor: str, approval: str) -> None:
@@ -730,6 +733,185 @@ def check_replica_recovery(workspace: int, anchor: str, approval: str) -> None:
         _, after = source_context(stack, workspace)
         require(after == manifest, "replica_recovery_binding_changed")
     print("L3 Linux exact selected replica, immutable blocked plan, native backup and distinct restore bound")
+
+
+OPERATION_JOURNAL = "replica-operation.jsonl"
+
+
+def operation_binding(workspace: int, anchor: str, *, readonly: bool = False,
+                      initial: bool = False) -> tuple[dict, tuple[bool, bool]]:
+    """Re-observe the fixed fixture, actual recovery, identity and rights.
+
+    The external review binds the original inode/metadata and all directories.
+    Only the moving inode's ctime/link count may change after durable intent.
+    No general dependency inference, writable source input or operation API.
+    """
+    require(l3_profile(), "replica_profile_required")
+    root = Path(os.readlink(f"/proc/self/fd/{workspace}"))
+    config = replica_config(workspace)
+    scope, revision = replica_plan_binding(workspace)
+    require(set(os.listdir(workspace)) <= {"source", "planning", "backup", "restore",
+                                           OPERATION_JOURNAL}, "replica_workspace_changed")
+    with ExitStack() as stack:
+        manifest, backups, backup_id = verified_backup(stack, workspace, anchor)
+        approved_restore = restore_confirmation(anchor, identity(workspace), backup_id, manifest.digest)
+        check_restored(workspace, anchor, approved_restore, announce=False)
+        source = open_dir(stack, "source", workspace)
+        require(owned_private_directory(source)
+                and identity(source) == dict(manifest.bindings)["source_root"]
+                and os.fstat(source).st_dev == os.fstat(workspace).st_dev,
+                "operation_replica_identity_changed")
+        require(bool(os.fstatvfs(source).f_flag & os.ST_RDONLY) == readonly
+                and (_mount_id(source) != _mount_id(workspace)) == readonly,
+                "operation_mount_profile_changed")
+        if readonly:
+            _, current = source_context(stack, workspace)
+            require(current == manifest, "replica_recovery_binding_changed")
+        replica = config.roots[0]
+        old, new = rehearsal._exists(replica / OLD), rehearsal._exists(replica / NEW)
+        require((old or new) and (not initial or (old and not new)), "operation_name_conflict")
+        baseline = rehearsal._tree(replica, moved=not old, both=old and new)
+        if new:
+            moved = baseline.pop(NEW)
+            require(not old or baseline[OLD] == moved, "operation_alias_conflict")
+            baseline[OLD] = moved
+        dirs = {}
+        for relative in sorted(rehearsal._fixture_directories()):
+            fd = source if relative == "." else walk_parent(stack, source, relative + "/_fixed_leaf")
+            require(owned_private_directory(fd) and _mount_id(fd) == _mount_id(source)
+                    and not (_file_flags(fd) & 0x30), "operation_directory_unsupported")
+            dirs[relative] = identity(fd)
+        # Exact immutable, known fixture content is the dependency closure for
+        # this experiment only: no links, references or external documents
+        # in these five fixed strings. It is not a general reference detector.
+        entries = {entry.relative_path: entry for entry in manifest.entries}
+        require(set(entries) == set(FIXTURE), "operation_fixture_selection_changed")
+        restored_root = private_dir(stack, workspace, "restore")
+        for path, (data, meta) in fixture().items():
+            live = NEW if path == OLD and not old else path
+            parent = walk_parent(stack, source, live)
+            name = live.split("/")[-1]
+            fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC,
+                         dir_fd=parent)
+            stack.callback(os.close, fd)
+            info = os.fstat(fd)
+            links = 2 if path == OLD and old and new else 1
+            require(stat.S_ISREG(info.st_mode) and info.st_nlink == links
+                    and rehearsal._identity(info) == baseline[path]
+                    and _mount_id(fd) == _mount_id(source)
+                    and (info.st_uid, info.st_gid, stat.S_IMODE(info.st_mode), info.st_mtime_ns)
+                    == (meta.uid, meta.gid, meta.mode, meta.mtime_ns)
+                    and info.st_blocks * 512 >= info.st_size
+                    and not (_file_flags(fd) & ~_EXTENTS)
+                    and not os.listxattr(fd) and meta.access_acl is None
+                    and matches_data(fd, data), "operation_native_file_changed")
+            if initial or path != OLD:
+                require(source_revision_digest(info) == entries[path].source_revision,
+                        "operation_source_revision_changed")
+            restored = pinned_file(stack, walk_parent(stack, restored_root, path), path.split("/")[-1])
+            require(len({(os.fstat(handle).st_dev, os.fstat(handle).st_ino)
+                         for handle in (fd, backups[path][0], restored)}) == 3,
+                    "operation_recovery_alias")
+            require(rehearsal._identity(os.fstat(fd)) == baseline[path],
+                    "operation_native_file_changed")
+        for path in (OLD, NEW):
+            parent = walk_parent(stack, source, path)
+            # Effective create/remove/traverse observations for both directions;
+            # private owned directories, no sticky/ACL/immutable/append flags.
+            if not readonly:
+                require(os.access(".", os.W_OK | os.X_OK, dir_fd=parent, effective_ids=True),
+                        "operation_parent_rights_unconfirmed")
+            if (path == OLD and old) or (path == NEW and new):
+                require(os.access(path.split("/")[-1], os.R_OK, dir_fd=parent,
+                                  effective_ids=True, follow_symlinks=False),
+                        "operation_read_rights_unconfirmed")
+        security = rehearsal._security_state(replica / OLD, replica / NEW)
+        require(rehearsal._tree(replica, moved=not old, both=old and new)
+                == ({**baseline, NEW: baseline[OLD]} if old and new else
+                    ({p: value for p, value in {**baseline, NEW: baseline[OLD]}.items()
+                      if p != OLD} if new else baseline)), "operation_tree_changed")
+        return {
+            "version": 1, "profile": "fixed-linux-replica-move-inverse",
+            "workspace": identity(workspace), "principal": principal(),
+            "scope": scope, "plan_revision": revision, "manifest": manifest.digest,
+            "backup_anchor": anchor, "restore_approval": approved_restore,
+            "source": OLD, "target": NEW, "fixture": digest(FIXTURE),
+            "baseline": {path: list(value) for path, value in baseline.items()},
+            "directories": dirs, "security": security,
+        }, (old, new)
+
+
+def operation_review(workspace: int, anchor: str) -> str:
+    absent(workspace, OPERATION_JOURNAL)
+    binding, _ = operation_binding(workspace, anchor, readonly=True, initial=True)
+    return digest(binding)
+
+
+def require_operation_state(workspace: int, anchor: str, approval: str,
+                            expected: tuple[bool, bool] | None = None,
+                            *, initial: bool = False) -> tuple[dict, tuple[bool, bool]]:
+    binding, state = operation_binding(workspace, anchor, initial=initial)
+    require(digest(binding) == approval, "operation_approval_changed")
+    require(expected is None or state == expected, "operation_name_conflict")
+    return binding, state
+
+
+def replica_operation(workspace: int, anchor: str, approval: str, *,
+                      recover: bool = False, interrupt: str | None = None) -> None:
+    """One exact synthetic move/inverse; restart can only perform the inverse."""
+    require(interrupt in {None, "source-removed", "inverse-linked"}
+            and (interrupt != "inverse-linked" or recover), "operation_interrupt_invalid")
+    root = Path(os.readlink(f"/proc/self/fd/{workspace}"))
+    journal_path = root / OPERATION_JOURNAL
+    original, target = root / "source" / OLD, root / "source" / NEW
+
+    def stop_after_link(phase: str) -> None:
+        if interrupt == "inverse-linked" and phase == "rollback_linked_unrecorded":
+            os.kill(os.getpid(), signal.SIGKILL)
+
+    if not recover:
+        require_operation_state(workspace, anchor, approval, (True, False), initial=True)
+    with rehearsal._journal(journal_path, create=not recover) as journal:
+        if recover:
+            events, phases = rehearsal._read_events(journal)
+            binding, state = require_operation_state(workspace, anchor, approval)
+            require(events[0] == {"phase": "intent", "binding": binding,
+                                  "intent_digest": approval}, "operation_intent_changed")
+            if phases[-1] == "restored":
+                require(state == (True, False) and interrupt is None, "operation_name_conflict")
+                print("L3 Linux completed inverse reverified without journal mutation")
+                return
+            require(interrupt != "inverse-linked" or state == (False, True),
+                    "operation_interrupt_invalid")
+            require(os.fstat(journal.fileno()).st_size <= rehearsal.MAX_JOURNAL_BYTES - 4096,
+                    "operation_journal_limit")
+            rehearsal._event(journal, "restart_recovery_started")
+        else:
+            binding, _ = require_operation_state(workspace, anchor, approval, (True, False), initial=True)
+            rehearsal._event(journal, "intent", binding=binding, intent_digest=approval)
+            os.fsync(workspace)
+        inode = tuple(binding["baseline"][OLD])
+        security = binding["security"]
+        if not recover:
+            require_operation_state(workspace, anchor, approval, (True, False), initial=True)
+            rehearsal._link(original, target, inode, original=original, target=target, security=security)
+            require_operation_state(workspace, anchor, approval, (True, True))
+            rehearsal._event(journal, "destination_linked")
+            rehearsal._remove_alias(original, target, inode, original=original, target=target, security=security)
+            if interrupt == "source-removed":
+                os.kill(os.getpid(), signal.SIGKILL)
+            require_operation_state(workspace, anchor, approval, (False, True))
+            rehearsal._event(journal, "source_removed")
+            rehearsal._event(journal, "move_verified")
+            print("L3 Linux exact same-volume move and postconditions verified")
+        require_operation_state(workspace, anchor, approval)
+        # Reuse the existing inverse and journal checkpoints. A conflict or
+        # abrupt exit retains both the recovery copy and journal; no forward replay.
+        with patch.object(rehearsal, "_checkpoint", side_effect=stop_after_link):
+            rehearsal._restore(original, target, inode, journal, security)
+        require_operation_state(workspace, anchor, approval, (True, False))
+        rehearsal._event(journal, "restored", interrupted=recover, move_verified=not recover)
+    print("L3 Linux exact replica inverse and native recovery independently reverified")
 
 
 def check_offline_source(workspace: int) -> None:
@@ -915,7 +1097,9 @@ def main() -> int:
                 "generated_runner_workspace_required")
         if l3_profile():
             require(command in {"prepare", "replica-plan", "preview", "backup", "verify-backup",
-                                "restore-preview", "restore", "check-restored", "replica-check"},
+                                "restore-preview", "restore", "check-restored", "replica-check",
+                                "operation-review", "replica-move", "replica-recover",
+                                "replica-interrupt-move", "replica-interrupt-inverse"},
                     "replica_command_unsupported")
         require(all(len(arg) == 64 and all(c in "0123456789abcdef" for c in arg) for arg in args),
                 "invalid_approval_digest")
@@ -928,6 +1112,13 @@ def main() -> int:
                 prepare_replica_plan(fd)
             elif command == "replica-check" and len(args) == 2:
                 check_replica_recovery(fd, *args)
+            elif command == "operation-review" and len(args) == 1:
+                print(operation_review(fd, args[0]))
+            elif command in {"replica-move", "replica-recover", "replica-interrupt-move",
+                             "replica-interrupt-inverse"} and len(args) == 2:
+                replica_operation(fd, *args, recover=command in {"replica-recover", "replica-interrupt-inverse"},
+                                  interrupt={"replica-interrupt-move": "source-removed",
+                                             "replica-interrupt-inverse": "inverse-linked"}.get(command))
             elif command == "check-offline-source" and not args:
                 check_offline_source(fd)
             elif command == "preview" and not args:
