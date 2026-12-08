@@ -1076,10 +1076,15 @@ def operation_state(native: Native, workspace: Path, anchor: str, sid: str, *,
             native.compare_fixture(alias, source / NEW, *fixture()[OLD])
         if not readonly:
             for relative in ({OLD, NEW} if old and new else {live[OLD]}):
-                moving = native.handle(stack, source / relative, READ_CONTROL | 0x10000,
-                                       SHARE_ALL, links=2 if old and new else 1)
-                require(identity(native, moving) == identity(native, sources[OLD]),
-                        "operation_source_identity_changed")
+                # A DELETE-access handle conflicts with the CRT's subsequent
+                # readonly open (which does not share DELETE). Complete the
+                # actual rights/identity check, then close only this handle;
+                # the directory and nonmoving-file pins remain in force.
+                with ExitStack() as rights_check:
+                    moving = native.handle(rights_check, source / relative, READ_CONTROL | 0x10000,
+                                           SHARE_ALL, links=2 if old and new else 1)
+                    require(identity(native, moving) == identity(native, sources[OLD]),
+                            "operation_source_identity_changed")
                 for access in (WRITE, WRITE_DAC, 0x80000):
                     denied = native.create_file(str(source / relative), access, SHARE_ALL, None,
                                                 OPEN_EXISTING, OPEN_REPARSE, None)
