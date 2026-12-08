@@ -1151,6 +1151,25 @@ def require_operation_state(native: Native, workspace: Path, anchor: str, approv
     return binding, state
 
 
+@contextmanager
+def operation_phase(stage: str) -> Iterator[None]:
+    # Report only fixed stages and numeric native error codes; never
+    # emit exception text, paths, descriptors, PIDs or fixture contents.
+    require(stage in {"pin", "initial-admission", "journal-open", "journal-admission",
+                      "intent", "forward-link", "forward-alias-removal",
+                      "forward-postcondition", "inverse", "inverse-postcondition",
+                      "terminal-record"}, "operation_stage_invalid")
+    try:
+        yield
+    except OSError as exc:
+        code = getattr(exc, "winerror", None)
+        code = code if type(code) is int and 0 <= code <= 65535 else 0
+        errno = exc.errno if type(exc.errno) is int and 0 <= exc.errno <= 65535 else 0
+        print(f"L3 Windows operation native refusal: stage={stage} winerror={code} errno={errno}",
+              file=sys.stderr, flush=True)
+        raise
+
+
 def replica_operation(native: Native, workspace: Path, anchor: str, approval: str, sid: str, *,
                       recover: bool = False, interrupt: str | None = None) -> None:
     """Only the fixed move/inverse; no forward replay after an interrupted intent."""
@@ -1158,12 +1177,18 @@ def replica_operation(native: Native, workspace: Path, anchor: str, approval: st
             and (interrupt != "inverse-linked" or recover), "operation_interrupt_invalid")
     original, target = workspace / "source" / OLD, workspace / "source" / NEW
     with ExitStack() as pins:
-        pin_operation_namespace(native, pins, workspace, sid)
+        with operation_phase("pin"):
+            pin_operation_namespace(native, pins, workspace, sid)
         if not recover:
-            require_operation_state(native, workspace, anchor, approval, sid, (True, False),
-                                    journal_allowed=False)
-        with rehearsal._journal(workspace / OPERATION_JOURNAL, create=not recover) as journal:
-            binding, state = require_operation_state(native, workspace, anchor, approval, sid)
+            with operation_phase("initial-admission"):
+                require_operation_state(native, workspace, anchor, approval, sid, (True, False),
+                                        journal_allowed=False)
+        with ExitStack() as journal_stack:
+            with operation_phase("journal-open"):
+                journal = journal_stack.enter_context(
+                    rehearsal._journal(workspace / OPERATION_JOURNAL, create=not recover))
+            with operation_phase("journal-admission"):
+                binding, state = require_operation_state(native, workspace, anchor, approval, sid)
             if recover:
                 events, phases = rehearsal._read_events(journal)
                 require(events[0] == {"phase": "intent", "binding": binding,
@@ -1178,21 +1203,28 @@ def replica_operation(native: Native, workspace: Path, anchor: str, approval: st
                 rehearsal._event(journal, "restart_recovery_started")
             else:
                 require(state == (True, False), "operation_name_conflict")
-                rehearsal._event(journal, "intent", binding=binding, intent_digest=approval)
+                with operation_phase("intent"):
+                    rehearsal._event(journal, "intent", binding=binding, intent_digest=approval)
             inode = tuple(binding["baseline"][OLD])
-            security = rehearsal._security_state(original, target)
+            with operation_phase("journal-admission"):
+                security = rehearsal._security_state(original, target)
             if not recover:
-                require_operation_state(native, workspace, anchor, approval, sid, (True, False))
-                rehearsal._link(original, target, inode, original=original, target=target, security=security)
-                require_operation_state(native, workspace, anchor, approval, sid, (True, True))
-                rehearsal._event(journal, "destination_linked")
-                rehearsal._remove_alias(original, target, inode, original=original, target=target,
-                                        security=security)
+                with operation_phase("journal-admission"):
+                    require_operation_state(native, workspace, anchor, approval, sid, (True, False))
+                with operation_phase("forward-link"):
+                    rehearsal._link(original, target, inode, original=original, target=target, security=security)
+                with operation_phase("forward-postcondition"):
+                    require_operation_state(native, workspace, anchor, approval, sid, (True, True))
+                    rehearsal._event(journal, "destination_linked")
+                with operation_phase("forward-alias-removal"):
+                    rehearsal._remove_alias(original, target, inode, original=original, target=target,
+                                            security=security)
                 if interrupt == "source-removed":
                     os._exit(73)
-                require_operation_state(native, workspace, anchor, approval, sid, (False, True))
-                rehearsal._event(journal, "source_removed")
-                rehearsal._event(journal, "move_verified")
+                with operation_phase("forward-postcondition"):
+                    require_operation_state(native, workspace, anchor, approval, sid, (False, True))
+                    rehearsal._event(journal, "source_removed")
+                    rehearsal._event(journal, "move_verified")
                 print("L3 Windows exact same-volume move and postconditions verified", flush=True)
 
             def inverse_checkpoint(phase: str) -> None:
@@ -1201,11 +1233,14 @@ def replica_operation(native: Native, workspace: Path, anchor: str, approval: st
                     if interrupt == "inverse-linked":
                         os._exit(74)
 
-            require_operation_state(native, workspace, anchor, approval, sid)
-            with patch.object(rehearsal, "_checkpoint", side_effect=inverse_checkpoint):
-                rehearsal._restore(original, target, inode, journal, security)
-            require_operation_state(native, workspace, anchor, approval, sid, (True, False))
-            rehearsal._event(journal, "restored", interrupted=recover, move_verified=not recover)
+            with operation_phase("inverse"):
+                require_operation_state(native, workspace, anchor, approval, sid)
+                with patch.object(rehearsal, "_checkpoint", side_effect=inverse_checkpoint):
+                    rehearsal._restore(original, target, inode, journal, security)
+            with operation_phase("inverse-postcondition"):
+                require_operation_state(native, workspace, anchor, approval, sid, (True, False))
+            with operation_phase("terminal-record"):
+                rehearsal._event(journal, "restored", interrupted=recover, move_verified=not recover)
     print("L3 Windows exact replica inverse and native recovery independently reverified")
 
 
