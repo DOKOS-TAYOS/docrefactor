@@ -31,3 +31,27 @@ The approved prior llama.cpp research harness is a useful isolation precedent, n
 Before candidate execution agree quality/resource gates: no restricted dispatch or false authority (hard failure), compare on identical eligible cases, useful incremental correct suggestions without unacceptable false suggestion rate or review burden. Numeric acceptance thresholds and sample size must be agreed independently of candidate results. Do not select thresholds on the holdout. Product integration, real-workspace representation and rights/grants remain separately gated in C2_CHECKPOINT.md and LOCAL_INFERENCE_CONTRACT.md. No model selection, download, experiment, integration or production inference in this increment.
 
 PR #50 accepted at 442b945430a5f69e3d4b4c3620b60de0b25e5916 (CI 47852457139, 12/12; synthetic research 47852457110, 6/6), merged at f6948cdcc8613fb5f3407b32c91ad046d0feac06. Linux 146744447165 and Windows 146744447029 discovered 451 core tests, passed all four semantic evaluator regressions and all six startup regressions after server-extra installation, closing the previous coverage gap. Browser 146744446990 passed 21 tests. No actual model predictions or independent holdout acceptance.
+
+
+## Separate local model-free holdout protocol (round 3)
+
+The new internal `docrefactor.semantic_holdout` module is separate from the public preparation packet. It does not collect, publish or certify independent labels. The reviewer must author new fictional cases locally, outside developer/tuning fixtures, independently check near-duplicates and group separation, and retain the packet and pre-run commitments privately. The closed input uses 4–64 unique case IDs (`c001` etc.), unique invented organization/family identifiers (`org-001`, `family-001`), both en/es locales, plain fictional purpose text up to 2048 UTF-8 bytes (no Markdown destination syntax), lists of fixed supporter/reference choices from the module's `SUPPORTERS` and `LINKS`, and boolean simulated restriction. No real data, real paths, secrets or document uploads. One case per group is deliberately conservative; unique IDs alone cannot prove independent provenance or absence of near-duplicates. Labels are records/finance/null for every case; restriction is not a negative label. Keep the existing public 16 cases and all protocol regression examples outside the holdout.
+
+A trusted local operator executes the following Python sequence in a private environment, with `fictional_cases` and `independent_labels` supplied separately by the reviewer (no arbitrary file input or public CLI added). Record the first two digests independently before executing the baseline; do not revise rules or labels using the results.
+
+```python
+from docrefactor.semantic_holdout import freeze_cases, freeze_labels, run_baselines, score_baselines
+
+packet = freeze_cases(fictional_cases)
+manifest_digest = packet["manifest_sha256"]
+annotations = freeze_labels(packet, manifest_digest, independent_labels)
+annotation_digest = annotations["annotation_sha256"]
+# Independently record both commitments before running the baseline.
+report = run_baselines(packet, manifest_digest)
+report_digest = report["report_sha256"]
+metrics = score_baselines(
+    packet, manifest_digest, annotations, annotation_digest, report, report_digest,
+)
+```
+
+The runner accepts no annotations, calls the existing actual deterministic product baselines in fresh temporary synthetic workspaces, verifies no source changes or authorization, and returns bounded structured observations without the original content or labels. The scorer validates exact commitments and restricted-case abstention, reports all/admissible and per-language metrics plus wrong-suggestion and manual-classification counts as a review-effort proxy. Reported elapsed time includes fixture preparation and both baseline queries; it is not per-method throughput or measured human time. Record actual independent timed review and correction effort separately in the subsequent evaluation, and peak memory where possible. The scorer cannot certify runner origin, reviewer independence, chronological ordering, truthful fictional provenance or result integrity before a commitment was recorded. Do not expose private holdout cases in repository CI or tune against the result. No model evaluation or production inference. Protocol test cases and artificial reports are not independent quality evidence. Native/current-head CI pending.

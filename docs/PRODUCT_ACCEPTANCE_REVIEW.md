@@ -263,3 +263,8 @@ Exact evidence: [PR #89](https://github.com/DOKOS-TAYOS/docrefactor/pull/89), he
 Previous failures are not concealed: Windows hard-link primitive was denied under the authorized DACL and replaced with the verified no-replace rename, not a wider grant. Earlier WFP matches triggered fail-closed refusal and correction of per-process prelaunch record anchoring; not all historical events are attributable. No post-anchor match is waived. The controller provides independent observations relative to the restricted worker; automated CI does not substitute for independent human operator acceptance. The maintainer's earlier L1/L2 acceptance and bounded L3 scope authorization permit this engineering experiment, not automatic L3 acceptance or expansion.
 
 **Decision requested:** accept this fixed generated-only L3 evidence with the listed residual limitations, or identify concrete blocking evidence. Do not mark the general executor, FR-16/17, pilot, deployment or release accepted. On scoped acceptance, continue round 3 model-free holdout and pilot-closure work under its existing constraints; separate authorization is required for new capability scope and optional actual model/runtime experimentation.
+
+
+### Scoped L3 acceptance (2026-12-08)
+
+Maintainer explicitly accepted L3 on 2026-12-08 in response to the scoped acceptance question. PR #90 exact head `74b8083df9e0a260b7b33f5162b776b5f139ca28` passed CI 48126335699 (12/12); post-#89 main CI 48125911368 passed 12/12. PR #90 squash merged at `974aac685e78f84119c3c724a349cd8b6fe3bb4c`. All fixed generated-only scope and residual limitations remain; no general FR-16/17 executor, actual source authority, release or production retention. Main post-#90 CI 48128494306 queued at resumption.
