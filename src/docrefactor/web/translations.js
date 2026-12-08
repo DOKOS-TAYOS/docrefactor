@@ -554,3 +554,5 @@ Object.assign(words.es,{
   "planInspectBlockedTitle": "No se puede ejecutar ningún traslado",
   "planInspectBlockedExplain": "Esta comprobación observa rutas y metadatos actuales de forma limitada. No confirma que los movimientos propuestos sean seguros ni estén permitidos. Aún hay que verificar las condiciones de abajo."
 });
+Object.assign(words.en,{planMapChoose:"Select a file in either tree to compare its paths.",planOutlineHint:"Expand either tree independently. The counts at the top refer to the current level or search results, not the whole tree. Selecting a file highlights its counterpart if visible. A missing counterpart on this page is not deletion."});
+Object.assign(words.es,{planMapChoose:"Selecciona un archivo en cualquiera de los árboles para comparar sus rutas.",planOutlineHint:"Despliega cada árbol por separado. Los recuentos superiores corresponden al nivel actual o a la búsqueda, no al árbol completo. Al seleccionar un archivo se resalta su equivalente si está visible. Que no aparezca en esta página no significa que se elimine."});
