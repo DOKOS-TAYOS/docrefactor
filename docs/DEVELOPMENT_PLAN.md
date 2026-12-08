@@ -1,4 +1,4 @@
-# DocRefactor development plan, revision 2.37
+# DocRefactor development plan, revision 2.38
 
 **Date:** 2026-12-08. Active engineering delivery plan; not release, deployment or new capability authorization.
 
@@ -54,7 +54,7 @@ The maintainer approved the specific generated-only profile on 2026-12-07: max 3
 
 PR #75 and integrated main `26a6dd5606a69abbaf740c4a28da1ad23a6c9623` passed exact-head CI 47925896609 (12/12) and research 47925898043 (6/6), post-integration CI 47926874902 (12/12) and research 47926874762 (6/6). Native Linux foreign-device root, sparse and changed-workspace refusal, and Windows sparse and changed-workspace refusal passed. Remaining applicable L2 acceptance obligations still open; no production or L3 authority.
 
-The grouped L1 usability correction is now the next bounded deliverable; exact-head CI and independent re-evaluation are pending. Do not start L3 until independent L1/L2 acceptance and all applicable prerequisites are met; existing conditional authorization covers only the narrow synthetic replica operation. No general-purpose backup system or new authority.
+PR #76 exact head `5f5aa37695d8314b15bc6968de34a33df8722eb4` passed CI 47945552139 (12/12) and research 47945552205 (6/6), including all 22 actual Chromium tests and the guided operator journey (job 147069983747). Integrated `5a9e2f470a2237eb00455c84e466443bb35a91e1`; post-integration CI 47949280894 and research 47949280905 passed. Browser evidence is behavioral, not a human visual acceptance; no screenshots retained by CI. The next bounded UI increment provides independent expandable current/proposed trees and exercises branch paging; exact-head CI and independent re-evaluation are pending. Do not equate browser success with visual or operator acceptance. Do not start L3 until independent L1/L2 acceptance and all applicable prerequisites are met; existing conditional authorization covers only the narrow synthetic replica operation. No general-purpose backup system or new authority.
 
 ## 5. Beyond the local pilot
 

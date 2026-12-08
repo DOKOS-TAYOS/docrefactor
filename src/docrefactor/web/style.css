@@ -327,3 +327,25 @@ button.pair-remove{min-height:26px;min-width:26px;padding:0 5px;color:var(--mute
 }
 /* Programmatic navigation remains focusable without drawing a box around the entire heading for pointer users. */
 h2[tabindex="-1"]:focus:not(:focus-visible){outline:none}
+
+/* Independent current/proposed outlines; no generated or inferred paths. */
+.paired-tree-workspace{gap:12px}
+.paired-tree-workspace>div{min-width:0}
+.paired-tree-workspace>div>h3{margin:8px 0}
+.paired-tree-workspace .plan-map-surface:not(.plan-map-visual){height:clamp(280px,49vh,650px);overflow:auto;background:var(--surface-muted);overscroll-behavior:contain}
+.plan-outline-list{list-style:none;padding:0;margin:0;min-width:0}
+.plan-outline-list .plan-outline-list{border-inline-start:1px solid var(--control-border);margin-inline-start:14px;padding-inline-start:9px}
+.plan-outline-node{position:relative;min-width:0}
+.plan-outline-list .plan-outline-list>.plan-outline-node::before{content:"";position:absolute;inset-inline-start:-9px;top:17px;width:9px;border-top:1px solid var(--control-border);pointer-events:none}
+.plan-outline-node>.plan-tree-item{display:flex;flex-wrap:wrap;gap:3px;padding:2px 0}
+button.plan-outline-row{display:flex;align-items:center;text-align:left;gap:7px;min-width:0;width:100%;border:1px solid transparent;border-radius:4px;padding:5px 8px;overflow-wrap:anywhere;white-space:normal}
+button.plan-outline-row[data-kind=directory]::before{content:"▸";flex:none;width:12px;color:var(--muted)}
+button.plan-outline-row[data-kind=directory][aria-expanded=true]::before{content:"▾"}
+button.plan-outline-row[data-kind=file]::before{content:"";display:inline-block;width:10px;height:12px;border:1px solid currentColor;border-radius:1px;flex:none}
+button.plan-outline-row[aria-current=true]{border-color:var(--selected-border);background:var(--light);color:var(--selected-ink)}
+button.plan-outline-row:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.plan-outline-node>.plan-tree-item .plan-map-flag{color:var(--muted);padding-inline-start:27px}
+.plan-outline-node>.plan-tree-item .collision{color:var(--warning-ink)}
+.plan-outline-more{margin:3px 0 3px 14px;font-size:.8rem}
+#plan-outline-status:empty{display:none}
+@media(max-width:650px){.paired-tree-workspace .plan-map-surface:not(.plan-map-visual){height:320px}.plan-outline-list .plan-outline-list{margin-inline-start:8px;padding-inline-start:6px}.plan-outline-list .plan-outline-list>.plan-outline-node::before{inset-inline-start:-6px;width:6px}}
