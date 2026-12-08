@@ -202,7 +202,8 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
         if(items.length>remaining){
           $("plan-outline-status").textContent=t("planOutlineLimit");return;
         }
-        branches.set(path,{items:[...(previous?.items||[]),...items],next:result.next_offset});
+        branches.set(path,{items:[...(previous?.items||[]),...items],
+          next:offset+items.length<result[side+"_count"]?result.next_offset:null});
         $("plan-outline-status").textContent="";
         renderTrees();
       }catch(error){if(valid(stamp,selected,scan,scope))clear();throw error;}
