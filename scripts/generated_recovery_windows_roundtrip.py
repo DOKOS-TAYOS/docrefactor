@@ -1080,10 +1080,15 @@ def prove_replica_recovery(native: Native, workspace: Path, sid: str,
             for path, values in fixture().items():
                 restored = native.handle(check, workspace / "restore" / path, READ)
                 actual = native.compare_fixture(restored, workspace / "restore" / path, *values)
-                require(actual[0] == before[path][0] and actual[1:3] != before[path][1:3]
-                        and actual[3:] == before[path][3:]
-                        and native.compare_fixture(sources[path], workspace / "source" / path,
+                # The controller's original handle has already been read to
+                # EOF. Reopen for independent reread while retaining its lock,
+                # and require the fresh handle to identify the same file.
+                original = native.handle(check, workspace / "source" / path, READ, SHARE_READ)
+                require(identity(native, original) == identity(native, sources[path])
+                        and native.compare_fixture(original, workspace / "source" / path,
                                                    *values) == before[path]
+                        and actual[0] == before[path][0] and actual[1:3] != before[path][1:3]
+                        and actual[3:] == before[path][3:]
                         and observe_fixture_sacl(native, workspace, "restore", path, restored) == sacls[path],
                         "independent_replica_restore_mismatch")
             require(observe_source_sacls(native, workspace, sources) == sacls,
