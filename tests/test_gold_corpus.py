@@ -6,8 +6,10 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from docrefactor.corpus_benchmark import run, score
+from docrefactor.core import AuditError
+from docrefactor.corpus_benchmark import coverage_score, run, score
 from docrefactor.gold_corpus import cases, create
 from docrefactor.detector_comparison import evaluate
 
@@ -53,6 +55,50 @@ class GoldCorpusTests(unittest.TestCase):
         self.assertEqual(score(rows)["email_pattern"]["abstained_positive"], 1)
         self.assertIsNone(score(rows)["email_pattern"]["recall_observed"])
         self.assertEqual(score(rows)["email_pattern"]["recall_all_positives"], 0)
+
+    def test_coverage_scoring_preserves_unknown_absence(self) -> None:
+        label = "email_pattern"
+        rows = [
+            {"actual_status": "completed", "positive": [label], "detected": [label]},
+            {"actual_status": "completed", "positive": [label], "detected": []},
+            {"actual_status": "completed", "positive": [], "detected": []},
+            {"actual_status": "partial", "positive": [label], "detected": [label]},
+            {"actual_status": "partial", "positive": [], "detected": [label]},
+            {"actual_status": "partial", "positive": [label], "detected": []},
+            {"actual_status": "partial", "positive": [], "detected": []},
+            {"actual_status": "rejected", "positive": [label], "detected": []},
+            {"actual_status": "rejected", "positive": [], "detected": []},
+        ]
+        self.assertEqual(coverage_score(rows)[label], {
+            "tp": 2, "fp": 1, "fn": 1, "tn": 1,
+            "unknown_positive": 2, "unknown_negative": 2,
+            "decision_coverage": 5 / 9, "precision": 2 / 3,
+            "recall_decided": 2 / 3, "recall_all_positives": 2 / 5,
+        })
+        self.assertEqual(score(rows)[label]["tn"], 2)  # legacy metric unchanged
+        self.assertIsNone(coverage_score([])[label]["decision_coverage"])
+        with self.assertRaisesRegex(AuditError, "corpus_scoring_rejected_prediction"):
+            coverage_score([{"actual_status": "rejected", "positive": [], "detected": [label]}])
+
+    def test_final_source_tree_check_detects_late_change(self) -> None:
+        from docrefactor.extraction import extract
+
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp).resolve() / "corpus"
+            first = cases(1)[0].name
+            calls = 0
+
+            def mutate_later(*args, **kwargs):
+                nonlocal calls
+                calls += 1
+                if calls == len(cases(1)):
+                    (path / "copy" / first).write_bytes(b"Fictional late drift.")
+                return extract(*args, **kwargs)
+
+            with patch("docrefactor.corpus_benchmark.extract", side_effect=mutate_later):
+                with self.assertRaisesRegex(AuditError, "corpus_source_tree_modified"):
+                    run(path, version=1)
+            self.assertFalse((path / "corpus-result.json").exists())
 
     def test_v2_contract_and_truncated_references(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
@@ -106,6 +152,16 @@ class GoldCorpusTests(unittest.TestCase):
             result = run(path, version=3)
             self.assertTrue(result["contract_matches"], result["cases"])
             self.assertEqual(len(result["cases"]), 55)
+            self.assertFalse(result["independent_holdout_verified"])
+            self.assertTrue(result["source_tree_verified_after_analysis"])
+            self.assertRegex(result["manifest_sha256"], r"^[0-9a-f]{64}$")
+            for metrics in result["coverage_metrics"].values():
+                self.assertEqual(sum(metrics[key] for key in
+                                     ("tp", "fp", "fn", "tn", "unknown_positive", "unknown_negative")), 55)
+            for metrics in result["coverage_by_status"]["partial"].values():
+                self.assertEqual(metrics["tn"] + metrics["fn"], 0)
+            for metrics in result["coverage_by_status"]["rejected"].values():
+                self.assertEqual(metrics["tp"] + metrics["fp"] + metrics["tn"] + metrics["fn"], 0)
             self.assertEqual(len(cases(2)), 39)
             self.assertEqual(cases(3)[:39], cases(2))
             self.assertEqual(result["pii_coverage"]["person_name"]["positive_documents"], 2)

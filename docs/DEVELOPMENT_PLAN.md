@@ -1,4 +1,4 @@
-# DocRefactor development plan, revision 2.54
+# DocRefactor development plan, revision 2.55
 
 **Date:** 2026-12-08. Active engineering delivery plan; not release, deployment or new capability authorization.
 
@@ -60,7 +60,9 @@ Batch ordinary design decisions, debugging, test runs, documentation and authori
 
 **Model-free semantic holdout protocol verified:** PR #91 exact head `6363e12e249ef8596a5dcdfb630426a6126f4e4c` passed CI 48129281557 (12/12) and research 48129281494 (6/6); integrated at `af17a327d6f14c422734be1ab3aba4d23d1887be`. All four protocol regressions passed on Linux and Windows; no independent holdout quality result. Refresh main CI 48130602404 and research 48130602266. Independent reviewer commitments and actual measured human review remain necessary.
 
-**Active round 3 / L4 increment:** model-free bilingual inventory and approved taxonomy query benchmark using actual product parser, scan and scoped query; author-defined fixed fictional development expectations for exact intent, term, rows/counts, partial coverage, taxonomy revision, restricted absence, stale and invalid requests. No new grammar, model or data access. Native/current-head CI pending. Continue extraction/family/placement evaluation and installed-package provenance/security/licensing and independent operator review while arranging independent private fictional holdout; do not claim independent quality from regression tests or tune on the held-out results. Optional models remain separately gated. See [L4_TASK_EVALUATION.md](L4_TASK_EVALUATION.md).
+**Bilingual inventory/taxonomy development benchmark verified:** PR #92 exact head `adf573ea177a3e9fc30fd466ebb8869ff43c20e9` passed CI 48130979359 (12/12) and synthetic research 48130979408 (6/6); Linux 147706755991 and Windows 147706755925 discovered 501 core tests and verified all 20 inventory/taxonomy development expectations (10/10 per locale, 8 exact refusals, 12 partial answers). Integrated at `2cdcf054861cd3a18760ebdf6c270df1f11ec802`. Post-#91 main CI 48130602404 and research 48130602266 passed; post-#92 CI 48132869596 and research 48132869666 pending at resumption.
+
+**Active round 3 / L4 increment:** extend actual versioned extraction corpus reporting with coverage-aware document-level scoring, preserving legacy metrics; incomplete absent observations are unknown rather than detector negatives, separate from positive observations and completed adapter results. Report format/locale/status/split partitions, manifest digest, final source-tree verification, and explicit lack of independent holdout certification. No new corpus or tuning on the previously observed examples, no model, dependency or production extraction change. CI pending. Continue organization/version and placement workflow evidence, then installed-package provenance/security/licensing and consolidated independent operator/holdout review. Optional models remain separately gated. See [L4_TASK_EVALUATION.md](L4_TASK_EVALUATION.md).
 
 ## 5. Beyond the local pilot
 
