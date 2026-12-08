@@ -3,6 +3,7 @@ import json
 import unittest
 
 from scripts.recovery_ci_linux_observation import verify_trace
+from scripts.recovery_ci_windows_observation import AUDIT_GUID, parse_audit_setting
 
 
 class RecoveryObservationTests(unittest.TestCase):
@@ -37,6 +38,32 @@ class RecoveryObservationTests(unittest.TestCase):
                            self.exec_line(args) + self.exec_line(self.args, 43)):
             with self.assertRaises(RuntimeError):
                 verify_trace(unexpected, args, 0)
+
+
+class WindowsAuditReportTests(unittest.TestCase):
+    header = ("Machine Name,Policy Target,Subcategory,Subcategory GUID,"
+              "Inclusion Setting,Exclusion Setting")
+
+    def report(self, setting: str, suffix: str = "") -> str:
+        return (self.header + (",Setting Value" if suffix else "") + "\r\n"
+                + f"FIXTURE,System,Filtering Platform Connection,{AUDIT_GUID},{setting},{suffix}\r\n")
+
+    def test_six_column_get_and_consistent_numeric_report(self) -> None:
+        for value, label in enumerate(("No Auditing", "Success", "Failure", "Success and Failure")):
+            with self.subTest(value=value):
+                self.assertEqual(parse_audit_setting(self.report(label)), value)
+                self.assertEqual(parse_audit_setting(self.report(label, "," + str(value))), value)
+
+    def test_ambiguous_or_unrecognized_report_refused(self) -> None:
+        valid = self.report("Success")
+        for report in ("", self.report("Unknown"), self.report("Success", ",2"),
+                       valid.replace("System,", "User,"),
+                       valid.replace(AUDIT_GUID, "{00000000-0000-0000-0000-000000000000}"),
+                       valid.replace("Success,", "Success,Failure"),
+                       valid + valid.splitlines()[1] + "\n"):
+            with self.subTest(report=report):
+                with self.assertRaises(RuntimeError):
+                    parse_audit_setting(report)
 
 
 if __name__ == "__main__":
