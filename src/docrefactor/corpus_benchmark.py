@@ -1,7 +1,8 @@
 """Evaluate current extraction against independently labeled synthetic cases.
 
-Metrics are document-level and conditional on successful observation.
-Rejected and partial documents are reported separately, never clearance.
+Historical metrics are retained for reproducibility. Coverage-aware metrics
+distinguish observed signals from unknown absence in incomplete documents.
+Neither metric grants clearance or proves full semantic coverage.
 """
 
 from __future__ import annotations
@@ -36,6 +37,47 @@ def score(rows: list[dict[str, object]]) -> dict[str, object]:
                           "recall_observed": tp / (tp + fn) if tp + fn else None,
                           "recall_all_positives": tp / (tp + fn + abstained_positive)
                           if tp + fn + abstained_positive else None}
+    return metrics
+
+
+def coverage_score(rows: list[dict[str, object]]) -> dict[str, object]:
+    """Document-level scores without treating incomplete absence as a negative.
+
+    Positive observations on partial documents still count as predictions.
+    An absent signal in a partial/rejected document is unknown, even when
+    the fictional gold label is negative. Completed means the bounded
+    adapter finished, not that every semantic property was inspected.
+    """
+    metrics = {}
+    for label in CLASSES:
+        tp = fp = fn = tn = unknown_positive = unknown_negative = 0
+        for row in rows:
+            status = row["actual_status"]
+            if status not in {"completed", "partial", "rejected"}:
+                raise AuditError("corpus_scoring_invalid_status")
+            positive = label in row["positive"]
+            detected = label in row["detected"]
+            if status == "rejected" and detected:
+                raise AuditError("corpus_scoring_rejected_prediction")
+            if detected:
+                tp += positive
+                fp += not positive
+            elif status == "completed":
+                fn += positive
+                tn += not positive
+            else:
+                unknown_positive += positive
+                unknown_negative += not positive
+        known = tp + fp + fn + tn
+        positives = tp + fn + unknown_positive
+        metrics[label] = {
+            "tp": tp, "fp": fp, "fn": fn, "tn": tn,
+            "unknown_positive": unknown_positive, "unknown_negative": unknown_negative,
+            "decision_coverage": known / len(rows) if rows else None,
+            "precision": tp / (tp + fp) if tp + fp else None,
+            "recall_decided": tp / (tp + fn) if tp + fn else None,
+            "recall_all_positives": tp / positives if positives else None,
+        }
     return metrics
 
 
@@ -93,10 +135,21 @@ def run(path: Path, *, version: int = CORPUS_VERSION) -> dict[str, object]:
             **({"pii_positive": case["pii_positive"]} if version >= 3 else {}),
             "seconds": round(elapsed, 6),
         })
+    # Per-case rereads alone cannot detect modifications to an earlier
+    # fixture during a later extraction. Recheck the entire flat generated
+    # source tree and all original bytes before publishing the report.
+    root = path / "copy"
+    expected_hashes = {case["name"]: case["sha256"] for case in manifest["cases"]}
+    if ({entry.name for entry in root.iterdir()} != set(expected_hashes)
+            or any(entry.is_symlink() or not entry.is_file()
+                   or hashlib.sha256(entry.read_bytes()).hexdigest() != expected_hashes[entry.name]
+                   for entry in root.iterdir())):
+        raise AuditError("corpus_source_tree_modified")
     by_format = {}
     for extension in sorted({row["format"] for row in rows}):
         selected = [row for row in rows if row["format"] == extension]
         by_format[extension] = {"cases": len(selected), "metrics": score(selected),
+                                "coverage_metrics": coverage_score(selected),
                                 "status_counts": {status: sum(row["actual_status"] == status for row in selected)
                                                   for status in ("completed", "partial", "rejected")}}
     by_locale = {locale: score([row for row in rows if row["locale"] == locale])
@@ -105,6 +158,18 @@ def run(path: Path, *, version: int = CORPUS_VERSION) -> dict[str, object]:
         "corpus_version": version, "synthetic_only": True,
         "adapter": "current_docrefactor_baseline", "capabilities": extraction_capabilities(),
         "cases": rows, "metrics": score(rows), "by_format": by_format, "by_locale": by_locale,
+        "coverage_scoring_version": 1,
+        "coverage_metrics": coverage_score(rows),
+        "coverage_by_locale": {
+            locale: coverage_score([row for row in rows if row["locale"] == locale])
+            for locale in sorted({row["locale"] for row in rows})},
+        "coverage_by_status": {
+            status: coverage_score([row for row in rows if row["actual_status"] == status])
+            for status in ("completed", "partial", "rejected")},
+        "manifest_sha256": hashlib.sha256(json.dumps(
+            manifest, sort_keys=True, ensure_ascii=True, separators=(",", ":")
+        ).encode("ascii")).hexdigest(),
+        "independent_holdout_verified": False, "source_tree_verified_after_analysis": True,
         "status_counts": {status: sum(row["actual_status"] == status for row in rows)
                           for status in ("completed", "partial", "rejected")},
         "contract_matches": all(row["contract_matches"] for row in rows),
@@ -123,6 +188,10 @@ def run(path: Path, *, version: int = CORPUS_VERSION) -> dict[str, object]:
         }
         result["by_split"] = {
             split: score([row for row in rows if row["split"] == split])
+            for split in ("development", "holdout", "extension")
+        }
+        result["coverage_by_split"] = {
+            split: coverage_score([row for row in rows if row["split"] == split])
             for split in ("development", "holdout", "extension")
         }
     (path / "corpus-result.json").write_text(json.dumps(result, sort_keys=True, indent=2) + "\n",
