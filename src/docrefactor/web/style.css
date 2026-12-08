@@ -49,7 +49,7 @@ h2[tabindex="-1"]:focus{outline:3px solid var(--accent);outline-offset:3px}
 textarea:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 
 /* Visual workspace: compact persistent navigation and a bounded hierarchy canvas. */
-:root{--accent:#086c71;--ink:#19313e;--muted:#607580;--line:#dce6e8;--bg:#f4f7f7;--light:#e6f4f3;font-size:14px}
+:root{--accent:#086c71;--ink:#19313e;--muted:#607580;--line:#dce6e8;--bg:#f4f7f7;--light:#e6f4f3;font-size:16px}
 header{padding:12px 22px;gap:12px}h1{font-size:1.25rem;letter-spacing:-.02em}
 main,footer{max-width:none;padding-inline:14px}main{margin:12px auto}
 .panel{padding:14px;border-radius:10px;min-width:0}button,input,select{min-height:30px}
@@ -345,7 +345,7 @@ header{padding:9px 16px}
 .focused-explore #inventory-panel>.heading h2{font-size:.87rem}
 .focused-explore #inventory-panel>.heading{margin-bottom:5px}
 .focused-explore #inventory-panel .metric{padding:4px 8px}
-.focused-explore #inventory-panel .metric span{font-size:.72rem}
+.focused-explore #inventory-panel .metric span{font-size:.8rem}
 .focused-explore #inventory-panel .metric strong{font-size:1rem}
 .focused-explore #inventory-panel #coverage,.focused-explore #inventory-panel #issues{display:inline-block;margin:2px 12px 0 0}
 .focused-explore #inventory-panel #job-progress{font-size:.75rem}
@@ -373,7 +373,7 @@ header{padding:9px 16px}
 .outline-mode .doc-map-card{display:flex;align-items:center;gap:7px;min-height:34px;padding:5px 6px;border:1px solid transparent;background:transparent;border-radius:4px;box-shadow:none}
 .outline-mode .doc-map-card strong{font-weight:550;flex:1;min-width:0;overflow-wrap:anywhere}
 .outline-mode .doc-map-card>small:not(.tree-metric){display:none}
-.outline-mode .doc-map-card .tree-metric{font-size:.74rem;line-height:1.35;color:var(--muted);white-space:normal;text-align:right;max-width:58%;flex:0 1 auto}
+.outline-mode .doc-map-card .tree-metric{font-size:.82rem;line-height:1.35;color:var(--muted);white-space:normal;text-align:right;max-width:58%;flex:0 1 auto}
 .outline-mode .doc-map-card[data-kind=directory]::after{display:none}
 .outline-mode .doc-map-card[data-kind=directory]::before{content:"▸";width:10px;flex:none;color:var(--muted)}
 .outline-mode .doc-map-card[aria-expanded=true]::before{content:"▾"}
@@ -451,3 +451,38 @@ header{padding:9px 16px}
 .map-heading{display:flex;align-items:center;gap:7px;margin-inline-end:auto;min-width:0}
 .map-heading .help-tip{margin:0}
 .map-heading .help-trigger{min-width:22px;width:22px;min-height:22px}
+
+/* Compact, readable naming preferences: native checkboxes beside their labels. */
+#taxonomy-naming{
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,11.5rem),1fr));
+  align-items:center;
+  gap:.25rem .65rem;
+  margin:0;
+  padding:.35rem .65rem .55rem;
+  border:1px solid var(--line);
+  border-radius:.5rem;
+  background:var(--surface-muted);
+}
+#taxonomy-naming legend{font-size:.9rem;font-weight:600;padding:0 .25rem}
+#taxonomy-naming label{
+  display:flex;
+  align-items:center;
+  gap:.45rem;
+  min-height:30px;
+  padding:.2rem .25rem;
+  border-radius:.3rem;
+  cursor:pointer;
+}
+#taxonomy-naming label:hover{background:var(--light)}
+#taxonomy-naming label:focus-within{background:var(--light)}
+#taxonomy-naming input[type=checkbox]{
+  flex:0 0 auto;
+  inline-size:1.05rem;
+  block-size:1.05rem;
+  min-height:0;
+  padding:0;
+  margin:0;
+}
+#taxonomy-naming label span{min-width:0;overflow-wrap:anywhere}
+#taxonomy-naming label:has(input:disabled){cursor:default}
