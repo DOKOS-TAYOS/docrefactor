@@ -10,7 +10,7 @@ const $ = id => document.getElementById(id);
 let lang = "en", csrf = "", parent = ".", term = "", after = null, scanId = null, lastReport = null;
 let sessionEpoch = 0, viewEpoch = 0, scopeEpoch = 0;
 let loginReady=false, loginBusy=false;
-let workspaceView="explore-title", mapMode="visual", mapEpoch=0, mapSelection=null;
+let workspaceView="explore-title", mapMode="outline", mapEpoch=0, mapSelection=null;
 const MAP_LIMIT=180, MAP_BATCH=10;
 function loginControls(){const disabled=!loginReady||loginBusy;$("token").disabled=disabled;$("login-submit").disabled=disabled;}
 let policyData=null, proposal=null, previewEpoch=0, compareEpoch=0, compareAfter=null, compareData=null;
@@ -70,16 +70,9 @@ function updateActionHints(){
     const label=button.querySelector("[data-t]");
     if(label){button.title=t(label.dataset.t);button.setAttribute("aria-label",button.title);}
   }
-  for(const id of ["map-smaller","map-larger","map-reset","inspector-reset","up","clear"]){
+  for(const id of ["map-smaller","map-larger","map-reset","up","clear"]){
     const button=$(id);button.title=t(button.dataset.t);button.setAttribute("aria-label",button.title);
   }
-}
-function renderWorkflow(){
-  const stages={"explore-title":"workflowExploreHint","taxonomy-title":"workflowClassifyHint","plan-title":"workflowPlanHint"};
-  $("operator-flow").hidden=!(workspaceView in stages);
-  $("workflow-status").textContent=stages[workspaceView]?t(stages[workspaceView]):"";
-  for(const button of $("operator-flow").querySelectorAll("[data-go]"))
-    button.setAttribute("aria-current",String(button.dataset.go===workspaceView));
 }
 function goTo(view,trigger){
   selectView(view);focusResult(view,trigger);
@@ -114,7 +107,7 @@ function selectView(view){
   $("explore-diagnostics").open=audit||view==="all";
   diagnosticsUI.render();
   for(const details of document.querySelectorAll(".advanced-editor,.technical-detail,.operator-help"))details.open=view==="all";
-  setMapMode(mapMode);renderWorkflow();
+  setMapMode(mapMode);
 }
 function setMapMode(mode){
   mapMode=mode;
@@ -140,7 +133,7 @@ function focusResult(titleId,trigger){
   heading.focus();
 }
 function closeResult(clear){clear();focusResult("explore-title");}
-function translate(){document.documentElement.lang=lang;$("workspace-nav").setAttribute("aria-label",t("workspaceSections"));document.querySelectorAll("[data-t]").forEach(node=>{node.textContent=t(node.dataset.t);});$("term").placeholder=t("search");$("term").setAttribute("aria-label",t("search"));$("path").textContent=term?t("search")+": "+term:parent;for(const cell of $("entries").querySelectorAll("[data-size]"))cell.textContent=Number(cell.dataset.size).toLocaleString(lang);if(lastReport)renderReport(lastReport);renderJob();renderPolicies();renderProposal();renderComparisonSummary();renderPermissions();renderExtraction();renderSaved();renderDependencies();renderVersions();renderFormatCapabilities();renderOrganization();renderAnswer();diagnosticsUI.render();batchUI.render();taxonomyUI.render();planUI.render();const all=$("policy-root").querySelector("option[value=\"\"]");if(all)all.textContent=t("allRoots");$("map-canvas").setAttribute("aria-label",t(mapMode==="outline"?"mapOutline":"mapVisual"));updateMapCount();renderMapMeta();renderInspectorLayout();updateActionHints();renderWorkflow();}
+function translate(){document.documentElement.lang=lang;$("workspace-nav").setAttribute("aria-label",t("workspaceSections"));document.querySelectorAll("[data-t]").forEach(node=>{node.textContent=t(node.dataset.t);});$("term").placeholder=t("search");$("term").setAttribute("aria-label",t("search"));$("path").textContent=term?t("search")+": "+term:parent;for(const cell of $("entries").querySelectorAll("[data-size]"))cell.textContent=Number(cell.dataset.size).toLocaleString(lang);if(lastReport)renderReport(lastReport);renderJob();renderPolicies();renderProposal();renderComparisonSummary();renderPermissions();renderExtraction();renderSaved();renderDependencies();renderVersions();renderFormatCapabilities();renderOrganization();renderAnswer();diagnosticsUI.render();batchUI.render();taxonomyUI.render();planUI.render();const all=$("policy-root").querySelector("option[value=\"\"]");if(all)all.textContent=t("allRoots");$("map-canvas").setAttribute("aria-label",t(mapMode==="outline"?"mapOutline":"mapVisual"));updateMapCount();renderMapMeta();renderInspectorLayout();updateActionHints();renderTheme();renderTreeMetrics();for(const trigger of document.querySelectorAll(".help-trigger")){trigger.title=t(trigger.dataset.helpLabel);trigger.setAttribute("aria-label",trigger.title);} $("guide-open").title=t("guideTitle");$("list-mode").title=t("tableView");}
 async function api(path, body) {
   const epoch=sessionEpoch, scope=scopeEpoch;
   const options = {credentials:"same-origin",cache:"no-store"};
@@ -163,7 +156,7 @@ function showLogin(){
   renderEfficiency(null);$("coverage").textContent="";$("issues").textContent="";$("path").textContent=".";
   $("duplicate-panel").hidden=true;$("more").hidden=true;loginControls();msg("");
 }
-function showWorkspace(){selectView("explore-title");$("workspace").hidden=false;$("login").hidden=true;}
+function showWorkspace(){mapMode="outline";selectView("explore-title");$("workspace").hidden=false;$("login").hidden=true;}
 function metric(label,value){const node=make("div","","metric");node.append(make("span",t(label)),make("strong",String(value)));return node;}
 function renderEfficiency(data){const node=$("metadata-efficiency");node.hidden=!data?.metadata_efficiency;node.textContent=data?.metadata_efficiency?t("efficiencyHint")+": "+Object.entries(data.metadata_efficiency).map(([k,v])=>t(k)+": "+v.toLocaleString(lang)).join(" · "):"";}
 function renderReport(data){renderEfficiency(data);lastReport=data;$("metrics").replaceChildren(metric("files",data.counts.file||0),metric("folders",data.counts.directory||0),metric("bytes",data.logical_file_bytes.toLocaleString(lang)),metric("status",t(data.status)));$("coverage").textContent="ACL: "+t("unknown")+" · "+t("unknown")+" (content)";$("issues").textContent=t("issues")+": "+(Object.entries(data.issues).map(([k,v])=>k+": "+v).join(" · ")||"0");}
@@ -198,7 +191,7 @@ async function loadPage(reset){
   const view=++viewEpoch;
   if(reset){clearMap();diagnosticsUI.clear();after=null;$("entries").replaceChildren();}
   $("more").hidden=true;
-  const params=new URLSearchParams({root:$("root").value,limit:"100",after:after||""});
+  const params=new URLSearchParams({root:$("root").value,limit:"100",after:after||"",summaries:"true"});
   if(scanId)params.set("scan_id",scanId);
   if(term)params.set("term",term);else params.set("parent",parent);
   const data=await api((term?"/api/search":"/api/tree")+"?"+params.toString());
@@ -250,7 +243,7 @@ function updateMapCount(){
 function renderMapMeta(){
   if(!mapSelection)return;
   const item=mapSelection.item;
-  $("map-selection-meta").textContent=t(item.kind)+(item.size===null?"":" · "+item.size.toLocaleString(lang)+" "+t("size"));
+  $("map-selection-meta").textContent=t(item.kind)+" · "+metricDescription(item).title;
 }
 function clearMapSelection(){
   mapSelection=null;
@@ -307,7 +300,7 @@ function mapGroup(data,path,search,seed,continuation,color,root=false){
     busy=true;next.disabled=true;
     try{
       if(!buffer.length&&(initial||cursor)){
-        const params=new URLSearchParams({root:String(binding.root_index),scan_id:binding.scan_id,limit:String(MAP_BATCH),after:cursor||""});
+        const params=new URLSearchParams({root:String(binding.root_index),scan_id:binding.scan_id,limit:String(MAP_BATCH),after:cursor||"",summaries:"true"});
         params.set(search?"term":"parent",search||path);
         const page=await api((search?"/api/search":"/api/tree")+"?"+params.toString());
         if(!current()||page.scan_id!==binding.scan_id||Number(page.root_index)!==binding.root_index)return;
@@ -320,11 +313,46 @@ function mapGroup(data,path,search,seed,continuation,color,root=false){
   next.addEventListener("click",advance);
   return {list,start:()=>{if(initial){list.append(more);advance();}else present();}};
 }
+const mapMetrics=new WeakMap();
+function sizeLabel(value){
+  if(value===null||value===undefined)return t("unknown");
+  const bytes=BigInt(value),units=["B","KiB","MiB","GiB","TiB","PiB","EiB"];
+  let unit=0,divisor=1n;
+  while(unit<units.length-1&&bytes>=divisor*1024n){unit++;divisor*=1024n;}
+  const number=unit?Number(bytes*10n/divisor)/10:Number(bytes);
+  return number.toLocaleString(lang,{maximumFractionDigits:1})+" "+units[unit];
+}
+function metricDescription(item){
+  const summary=item.descendant_summary;
+  if(item.kind==="directory"){
+    if(!summary)return {text:t("treeUnknownTotals"),title:t("treeUnknownTotals")};
+    const lower=summary.complete?"":"≥",bytesLower=summary.bytes_complete?"":"≥";
+    const text=lower+summary.directories.toLocaleString(lang)+" "+t("treeDirs")+" · "+
+      lower+summary.files.toLocaleString(lang)+" "+t("treeFiles")+" · "+
+      bytesLower+sizeLabel(summary.logical_bytes)+" · "+t("treeDepth")+" "+lower+summary.max_depth;
+    return {text,title:text+" · "+bytesLower+BigInt(summary.logical_bytes).toLocaleString(lang)+" B · "+t(summary.complete&&summary.bytes_complete?"treeRecordedTotals":"treeBoundedTotals")};
+  }
+  if(item.kind==="file"){
+    const value=item.logical_bytes??item.size;
+    return {text:sizeLabel(value),title:value==null?t("unknown"):BigInt(value).toLocaleString(lang)+" B"};
+  }
+  return {text:t(item.kind),title:t(item.kind)};
+}
+function updateTreeMetric(button){
+  const item=mapMetrics.get(button);if(!item)return;
+  const details=metricDescription(item);
+  button.querySelector(".tree-metric").textContent=details.text;
+  button.title=item.relative_path+" · "+details.title;
+}
+function renderTreeMetrics(){
+  for(const button of $("map-tree").querySelectorAll(".doc-map-card"))updateTreeMetric(button);
+}
 function mapCard(item,data,search,color){
   const node=make("li","","doc-map-node"),button=make("button","","doc-map-card branch-"+color);
   button.type="button";button.dataset.path=item.relative_path;button.dataset.kind=item.kind;
-  button.title=item.relative_path+(item.size===null?"":" · "+item.size+" B");button.setAttribute("aria-current","false");
-  button.append(make("strong",search?item.relative_path:item.relative_path.split("/").at(-1)),translated("small",item.kind));
+  button.setAttribute("aria-current","false");
+  button.append(make("strong",search?item.relative_path:item.relative_path.split("/").at(-1)),translated("small",item.kind),make("small","","tree-metric"));
+  mapMetrics.set(button,item);updateTreeMetric(button);
   node.append(button);
   let group=null;
   if(item.kind==="directory")button.setAttribute("aria-expanded","false");
@@ -535,9 +563,31 @@ $("policy-approve").addEventListener("click",()=>run(approvePolicy));
 $("compare-form").addEventListener("submit",event=>{event.preventDefault();run(()=>loadComparison(true));});
 $("compare-form").addEventListener("change",clearComparison);
 $("compare-more").addEventListener("click",()=>run(()=>loadComparison(false)));
-$("theme").addEventListener("change",()=>{document.documentElement.dataset.theme=$("theme").value==="dark"?"dark":"light";});
-$("theme").value="light";
+function renderTheme(){
+  const dark=document.documentElement.dataset.theme==="dark",button=$("theme");
+  button.setAttribute("aria-pressed",String(dark));button.title=t(dark?"themeToLight":"themeToDark");
+  button.setAttribute("aria-label",button.title);
+}
+$("theme").addEventListener("click",()=>{
+  document.documentElement.dataset.theme=document.documentElement.dataset.theme==="dark"?"light":"dark";
+  renderTheme();
+});
 document.documentElement.dataset.theme="light";
+const guide=$("operator-guide");
+$("guide-open").addEventListener("click",()=>guide.showModal());
+$("guide-close").addEventListener("click",()=>guide.close());
+guide.addEventListener("close",()=>$("guide-open").focus());
+for(const trigger of document.querySelectorAll(".help-trigger")){
+  const wrapper=trigger.parentElement,content=$(trigger.getAttribute("aria-controls"));
+  let pinned=false;
+  const show=visible=>{content.hidden=!visible;trigger.setAttribute("aria-expanded",String(visible));};
+  wrapper.addEventListener("pointerenter",event=>{if(event.pointerType==="mouse")show(true);});
+  wrapper.addEventListener("pointerleave",()=>{if(!pinned)show(false);});
+  trigger.addEventListener("focus",()=>show(true));
+  trigger.addEventListener("blur",()=>{pinned=false;show(false);});
+  trigger.addEventListener("click",()=>{pinned=!pinned;show(pinned);});
+  trigger.addEventListener("keydown",event=>{if(event.key==="Escape"){pinned=false;show(false);event.stopPropagation();}});
+}
 $("lang").addEventListener("change",()=>{lang=$("lang").value;translate();});
 $("login-form").addEventListener("submit",event=>{
   event.preventDefault();
@@ -561,23 +611,48 @@ $("batch-explore").addEventListener("click",()=>{selectView("explore-title");cle
 $("map-mode").addEventListener("click",()=>setMapMode("visual"));
 $("outline-mode").addEventListener("click",()=>setMapMode("outline"));
 $("list-mode").addEventListener("click",()=>{clearMapSelection();setMapMode("list");});
-const inspectorSizes=["narrow","compact","normal","wide","widest"];
-let inspectorExpanded=false;
+let inspectorWidth=30,inspectorExpanded=false,resizePointer=null;
+const divider=$("inspector-divider"),exploreLayout=$("explore-layout");
 function renderInspectorLayout(){
-  const control=$("inspector-width"),index=Number(control.value);
-  $("explore-layout").dataset.inspectorSize=inspectorSizes[index];
-  control.setAttribute("aria-valuetext",t("inspectorSize_"+inspectorSizes[index]));
-  control.disabled=inspectorExpanded;
-  $("inspector-reset").disabled=inspectorExpanded;
-  $("explore-layout").classList.toggle("map-expanded",inspectorExpanded);
-  $("map-expand").setAttribute("aria-pressed",String(inspectorExpanded));
-  $("map-expand").textContent=t(inspectorExpanded?"mapRestore":"mapExpand");
+  exploreLayout.style.setProperty("--inspector-width",inspectorWidth+"%");
+  divider.setAttribute("aria-valuenow",String(inspectorWidth));
+  divider.setAttribute("aria-valuetext",inspectorWidth+"%");
+  divider.setAttribute("aria-label",t("inspectorWidth"));divider.title=t("splitterHelp");
+  divider.hidden=inspectorExpanded;
+  exploreLayout.classList.toggle("map-expanded",inspectorExpanded);
+  const expand=$("map-expand"),key=inspectorExpanded?"mapRestore":"mapExpand";
+  expand.setAttribute("aria-pressed",String(inspectorExpanded));
+  expand.title=t(key);expand.setAttribute("aria-label",expand.title);
+  expand.querySelector("span").dataset.t=key;expand.querySelector("span").textContent=t(key);
+}
+function setInspectorWidth(value){
+  inspectorWidth=Math.round(Math.max(22,Math.min(48,value)));renderInspectorLayout();
 }
 function resetInspectorLayout(){
-  $("inspector-width").value="2";inspectorExpanded=false;renderInspectorLayout();
+  resizePointer=null;exploreLayout.classList.remove("resizing-inspector");
+  inspectorExpanded=false;setInspectorWidth(30);
 }
-$("inspector-width").addEventListener("input",renderInspectorLayout);
-$("inspector-reset").addEventListener("click",()=>{$("inspector-width").value="2";renderInspectorLayout();});
+divider.addEventListener("pointerdown",event=>{
+  if(event.button!==0||inspectorExpanded)return;
+  resizePointer=event.pointerId;divider.setPointerCapture(event.pointerId);
+  exploreLayout.classList.add("resizing-inspector");event.preventDefault();divider.focus();
+});
+divider.addEventListener("pointermove",event=>{
+  if(resizePointer!==event.pointerId)return;
+  const bounds=exploreLayout.getBoundingClientRect();
+  if(bounds.width)setInspectorWidth((bounds.right-event.clientX)/bounds.width*100);
+});
+function endResize(event){
+  if(resizePointer!==event.pointerId)return;
+  resizePointer=null;exploreLayout.classList.remove("resizing-inspector");
+  if(divider.hasPointerCapture(event.pointerId))divider.releasePointerCapture(event.pointerId);
+}
+for(const type of ["pointerup","pointercancel","lostpointercapture"])divider.addEventListener(type,endResize);
+divider.addEventListener("dblclick",()=>setInspectorWidth(30));
+divider.addEventListener("keydown",event=>{
+  const values={ArrowLeft:inspectorWidth+2,ArrowRight:inspectorWidth-2,Home:22,End:48,Enter:30};
+  if(Object.hasOwn(values,event.key)){event.preventDefault();setInspectorWidth(values[event.key]);}
+});
 $("map-expand").addEventListener("click",()=>{inspectorExpanded=!inspectorExpanded;renderInspectorLayout();});
 const mapCanvas=$("map-canvas");
 let mapPan=null;
@@ -598,13 +673,13 @@ $("map-smaller").addEventListener("click",()=>setMapZoom(Number(mapCanvas.datase
 $("map-larger").addEventListener("click",()=>setMapZoom(Number(mapCanvas.dataset.zoom)+5));
 $("map-reset").addEventListener("click",resetMapZoom);
 mapCanvas.addEventListener("wheel",event=>{
-  if(!event.ctrlKey||!event.cancelable||!event.deltaY)return;
+  if(mapMode!=="visual"||!event.ctrlKey||!event.cancelable||!event.deltaY)return;
   event.preventDefault();
   const bounds=mapCanvas.getBoundingClientRect();
   setMapZoom(Number(mapCanvas.dataset.zoom)+(event.deltaY<0?5:-5),event.clientX-bounds.left,event.clientY-bounds.top);
 },{passive:false});
 mapCanvas.addEventListener("pointerdown",event=>{
-  if(event.pointerType!=="mouse"||event.button!==0||event.target.closest("button,input,select,a"))return;
+  if(mapMode!=="visual"||event.pointerType!=="mouse"||event.button!==0||event.target.closest("button,input,select,a"))return;
   mapPan={id:event.pointerId,x:event.clientX,y:event.clientY,left:mapCanvas.scrollLeft,top:mapCanvas.scrollTop};
   mapCanvas.setPointerCapture(event.pointerId);mapCanvas.classList.add("map-panning");
 });
