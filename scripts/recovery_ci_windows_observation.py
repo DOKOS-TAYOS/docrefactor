@@ -1,0 +1,264 @@
+"""Independent Windows recovery-worker observation on disposable hosted CI.
+
+The existing controller observes OS command lines and process accounting before
+resuming each restricted worker. WFP connection auditing is scoped in time;
+only queries for the recorded worker PIDs are issued, and only counts leave the
+observer. No packet capture, payload, external connection or product authority.
+"""
+from __future__ import annotations
+
+import csv
+import ctypes as c
+from ctypes import wintypes as w
+import io
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+
+SUBCATEGORY = "/subcategory:Filtering Platform Connection"
+SCRIPT = Path(__file__).with_name("generated_recovery_windows_roundtrip.py").resolve()
+CONTROL = Path(__file__).resolve()
+MAX_PROCESSES = 512
+EVENTS = (5154, 5155, 5156, 5157, 5158, 5159)
+
+
+def require(condition: bool, code: str) -> None:
+    if not condition:
+        raise RuntimeError(code)
+
+
+def hosted_ci() -> None:
+    require(sys.platform == "win32" and os.environ.get("GITHUB_ACTIONS") == "true"
+            and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+            and os.environ.get("DOCREFACTOR_L2_OBSERVE") == "1", "observer_hosted_ci_only")
+
+
+def system_command(name: str, *args: str) -> str:
+    exe = Path(os.environ["SystemRoot"]) / "System32" / (name + ".exe")
+    try:
+        result = subprocess.run([str(exe), *args], stdin=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                timeout=15, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        raise RuntimeError("native_observer_command_failed") from None
+    require(result.returncode == 0 and len(result.stdout) <= 1024 * 1024,
+            "native_observer_command_failed")
+    return result.stdout.decode("utf-8-sig", errors="replace")
+
+
+def audit_setting() -> int:
+    rows = list(csv.reader(io.StringIO(system_command("auditpol", "/get", SUBCATEGORY, "/r"))))
+    matches = [row for row in rows if "Filtering Platform Connection" in row]
+    require(len(matches) == 1 and len(matches[0]) >= 7
+            and matches[0][-1].strip() in {"0", "1", "2", "3"}, "audit_setting_unconfirmed")
+    return int(matches[0][-1])
+
+
+def set_audit(value: int) -> None:
+    system_command("auditpol", "/set", SUBCATEGORY,
+                   "/success:" + ("enable" if value & 1 else "disable"),
+                   "/failure:" + ("enable" if value & 2 else "disable"))
+    require(audit_setting() == value, "audit_setting_changed")
+
+
+def log_bounds() -> tuple[int, int]:
+    text = system_command("wevtutil", "gli", "Security")
+    oldest = re.search(r"(?mi)^\s*oldestRecordNumber:\s*(\d+)\s*$", text)
+    count = re.search(r"(?mi)^\s*numberOfLogRecords:\s*(\d+)\s*$", text)
+    require(oldest is not None and count is not None and int(count[1]) > 0,
+            "audit_log_bounds_unconfirmed")
+    start = int(oldest[1])
+    return start, start + int(count[1]) - 1
+
+
+def has_event(after: int, events: tuple[int, ...], pids: tuple[int, ...] = ()) -> bool:
+    require(len(pids) <= 3 and all(0 < pid < 2**32 for pid in pids), "audit_query_limit")
+    ids = " or ".join("EventID=" + str(event) for event in events)
+    query = f"*[System[({ids}) and EventRecordID>{after}]"
+    if pids:
+        values = []
+        for pid in pids:
+            for field in ("ProcessID", "ProcessId"):
+                for value in (str(pid), hex(pid)):
+                    values.append(f"Data[@Name='{field}']='{value}'")
+        query += " and EventData[" + " or ".join(values) + "]"
+    query += "]"
+    out = system_command("wevtutil", "qe", "Security", "/q:" + query,
+                         "/c:1", "/rd:true", "/f:xml", "/uni:false")
+    return bool(out.strip())
+
+
+class UnicodeString(c.Structure):
+    _fields_ = [("length", w.USHORT), ("maximum_length", w.USHORT), ("buffer", c.c_void_p)]
+
+
+class JobAccounting(c.Structure):
+    _fields_ = [(name, c.c_longlong) for name in
+                ("user", "kernel", "period_user", "period_kernel")] + [
+                    (name, w.DWORD) for name in ("faults", "total", "active", "terminated")]
+
+
+def bind(lib, name, args, result=w.BOOL):
+    fn = getattr(lib, name)
+    fn.argtypes, fn.restype = args, result
+    return fn
+
+
+class Observer:
+    def __init__(self) -> None:
+        hosted_ci()
+        kernel, nt = c.WinDLL("kernel32", use_last_error=True), c.WinDLL("ntdll")
+        pointer = c.c_void_p
+        self.query = bind(nt, "NtQueryInformationProcess",
+                          [w.HANDLE, w.ULONG, pointer, w.ULONG, c.POINTER(w.ULONG)], c.c_long)
+        self.create_job = bind(kernel, "CreateJobObjectW", [pointer, w.LPCWSTR], w.HANDLE)
+        self.assign = bind(kernel, "AssignProcessToJobObject", [w.HANDLE, w.HANDLE])
+        self.account = bind(kernel, "QueryInformationJobObject",
+                            [w.HANDLE, c.c_int, pointer, w.DWORD, c.POINTER(w.DWORD)])
+        self.kill_job = bind(kernel, "TerminateJobObject", [w.HANDLE, w.UINT])
+        self.close = bind(kernel, "CloseHandle", [w.HANDLE])
+        self.resume = bind(kernel, "ResumeThread", [w.HANDLE], w.DWORD)
+        self.pids: set[int] = set()
+        self.controls: set[int] = set()
+        self.launches = 0
+
+    def __enter__(self):
+        # The existing hosted-runner controller alone may change this one
+        # audit subcategory. No privilege is enabled or assigned by this code.
+        self.prior = audit_setting()
+        try:
+            if self.prior != 3:
+                set_audit(3)
+            _, self.start_record = log_bounds()
+        except BaseException:
+            if self.prior != 3:
+                set_audit(self.prior)
+            raise
+        return self
+
+    def command_line(self, process: int) -> str:
+        needed = w.ULONG()
+        # ProcessCommandLineInformation is checked for availability on this
+        # native runner. Unsupported query semantics are a blocker.
+        self.query(process, 60, None, 0, c.byref(needed))
+        require(c.sizeof(UnicodeString) <= needed.value <= 65536, "command_line_size")
+        raw = c.create_string_buffer(needed.value)
+        require(self.query(process, 60, raw, len(raw), c.byref(needed)) == 0,
+                "command_line_unavailable")
+        value = c.cast(raw, c.POINTER(UnicodeString)).contents
+        start = c.addressof(raw)
+        require(value.buffer is not None and value.length > 0 and value.length % 2 == 0
+                and value.length <= value.maximum_length
+                and start <= value.buffer <= start + len(raw) - value.length,
+                "command_line_bounds")
+        return c.wstring_at(value.buffer, value.length // 2)
+
+    def start(self, process, argv: list[str]) -> int:
+        require(4 <= len(argv) <= 6 and argv[0] == sys.executable
+                and all(re.fullmatch(r"[0-9a-f]{64}", arg) for arg in argv[4:])
+                and re.fullmatch(r"[a-z][a-z-]{0,63}", argv[2]) is not None,
+                "observed_arguments_invalid")
+        script = Path(argv[1]).resolve()
+        workspace = Path(argv[3])
+        require(workspace.parent == Path(os.environ["RUNNER_TEMP"]).resolve()
+                and workspace.name.startswith("docrefactor-l2b-win-"), "observed_workspace_invalid")
+        control = script == CONTROL and argv[2] == "loopback-control" and len(argv) == 4
+        require(control or script == SCRIPT, "observed_script_invalid")
+        require(self.command_line(process.process) == subprocess.list2cmdline(argv),
+                "observed_command_line_mismatch")
+        pid = process.pid
+        require(pid > 0 and pid not in self.pids and pid not in self.controls
+                and self.launches < MAX_PROCESSES, "observed_process_identity_ambiguous")
+        job = self.create_job(None, None)
+        require(bool(job), "observer_job_unavailable")
+        try:
+            require(bool(self.assign(job, process.process)), "observer_job_assignment_failed")
+            (self.controls if control else self.pids).add(pid)
+            self.launches += 1
+            require(self.resume(process.thread) == 1, "observed_worker_resume_failed")
+            return job
+        except BaseException:
+            self.kill_job(job, 90)
+            self.close(job)
+            raise
+
+    def finish(self, job: int) -> None:
+        try:
+            data = JobAccounting()
+            require(bool(self.account(job, 1, c.byref(data), c.sizeof(data), None)),
+                    "observer_job_accounting_failed")
+            require(data.total == 1 and data.active == 0, "unexpected_worker_descendant")
+        finally:
+            # Only the unnamed job created for this observed worker.
+            self.kill_job(job, 90)
+            self.close(job)
+
+    def verify(self) -> None:
+        require(self.pids and len(self.controls) == 1 and audit_setting() == 3,
+                "audit_control_unconfirmed")
+        control = tuple(self.controls)
+        # Allow a short bounded delivery delay for the kernel audit events.
+        for _ in range(10):
+            if has_event(self.start_record, (5156,), control):
+                break
+            time.sleep(0.5)
+        else:
+            raise RuntimeError("audit_connection_control_missing")
+        require(has_event(self.start_record, (5158,), control), "audit_bind_control_missing")
+        oldest, latest = log_bounds()
+        require(oldest <= self.start_record + 1 and latest > self.start_record,
+                "audit_log_rolled_or_unavailable")
+        require(not has_event(self.start_record, (1101, 1102, 1104, 1108)),
+                "audit_loss_or_reset_observed")
+        pids = sorted(self.pids)
+        for offset in range(0, len(pids), 3):
+            require(not has_event(self.start_record, EVENTS, tuple(pids[offset:offset + 3])),
+                    "worker_network_event_observed")
+        require(audit_setting() == 3 and log_bounds()[0] <= self.start_record + 1,
+                "audit_window_changed")
+        print("L2b Windows independent command lines and process accounting verified: " + str(len(pids)))
+        print("L2b Windows independent WFP connection observation calibrated; no worker events observed")
+
+    def __exit__(self, kind, value, traceback):
+        try:
+            if kind is None:
+                self.verify()
+        finally:
+            if self.prior != 3:
+                set_audit(self.prior)
+            else:
+                require(audit_setting() == self.prior, "audit_setting_changed")
+        print("L2b Windows prior audit setting restored and verified")
+        return False
+
+
+def loopback_control() -> int:
+    hosted_ci()
+    require(len(sys.argv) == 3 and sys.argv[1] == "loopback-control",
+            "control_invocation_invalid")
+    root = Path(sys.argv[2])
+    require(root.parent == Path(os.environ["RUNNER_TEMP"]).resolve()
+            and root.name.startswith("docrefactor-l2b-win-"), "control_scope_invalid")
+    # Positive control only. No bytes sent, no external addresses or DNS.
+    import socket
+
+    with socket.socket() as server, socket.socket() as client:
+        server.settimeout(3)
+        client.settimeout(3)
+        server.bind(("127.0.0.1", 0))
+        server.listen(1)
+        client.connect(server.getsockname())
+        accepted, _ = server.accept()
+        accepted.close()
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(loopback_control())
+    except (OSError, ValueError, RuntimeError, KeyError):
+        print("L2b Windows loopback observation control refused", file=sys.stderr)
+        raise SystemExit(90) from None
