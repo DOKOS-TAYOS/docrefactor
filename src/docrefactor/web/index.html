@@ -22,7 +22,7 @@
     </div>
   </header>
   <dialog id="operator-guide" aria-labelledby="guide-title">
-    <div class="guide-heading"><h2 id="guide-title" data-t="guideTitle">Guide</h2><button type="button" id="guide-close" class="secondary" data-t="close">Close</button></div>
+    <div class="guide-heading"><h2 id="guide-title" data-t="guideTitle">Guide</h2><button type="button" id="guide-close" class="secondary" data-t="closeEvidence">Close</button></div>
     <div class="guide-body">
       <p class="guide-safety" data-t="guideSafety"></p>
       <section><h3 data-t="guideStartTitle"></h3><p data-t="guideStartBody"></p></section>
@@ -136,11 +136,12 @@
         <p id="format-capabilities" class="sub"></p>
         </details>
         </div>
-        <div class="explore-layout" id="explore-layout" >
+        <div class="explore-layout" id="explore-layout" data-inspector-width="30">
           <div class="explore-main">
             <div id="map-panel">
               <div class="map-tools">
-                <strong id="map-view-title" data-t="mapOutline">File tree</strong>
+                <div class="map-heading"><strong id="map-view-title" data-t="mapOutline">File tree</strong><div class="help-tip"><button type="button" class="secondary help-trigger" aria-expanded="false" aria-controls="help-1" data-help-label="mapHelp">?</button><div class="help-content" id="help-1" hidden><p class="sub" data-t="mapHint">Expand folders and select a document to inspect. Connectors are containment only; colors distinguish branches, not risk. Historical inventory, not live coverage.</p>
+              <p class="sub map-navigation-hint" data-t="mapNavigationHint">Drag the background to pan, or use scrollbars and keyboard scrolling. Ctrl + wheel changes map zoom.</p></div></div></div>
                 <span id="map-count" class="sub" role="status"></span>
                 <button type="button" id="map-smaller" class="secondary" data-t="mapSmaller">Smaller</button>
                 <button type="button" id="map-larger" class="secondary" data-t="mapLarger">Larger</button>
@@ -150,8 +151,7 @@
                 <button type="button" id="map-reset" class="secondary" data-t="mapReset">Reset size</button>
                 <button type="button" id="map-expand" class="secondary icon-button" aria-pressed="false"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5M3 3l6 6m12-6-6 6M3 21l6-6m12 6-6-6"/></svg><span class="sr-only" data-t="mapExpand">Expand map</span></button>
               </div>
-              <div class="help-tip"><button type="button" class="secondary help-trigger" aria-expanded="false" aria-controls="help-1" data-help-label="mapHelp">?</button><div class="help-content" id="help-1" hidden><p class="sub" data-t="mapHint">Expand folders and select a document to inspect. Connectors are containment only; colors distinguish branches, not risk. Historical inventory, not live coverage.</p>
-              <p class="sub map-navigation-hint" data-t="mapNavigationHint">Drag the background to pan, or use scrollbars and keyboard scrolling. Ctrl + wheel changes map zoom.</p></div></div>
+              
               <div id="map-canvas" class="map-canvas" data-zoom="100" tabindex="0" role="region" aria-label="Visual document map">
                 <div id="map-tree"></div>
               </div>
