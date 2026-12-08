@@ -419,3 +419,35 @@ header{padding:9px 16px}
 .guide-body h3{margin:0 0 4px;font-size:1rem}
 .guide-body p{margin:4px 0}
 .guide-safety{background:var(--surface-muted);padding:10px 12px;border-radius:6px}
+
+/* Enumerated local splitter widths, with no inline style or CSP change. */
+.explore-layout[data-inspector-width="22"]{--inspector-width:22%}
+.explore-layout[data-inspector-width="23"]{--inspector-width:23%}
+.explore-layout[data-inspector-width="24"]{--inspector-width:24%}
+.explore-layout[data-inspector-width="25"]{--inspector-width:25%}
+.explore-layout[data-inspector-width="26"]{--inspector-width:26%}
+.explore-layout[data-inspector-width="27"]{--inspector-width:27%}
+.explore-layout[data-inspector-width="28"]{--inspector-width:28%}
+.explore-layout[data-inspector-width="29"]{--inspector-width:29%}
+.explore-layout[data-inspector-width="30"]{--inspector-width:30%}
+.explore-layout[data-inspector-width="31"]{--inspector-width:31%}
+.explore-layout[data-inspector-width="32"]{--inspector-width:32%}
+.explore-layout[data-inspector-width="33"]{--inspector-width:33%}
+.explore-layout[data-inspector-width="34"]{--inspector-width:34%}
+.explore-layout[data-inspector-width="35"]{--inspector-width:35%}
+.explore-layout[data-inspector-width="36"]{--inspector-width:36%}
+.explore-layout[data-inspector-width="37"]{--inspector-width:37%}
+.explore-layout[data-inspector-width="38"]{--inspector-width:38%}
+.explore-layout[data-inspector-width="39"]{--inspector-width:39%}
+.explore-layout[data-inspector-width="40"]{--inspector-width:40%}
+.explore-layout[data-inspector-width="41"]{--inspector-width:41%}
+.explore-layout[data-inspector-width="42"]{--inspector-width:42%}
+.explore-layout[data-inspector-width="43"]{--inspector-width:43%}
+.explore-layout[data-inspector-width="44"]{--inspector-width:44%}
+.explore-layout[data-inspector-width="45"]{--inspector-width:45%}
+.explore-layout[data-inspector-width="46"]{--inspector-width:46%}
+.explore-layout[data-inspector-width="47"]{--inspector-width:47%}
+.explore-layout[data-inspector-width="48"]{--inspector-width:48%}
+.map-heading{display:flex;align-items:center;gap:7px;margin-inline-end:auto;min-width:0}
+.map-heading .help-tip{margin:0}
+.map-heading .help-trigger{min-width:22px;width:22px;min-height:22px}
