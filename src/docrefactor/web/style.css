@@ -486,3 +486,36 @@ header{padding:9px 16px}
 }
 #taxonomy-naming label span{min-width:0;overflow-wrap:anywhere}
 #taxonomy-naming label:has(input:disabled){cursor:default}
+
+/* Compact review workflow: the three stages keep their different meanings. */
+.plan-status-line{display:flex;align-items:baseline;gap:.45rem 1rem;flex-wrap:wrap}
+.plan-status-line p{margin:.25rem 0}
+#plan-status{font-weight:600}
+#plan-next-action{flex:1;min-width:min(100%,18rem)}
+.plan-stage,#plan-tree-panel,#plan-inspection-panel{margin-top:1rem;padding-top:.8rem;border-top:1px solid var(--line);min-width:0}
+.plan-stage h3,#plan-tree-panel h3{margin:.15rem 0;font-size:1rem}
+.plan-stage .sub,#plan-tree-panel>.sub{margin:.35rem 0 .65rem}
+.stale-preview{border-top-color:var(--warning-ink)}
+.plan-review-actions{margin-top:.65rem}
+#plan-comparison input[type=checkbox]{width:1.05rem;height:1.05rem;min-height:0;margin:0}
+#plan-comparison input[type=text]{min-width:8rem;width:100%}
+.plan-path-cell{overflow-wrap:anywhere;min-width:8rem}
+.plan-row-status{min-width:11rem}
+.plan-status-tag{font-size:.84rem;color:var(--warning-ink)}
+.plan-reason-list{margin:.3rem 0 0;padding-inline-start:1rem;color:var(--muted);font-size:.8rem}
+.plan-tree-heading{display:flex;align-items:baseline;justify-content:space-between;gap:.25rem .5rem;flex-wrap:wrap;margin:.35rem 0}
+.plan-tree-heading small{font-size:.76rem;color:var(--muted)}
+.plan-tree-legend{display:flex;align-items:center;gap:.5rem 1rem;flex-wrap:wrap;margin:.3rem 0}
+.plan-legend-item{display:inline-flex;align-items:center;gap:.35rem;font-size:.8rem;color:var(--muted)}
+.plan-legend-mark{width:.65rem;height:.65rem;border-radius:2px;background:var(--selected-border)}
+.plan-legend-mark.conflict{background:var(--warning-ink)}
+.plan-map-inspector{margin:.5rem 0}
+.plan-map-inspector>h3{font-size:.86rem}
+.plan-map-inspector p{margin:.3rem 0}
+.plan-inspection-conclusion{padding:.65rem .8rem;border-inline-start:3px solid var(--warning-ink);background:var(--surface-muted);border-radius:.25rem}
+.plan-inspection-conclusion strong{color:var(--warning-ink)}
+.plan-inspection-conclusion p{margin:.3rem 0 0}
+.technical-tip{margin:.15rem .25rem .25rem 0}
+.technical-tip .help-content{overflow-wrap:anywhere;max-height:12rem;overflow:auto}
+.technical-tip .help-content p{margin:.3rem 0}
+@media(max-width:650px){.plan-tree-heading{display:block}.plan-status-line{display:block}}
