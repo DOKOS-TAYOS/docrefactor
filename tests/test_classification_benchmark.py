@@ -1,9 +1,11 @@
 """Fixed development challenge set: actual product queries, not a holdout."""
 from __future__ import annotations
 
+import tempfile
 import unittest
+from pathlib import Path
 
-from docrefactor.classification_benchmark import evaluate, score
+from docrefactor.classification_benchmark import Case, _run_case, evaluate, fixtures, score
 
 
 class ClassificationBenchmarkTests(unittest.TestCase):
@@ -38,6 +40,38 @@ class ClassificationBenchmarkTests(unittest.TestCase):
         self.assertEqual(result["metrics"]["folder"]["incorrect"], 1)
         self.assertEqual(result["metrics"]["reference"]["correct"], 2)
         self.assertEqual(result["metrics"]["reference"]["incorrect"], 1)
+
+    def test_corroboration_requires_distinct_agreeing_families_and_valid_references(self) -> None:
+        # New author-visible witnesses; same evidence can support the wrong
+        # purpose, so a gain here is not evidence of independent precision.
+        additional = (
+            Case("cross_channel", "en", "records", "Fictional meeting resolution.",
+                 ("work/agenda.txt", "archive/protocol.txt"), ("../archive/protocol.txt",)),
+            Case("cross_channel_wrong", "es", "finance", "Prevision ficticia de gastos.",
+                 ("work/agenda.txt", "archive/protocol.txt"), ("../archive/protocol.txt",)),
+            Case("overlap", "en", "records", "Fictional meeting note.",
+                 ("work/agenda.txt", "archive/agenda.txt"), ("../archive/agenda.txt",)),
+            Case("conflict", "es", "records", "Acta ficticia de acuerdos.",
+                 ("work/agenda.txt", "ledger/cost.csv"), ("../ledger/cost.csv",)),
+            Case("fragment", "en", "records", "Fictional minutes.",
+                 ("work/agenda.txt", "work/protocol.txt"), ("agenda.txt#section",)),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            rows = {case.key: _run_case(root / case.key, case, include_candidate=True)
+                    for case in (*fixtures(), *additional)}
+        for key in ("cross_channel", "cross_channel_wrong"):
+            self.assertIsNone(rows[key]["folder"]["suggested_category"])
+            self.assertIsNone(rows[key]["reference"]["suggested_category"])
+            self.assertEqual(rows[key]["corroborated"]["suggested_category"], "records")
+            self.assertEqual(rows[key]["corroborated"]["reason"], "corroborated_folder_reference_heuristic")
+        for key in ("overlap", "conflict", "fragment", "one_family", "heterogeneous",
+                    "no_observation", "unresolved", "restricted", "mixed_references"):
+            self.assertIsNone(rows[key]["corroborated"]["suggested_category"], key)
+        self.assertEqual(rows["restricted"]["corroborated"]["reason"], "partial_coverage")
+        self.assertEqual(rows["fragment"]["corroborated"]["reason"], "reference_unavailable")
+        for key in ("unanimous", "remote_support", "misplaced", "ambiguous_truth"):
+            self.assertEqual(rows[key]["reference"], rows[key]["corroborated"])
 
     def test_score_distinguishes_abstention_unknown_and_wrong(self) -> None:
         rows = [{"truth": truth, "method": {"suggested_category": prediction}}

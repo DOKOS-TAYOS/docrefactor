@@ -11,7 +11,7 @@ import tempfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from .analytics import ask
+from .analytics import _query, ask
 from .core import AuditError, load_config
 from .demo import CONFIG, initialize
 from .evidence import record
@@ -26,6 +26,7 @@ METHODS = {
     "folder": "classification suggestions",
     "reference": "reference classification suggestions",
 }
+CANDIDATE = "corroborated"
 
 
 @dataclass(frozen=True)
@@ -94,7 +95,7 @@ def score(rows: list[dict], method: str) -> dict[str, object]:
     }
 
 
-def _run_case(workspace: Path, case: Case) -> dict:
+def _run_case(workspace: Path, case: Case, *, include_candidate: bool = False) -> dict:
     initialize(workspace)
     config_path = workspace / "docrefactor.toml"
     if case.deny is not None:
@@ -123,8 +124,15 @@ def _run_case(workspace: Path, case: Case) -> dict:
         record(config, item["item_id"], confirmed=True, scan_id=snapshot["scan_id"])
     row = {"case": case.key, "locale": case.locale, "truth": case.truth,
            "restricted": case.deny is not None}
-    for method, question in METHODS.items():
-        answer = ask(config, question, scan_id=snapshot["scan_id"])
+    methods = (*METHODS, CANDIDATE) if include_candidate else tuple(METHODS)
+    for method in methods:
+        if method == CANDIDATE:
+            answer = _query(config, "reference_classification_suggestions", None,
+                            root_index=0, scan_id=snapshot["scan_id"], corroborate_reference=True)
+            if answer["suggestion_method"] != "corroborated_reference_families_v1":
+                raise AuditError("classification_benchmark_candidate_mismatch")
+        else:
+            answer = ask(config, METHODS[method], scan_id=snapshot["scan_id"])
         if (answer["source_content_read"] is not False or answer["source_writes"] is not False
                 or answer["model_calls"] != 0 or answer["egress_authorized"] is not False
                 or answer["suggestions_approved"] is not False
