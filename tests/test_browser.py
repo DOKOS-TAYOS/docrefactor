@@ -539,6 +539,42 @@ pattern=".secret"
             self.assertEqual(dialogs, ["confirm"])
             self.assertEqual(outside, [])
 
+    def test_pilot_navigation_and_version_metadata_reflow(self) -> None:
+        with self.browser_case(active=False) as (page, token, dialogs, outside, _):
+            self.login(page, token, focused=True)
+            page.locator("#term").fill("version-test_v1.txt")
+            page.get_by_role("button", name="Search", exact=True).click()
+            page.locator("#map-tree [data-path='administration/version-test_v1.txt']").click()
+            page.locator("#map-selection-actions").get_by_role("button", name="Versions", exact=True).click()
+            expect(page.locator("#versions-entries tr")).to_have_count(2)
+            for locale in ("en", "es"):
+                page.locator("#lang").select_option(locale)
+                for width in (1440, 390, 320):
+                    with self.subTest(locale=locale, width=width):
+                        page.set_viewport_size({"width": width, "height": 800})
+                        nav = page.locator("#workspace-nav")
+                        self.assertTrue(nav.evaluate("""el => {
+                            const r = el.getBoundingClientRect();
+                            return el.scrollWidth <= el.clientWidth + 2 &&
+                                [...el.querySelectorAll('button')].every(b => {
+                                    const p = b.getBoundingClientRect();
+                                    return p.left >= r.left - 1 && p.right <= r.right + 1 &&
+                                        p.top >= r.top - 1 && p.bottom <= r.bottom + 1 &&
+                                        b.scrollWidth <= b.clientWidth + 2;
+                                });
+                        }"""))
+                        table = page.locator("#versions-panel .table-wrap")
+                        self.assertTrue(table.evaluate("""el =>
+                            el.scrollWidth <= el.clientWidth + 2 &&
+                            [...el.querySelectorAll('th,td')].every(c =>
+                                c.scrollWidth <= c.clientWidth + 2 &&
+                                c.scrollHeight <= c.clientHeight + 2)"""))
+                        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"))
+                        page.locator("#workspace-nav [data-jump='policies-title']").focus()
+                        expect(page.locator("#workspace-nav [data-jump='policies-title']")).to_be_focused()
+            self.assertEqual(dialogs, [])
+            self.assertEqual(outside, [])
+
     def test_inventory_locale_switch_preserves_loaded_rows(self) -> None:
         with self.browser_case(active=False) as (page, token, dialogs, outside, _):
             self.login(page, token)
@@ -1360,6 +1396,42 @@ pattern=".secret"
         }""", {"path": path, "data": data})
         self.assertEqual(result["status"], 200, result)
         return result["data"]
+
+    def test_intervening_context_revision_is_localized_and_rejected(self) -> None:
+        with self.browser_case(active=False) as (page, token, dialogs, outside, _):
+            self.login(page, token)
+            page.locator("#context-load").click()
+            expect(page.locator("#context-entries")).to_contain_text("No active context entries")
+            page.locator("#interview-topic").select_option("goals")
+            page.locator("#context-statement").fill("Initial fictional goal")
+            page.locator("#context-provenance").fill("Synthetic interview")
+            with page.expect_response(lambda response: response.url.endswith("/api/context/revise")) as saved:
+                page.locator("#context-save").click()
+            self.assertEqual(saved.value.status, 200)
+            initial = saved.value.json()["entries"][0]
+            expect(page.locator("#context-entries")).to_contain_text("Initial fictional goal")
+            page.locator("#context-entries").get_by_role("button", name="Edit entry").click()
+            page.locator("#context-statement").fill("Rejected stale fictional goal")
+            request = saved.value.request.post_data_json
+            replacement = self.browser_post(page, "/api/context/revise", {
+                **request, "previous_id": initial["id"], "statement": "Current fictional goal",
+            })
+            self.assertNotEqual(initial["id"], replacement["entries"][0]["id"])
+            page.locator("#lang").select_option("es")
+            with page.expect_response(lambda response: response.url.endswith("/api/context/revise")) as rejected:
+                page.locator("#context-save").click()
+            self.assertEqual(rejected.value.status, 409)
+            self.assertEqual(rejected.value.json()["error"], "stale_context_revision")
+            message = page.locator("#message")
+            expect(message).to_contain_text("La revisión del contexto ha cambiado.")
+            page.locator("#lang").select_option("en")
+            expect(message).to_contain_text("The context revision has changed.")
+            page.locator("#context-load").click()
+            expect(page.locator("#context-entries")).to_contain_text("Current fictional goal")
+            expect(page.locator("#context-entries")).not_to_contain_text("Rejected stale fictional goal")
+            expect(message).to_be_empty()
+            self.assertEqual(dialogs, ["confirm", "confirm"])
+            self.assertEqual(outside, [])
 
     def test_intervening_observation_blocks_stale_review_and_clears_editor(self) -> None:
         with self.browser_case(active=False) as (page, token, dialogs, outside, _):

@@ -377,6 +377,8 @@ Object.assign(words.es,{
   plan_historical_reference_relation_changed:"Relación de referencia histórica modificada",
   plan_historical_outgoing_reference_unresolved:"Referencia saliente sin resolver"
 });
+Object.assign(words.en,{staleContextRevision:"The context revision has changed. Load context again and review the current revision before retrying."});
+Object.assign(words.es,{staleContextRevision:"La revisión del contexto ha cambiado. Carga de nuevo el contexto y revisa la versión vigente antes de reintentar."});
 export function translateKey(language, key) {
   return words[language]?.[key] || key;
 }

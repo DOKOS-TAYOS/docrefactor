@@ -30,6 +30,25 @@ LINKS = frozenset({
 })
 DENIED = "private/hidden.txt"
 
+# Closed diagnostic vocabulary. Unexpected report values are aggregated,
+# never echoed into a shareable result.
+REASONS = frozenset({
+    "partial_coverage", "mixed_categories", "insufficient_support",
+    "reference_not_observed", "reference_unavailable", "reference_folder_conflict",
+    "unanimous_folder_heuristic", "unanimous_reference_heuristic",
+})
+
+
+def _abstention_reasons(rows: list[dict]) -> dict[str, dict[str, int]]:
+    counts = {method: {} for method in METHODS}
+    for row in rows:
+        for method in METHODS:
+            result = row[method]
+            if result["suggested_category"] is None:
+                reason = result["reason"] if result["reason"] in REASONS else "other"
+                counts[method][reason] = counts[method].get(reason, 0) + 1
+    return counts
+
 
 def _require(condition: bool, code: str) -> None:
     if not condition:
@@ -190,6 +209,18 @@ def score_baselines(packet: dict, manifest_sha256: str, frozen_labels: dict, ann
             locale: {method: score([row for row in admitted if row["locale"] == locale], method)
                      for method in METHODS} for locale in ("en", "es")},
         "restricted_cases": len(rows) - len(admitted),
+        # Partition policy refusals from admissible classification limitations.
+        # Report counts only; no document text, identifiers or raw reason values.
+        "abstention_reasons_known_admissible": _abstention_reasons(
+            [row for row in admitted if row["truth"] is not None]),
+        "abstention_reasons_unknown_admissible": _abstention_reasons(
+            [row for row in admitted if row["truth"] is None]),
+        "abstention_reasons_restricted": _abstention_reasons(
+            [row for row in rows if row["restricted"]]),
+        "abstention_reasons_by_locale_known_admissible": {
+            locale: _abstention_reasons([row for row in admitted
+                                       if row["locale"] == locale and row["truth"] is not None])
+            for locale in ("en", "es")},
         # Incorrect suggestions require correction; abstentions require
         # manual classification. Neither quantity measures human time.
         "known_admissible_review_proxy": {
