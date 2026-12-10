@@ -55,8 +55,8 @@ main,footer{max-width:none;padding-inline:14px}main{margin:12px auto}
 .panel{padding:14px;border-radius:10px;min-width:0}button,input,select{min-height:30px}
 button.secondary{color:var(--ink);border-color:var(--control-border)}button.secondary:hover:not(:disabled){background:var(--light)}
 button[aria-pressed=true],button[aria-current=true]{background:var(--light);color:var(--selected-ink);border-color:var(--selected-border);font-weight:650}
-.workspace-nav{position:sticky;top:0;z-index:5;background:var(--panel);padding:8px;gap:5px;border:1px solid var(--line);border-radius:8px;overflow-x:auto;flex-wrap:nowrap}
-.workspace-nav button{white-space:nowrap;flex:none}.workspace-source{display:flex;align-items:center;gap:8px;min-width:0}.workspace-source select{max-width:min(50vw,340px)}
+.workspace-nav{position:static;background:var(--panel);padding:8px;gap:5px;border:1px solid var(--line);border-radius:8px;flex-wrap:wrap;min-width:0}
+.workspace-nav button{white-space:normal;flex:0 1 auto;min-width:0;max-width:100%;overflow-wrap:anywhere}.workspace-source{display:flex;align-items:center;gap:8px;min-width:0}.workspace-source select{max-width:min(50vw,340px)}
 .view-inactive{display:none!important}.focused-explore #overview-title{font-size:.9rem;margin:0}.focused-explore .metric{padding:6px 10px}.focused-explore .metric strong{font-size:1.15rem;margin-top:1px}
 .focused-explore #job-events-load,.focused-explore #job-event-coverage,.focused-explore #job-event-more,.focused-explore #overview-title~.table-wrap{display:none}
 .focused-explore section:has(#overview-title)>.table-wrap{display:none}
@@ -339,8 +339,10 @@ header{padding:9px 16px}
 .workspace-nav{margin-bottom:10px;gap:4px;padding:5px 7px;scrollbar-width:thin}
 .workspace-nav button{font-weight:550;min-height:34px;padding:6px 9px}
 .workspace-nav button[aria-current=true],.workspace-nav button[aria-pressed=true]{font-weight:550}
-.workspace-nav button[data-jump="batch-title"]{margin-inline-start:auto;border-inline-start:1px solid var(--line);border-start-start-radius:0;border-end-start-radius:0}
-.workspace-nav .auxiliary-nav span[data-t]{position:static;width:auto;height:auto;padding:0;clip-path:none;white-space:nowrap;overflow:visible}
+.workspace-nav button[data-jump="batch-title"]{margin-inline-start:0}
+.workspace-nav .auxiliary-nav span[data-t]{min-width:0;overflow-wrap:anywhere}
+@media(min-width:1600px){.workspace-nav button[data-jump="batch-title"]{margin-inline-start:auto;border-inline-start:1px solid var(--line)}}
+.workspace-nav .auxiliary-nav span[data-t]{position:static;width:auto;height:auto;padding:0;clip-path:none;white-space:normal;overflow:visible}
 .focused-explore #inventory-panel{padding:8px 11px;margin-bottom:8px}
 .focused-explore #inventory-panel>.heading h2{font-size:.87rem}
 .focused-explore #inventory-panel>.heading{margin-bottom:5px}
@@ -524,3 +526,25 @@ header{padding:9px 16px}
 .plan-tree-item .plan-map-flag::before,.plan-map-node .plan-map-flag::before{content:"";display:inline-block;width:.65rem;height:.65rem;border-radius:2px;background:var(--selected-border);margin-inline-end:.35rem}
 .plan-tree-item .plan-map-flag.collision::before,.plan-map-node .plan-map-flag.collision::before{background:var(--warning-ink)}
 .plan-status-line>.technical-tip,.status-with-help>.technical-tip{margin:0}
+
+/* Pilot review: keep every navigation action and version timestamp readable.
+   Navigation is in normal flow so a wrapped bar cannot obscure results.
+   Preserve table semantics, wrap rather than hide observed metadata. */
+#versions-panel .table-wrap{max-width:100%}
+#versions-panel table{table-layout:fixed;width:100%}
+#versions-panel th,#versions-panel td{white-space:normal;overflow-wrap:anywhere;word-break:normal;text-align:start}
+#versions-panel th:nth-child(1){width:43%}
+#versions-panel th:nth-child(2){width:17%}
+#versions-panel th:nth-child(3){width:40%}
+#versions-panel .rule-form{grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr))}
+#versions-panel .rule-form select{min-width:0;max-width:100%}
+#version-comparison-metrics{grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr))}
+#version-comparison-metrics .metric strong{font-size:1rem}
+@media(max-width:650px){
+  .workspace-nav button{min-height:36px}
+  .workspace-nav .auxiliary-nav{min-width:0}
+  #versions-panel th,#versions-panel td{padding:.35rem}
+  #versions-panel th:nth-child(1){width:40%}
+  #versions-panel th:nth-child(2){width:19%}
+  #versions-panel th:nth-child(3){width:41%}
+}

@@ -539,6 +539,42 @@ pattern=".secret"
             self.assertEqual(dialogs, ["confirm"])
             self.assertEqual(outside, [])
 
+    def test_pilot_navigation_and_version_metadata_reflow(self) -> None:
+        with self.browser_case(active=False) as (page, token, dialogs, outside, _):
+            self.login(page, token, focused=True)
+            page.locator("#term").fill("version-test_v1.txt")
+            page.get_by_role("button", name="Search", exact=True).click()
+            page.locator("#map-tree [data-path='administration/version-test_v1.txt']").click()
+            page.locator("#map-selection-actions").get_by_role("button", name="Versions", exact=True).click()
+            expect(page.locator("#versions-entries tr")).to_have_count(2)
+            for locale in ("en", "es"):
+                page.locator("#lang").select_option(locale)
+                for width in (1440, 390, 320):
+                    with self.subTest(locale=locale, width=width):
+                        page.set_viewport_size({"width": width, "height": 800})
+                        nav = page.locator("#workspace-nav")
+                        self.assertTrue(nav.evaluate("""el => {
+                            const r = el.getBoundingClientRect();
+                            return el.scrollWidth <= el.clientWidth + 2 &&
+                                [...el.querySelectorAll('button')].every(b => {
+                                    const p = b.getBoundingClientRect();
+                                    return p.left >= r.left - 1 && p.right <= r.right + 1 &&
+                                        p.top >= r.top - 1 && p.bottom <= r.bottom + 1 &&
+                                        b.scrollWidth <= b.clientWidth + 2;
+                                });
+                        }"""))
+                        table = page.locator("#versions-panel .table-wrap")
+                        self.assertTrue(table.evaluate("""el =>
+                            el.scrollWidth <= el.clientWidth + 2 &&
+                            [...el.querySelectorAll('th,td')].every(c =>
+                                c.scrollWidth <= c.clientWidth + 2 &&
+                                c.scrollHeight <= c.clientHeight + 2)"""))
+                        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"))
+                        page.locator("#workspace-nav [data-jump='policies-title']").focus()
+                        expect(page.locator("#workspace-nav [data-jump='policies-title']")).to_be_focused()
+            self.assertEqual(dialogs, [])
+            self.assertEqual(outside, [])
+
     def test_inventory_locale_switch_preserves_loaded_rows(self) -> None:
         with self.browser_case(active=False) as (page, token, dialogs, outside, _):
             self.login(page, token)

@@ -73,6 +73,15 @@ class SemanticHoldoutTests(unittest.TestCase):
         self.assertEqual(result["metrics_admissible"]["reference"]["correct"], 2)
         self.assertEqual(result["metrics_admissible"]["folder"]["correct"], 1)
         self.assertEqual(result["metrics_admissible"]["folder"]["abstained"], 1)
+        self.assertEqual(result["abstention_reasons_known_admissible"],
+                         {"folder": {"insufficient_support": 1}, "reference": {}})
+        self.assertEqual(result["abstention_reasons_unknown_admissible"],
+                         {"folder": {"insufficient_support": 1},
+                          "reference": {"reference_not_observed": 1}})
+        self.assertEqual(result["abstention_reasons_restricted"],
+                         {"folder": {"partial_coverage": 1}, "reference": {"partial_coverage": 1}})
+        self.assertEqual(result["abstention_reasons_by_locale_known_admissible"]["es"],
+                         {"folder": {"insufficient_support": 1}, "reference": {}})
         self.assertNotIn("content", report["report"]["rows"][0])
         self.assertNotIn("truth", report["report"]["rows"][0])
         for method in ("folder", "reference"):
@@ -87,6 +96,13 @@ class SemanticHoldoutTests(unittest.TestCase):
         with self.assertRaisesRegex(AuditError, "holdout_restricted_suggestion"):
             score_baselines(packet, digest, labels, labels["annotation_sha256"],
                             changed, report["report_sha256"])
+
+    def test_abstention_summary_never_echoes_unknown_reason(self) -> None:
+        from docrefactor.semantic_holdout import _abstention_reasons
+
+        rows = [{"folder": {"suggested_category": None, "reason": "unrecognized private diagnostic"},
+                 "reference": {"suggested_category": "records", "reason": "unanimous_reference_heuristic"}}]
+        self.assertEqual(_abstention_reasons(rows), {"folder": {"other": 1}, "reference": {}})
 
     def test_manifest_tamper_refuses_before_baseline(self) -> None:
         packet = freeze_cases(fictional_cases())
