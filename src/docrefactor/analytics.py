@@ -152,7 +152,7 @@ def _naming_violations(path: str, patterns: list[str]) -> list[str]:
 def _reference_suggestion(
     db: sqlite3.Connection, config: Config, root_index: int, scan_id: str,
     source: str, item_id: str, targets: dict[str, tuple[str, str]],
-    folder_categories: set[str],
+    folder_categories: set[str], *, folder_families: set[str] | None = None,
 ) -> tuple[str | None, int, str]:
     """Use only the latest bounded historical observation, never source bytes."""
     row = db.execute(
@@ -198,6 +198,13 @@ def _reference_suggestion(
     support = len(families)
     if len(categories) > 1:
         return None, support, "mixed_categories"
+    # Evaluation-only corroboration: a valid reference and a unanimous
+    # folder may contribute distinct lexical families, never duplicate votes.
+    if (folder_families is not None and len(categories) == 1 and support == 1
+            and folder_categories == categories):
+        combined = families | folder_families
+        if len(combined) >= 2:
+            return next(iter(categories)), len(combined), "corroborated_folder_reference_heuristic"
     if len(categories) != 1 or support < 2:
         return None, support, "insufficient_support"
     proposed = next(iter(categories))
@@ -210,7 +217,8 @@ def _query(config: Config, intent: str, term: str | None, *,
            root_index: int, scan_id: str | None,
            taxonomy: dict[str, str] | None = None,
            naming: list[str] | None = None,
-           connection: sqlite3.Connection | None = None) -> dict[str, object]:
+           connection: sqlite3.Connection | None = None,
+           corroborate_reference: bool = False) -> dict[str, object]:
     if type(root_index) is not int or not 0 <= root_index < len(config.roots):
         raise AuditError("invalid_analytics_root")
     source = source_id(config.roots[root_index])
@@ -403,11 +411,14 @@ def _query(config: Config, intent: str, term: str | None, *,
                     proposed, support, reason = _reference_suggestion(
                         db, config, root_index, snapshot["id"], source, item["item_id"],
                         reference_targets, folder_categories.get(str(PurePosixPath(path).parent), set()),
+                        folder_families=(folder_families.get(str(PurePosixPath(path).parent), set())
+                                         if corroborate_reference else None),
                     )
                 suggestions.append({"relative_path": path, "suggested_category": proposed,
                                     "supporting_families": support, "reason": reason})
             result.update(items=suggestions, matched=matched, results_truncated=matched > MAX_RESULTS,
-                          suggestion_method="outgoing_reference_families_v1",
+                          suggestion_method=("corroborated_reference_families_v1" if corroborate_reference
+                                             else "outgoing_reference_families_v1"),
                           suggestions_approved=False, placement_authorized=False)
         elif intent == "classification_suggestions":
             suggestions = []

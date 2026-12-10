@@ -13,11 +13,12 @@ import tempfile
 import time
 from pathlib import Path
 
-from .classification_benchmark import Case, METHODS, RULES, _run_case, score
+from .classification_benchmark import CANDIDATE, Case, METHODS, RULES, _run_case, score
 from .core import AuditError
 from .semantic_evaluation import CATEGORIES
 
 VERSION = 1
+CANDIDATE_REPORT_VERSION = 2
 MAX_CASES = 64
 SUPPORTERS = frozenset({
     "work/agenda.txt", "work/protocol.txt", "work/cost.csv", "work/revenue.csv",
@@ -36,13 +37,14 @@ REASONS = frozenset({
     "partial_coverage", "mixed_categories", "insufficient_support",
     "reference_not_observed", "reference_unavailable", "reference_folder_conflict",
     "unanimous_folder_heuristic", "unanimous_reference_heuristic",
+    "corroborated_folder_reference_heuristic",
 })
 
 
-def _abstention_reasons(rows: list[dict]) -> dict[str, dict[str, int]]:
-    counts = {method: {} for method in METHODS}
+def _abstention_reasons(rows: list[dict], methods: tuple[str, ...] = tuple(METHODS)) -> dict[str, dict[str, int]]:
+    counts = {method: {} for method in methods}
     for row in rows:
-        for method in METHODS:
+        for method in methods:
             result = row[method]
             if result["suggested_category"] is None:
                 reason = result["reason"] if result["reason"] in REASONS else "other"
@@ -131,8 +133,9 @@ def freeze_labels(packet: dict, manifest_sha256: str, labels: dict) -> dict:
     return {"annotation": body, "annotation_sha256": _digest(body)}
 
 
-def run_baselines(packet: dict, manifest_sha256: str) -> dict:
-    """Run actual existing product baselines without accessing annotations."""
+def run_baselines(packet: dict, manifest_sha256: str, *, include_candidate: bool = False) -> dict:
+    """Run baselines and optionally the evaluation-only candidate, without labels."""
+    _require(type(include_candidate) is bool, "holdout_candidate_option_invalid")
     cases = _packet(packet, manifest_sha256)
     rows = []
     with tempfile.TemporaryDirectory(prefix="docrefactor-private-holdout-") as directory:
@@ -142,14 +145,16 @@ def run_baselines(packet: dict, manifest_sha256: str) -> dict:
                         None if row["links"] is None else tuple(row["links"]),
                         DENIED if row["restricted"] else None)
             start = time.perf_counter_ns()
-            result = _run_case(Path(directory).resolve() / case.key, case)
+            result = _run_case(Path(directory).resolve() / case.key, case,
+                               include_candidate=include_candidate)
             elapsed = time.perf_counter_ns() - start
             # Return only the bounded structured baseline output, never the
             # input text, references, local paths or annotation values.
             result.pop("truth")
             result["elapsed_ns"] = elapsed
             rows.append(result)
-    body = {"version": VERSION, "manifest_sha256": manifest_sha256, "rows": rows,
+    body = {"version": CANDIDATE_REPORT_VERSION if include_candidate else VERSION,
+            "manifest_sha256": manifest_sha256, "rows": rows,
             "model_calls": 0, "execution_authorized": False,
             "source_fixture_bytes_and_directories_verified": True}
     return {"report": body, "report_sha256": _digest(body)}
@@ -170,21 +175,22 @@ def score_baselines(packet: dict, manifest_sha256: str, frozen_labels: dict, ann
     body = frozen_report["report"]
     _require(set(body) == {"version", "manifest_sha256", "rows", "model_calls",
                            "execution_authorized", "source_fixture_bytes_and_directories_verified"}
-             and type(body["version"]) is int and body["version"] == VERSION
+             and type(body["version"]) is int and body["version"] in {VERSION, CANDIDATE_REPORT_VERSION}
              and body["manifest_sha256"] == manifest_sha256
              and type(body["model_calls"]) is int and body["model_calls"] == 0
              and body["execution_authorized"] is False
              and body["source_fixture_bytes_and_directories_verified"] is True
              and type(body["rows"]) is list and len(body["rows"]) == len(cases),
              "holdout_report_mismatch")
+    methods = (*METHODS, CANDIDATE) if body["version"] == CANDIDATE_REPORT_VERSION else tuple(METHODS)
     rows = []
     for case, row in zip(cases, body["rows"]):
-        _require(type(row) is dict and set(row) == {"case", "locale", "restricted", "elapsed_ns", *METHODS}
+        _require(type(row) is dict and set(row) == {"case", "locale", "restricted", "elapsed_ns", *methods}
                  and row["case"] == case["key"] and row["locale"] == case["locale"]
                  and row["restricted"] is case["restricted"]
                  and type(row["elapsed_ns"]) is int and row["elapsed_ns"] >= 0,
                  "holdout_report_mismatch")
-        for method in METHODS:
+        for method in methods:
             result = row[method]
             _require(type(result) is dict and set(result) == {"suggested_category", "reason", "status"}
                      and (result["suggested_category"] is None or
@@ -196,37 +202,51 @@ def score_baselines(packet: dict, manifest_sha256: str, frozen_labels: dict, ann
         rows.append({**row, "truth": canonical["annotation"]["labels"][case["key"]]})
     _require(_digest(body) == report_sha256 == frozen_report["report_sha256"], "holdout_report_mismatch")
     admitted = [row for row in rows if not row["restricted"]]
-    metrics = {method: score(admitted, method) for method in METHODS}
-    return {
-        "version": VERSION, "manifest_sha256": manifest_sha256, "annotation_sha256": annotation_sha256,
+    metrics = {method: score(admitted, method) for method in methods}
+    result = {
+        "version": body["version"], "manifest_sha256": manifest_sha256, "annotation_sha256": annotation_sha256,
         "report_sha256": report_sha256, "synthetic_only": True,
         "independent_holdout_verified": False, "reviewer_identity_verified": False,
         "chronology_verified": False, "baseline_runner_verified_by_scorer": False,
         "model_calls": 0, "execution_authorized": False, "candidate_adopted": False,
-        "metrics_all": {method: score(rows, method) for method in METHODS},
+        "metrics_all": {method: score(rows, method) for method in methods},
         "metrics_admissible": metrics,
         "by_locale_admissible": {
             locale: {method: score([row for row in admitted if row["locale"] == locale], method)
-                     for method in METHODS} for locale in ("en", "es")},
+                     for method in methods} for locale in ("en", "es")},
         "restricted_cases": len(rows) - len(admitted),
         # Partition policy refusals from admissible classification limitations.
         # Report counts only; no document text, identifiers or raw reason values.
         "abstention_reasons_known_admissible": _abstention_reasons(
-            [row for row in admitted if row["truth"] is not None]),
+            [row for row in admitted if row["truth"] is not None], methods),
         "abstention_reasons_unknown_admissible": _abstention_reasons(
-            [row for row in admitted if row["truth"] is None]),
+            [row for row in admitted if row["truth"] is None], methods),
         "abstention_reasons_restricted": _abstention_reasons(
-            [row for row in rows if row["restricted"]]),
+            [row for row in rows if row["restricted"]], methods),
         "abstention_reasons_by_locale_known_admissible": {
             locale: _abstention_reasons([row for row in admitted
-                                       if row["locale"] == locale and row["truth"] is not None])
+                                       if row["locale"] == locale and row["truth"] is not None], methods)
             for locale in ("en", "es")},
         # Incorrect suggestions require correction; abstentions require
         # manual classification. Neither quantity measures human time.
         "known_admissible_review_proxy": {
             method: {"incorrect_suggestions": metrics[method]["incorrect"],
                      "manual_classifications": metrics[method]["abstained"]}
-            for method in METHODS},
+            for method in methods},
         "reported_end_to_end_case_elapsed_ns": sum(row["elapsed_ns"] for row in rows),
         "human_review_time_measured": False, "peak_memory_measured": False,
     }
+    if CANDIDATE in methods:
+        known = [row for row in admitted if row["truth"] is not None]
+        result["candidate_paired_known_admissible"] = {
+            baseline: {
+                "correct_gains": sum(row[CANDIDATE]["suggested_category"] == row["truth"]
+                                     and row[baseline]["suggested_category"] != row["truth"] for row in known),
+                "correct_losses": sum(row[CANDIDATE]["suggested_category"] != row["truth"]
+                                      and row[baseline]["suggested_category"] == row["truth"] for row in known),
+                "new_incorrect_suggestions": sum(
+                    row[CANDIDATE]["suggested_category"] not in (None, row["truth"])
+                    and row[CANDIDATE]["suggested_category"] != row[baseline]["suggested_category"] for row in known),
+            } for baseline in METHODS
+        }
+    return result

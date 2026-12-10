@@ -97,6 +97,45 @@ class SemanticHoldoutTests(unittest.TestCase):
             score_baselines(packet, digest, labels, labels["annotation_sha256"],
                             changed, report["report_sha256"])
 
+    def test_candidate_report_is_opt_in_and_preserves_old_commitments(self) -> None:
+        cases = fictional_cases()
+        cases[0].update(supporters=["work/agenda.txt", "archive/protocol.txt"],
+                        links=["../archive/protocol.txt"])
+        packet = freeze_cases(cases)
+        digest = packet["manifest_sha256"]
+        labels = freeze_labels(packet, digest, {"c001": "records", "c002": "finance",
+                                               "c003": None, "c004": "records"})
+        old = run_baselines(packet, digest)
+        new = run_baselines(packet, digest, include_candidate=True)
+        self.assertEqual(old["report"]["version"], 1)
+        self.assertEqual(new["report"]["version"], 2)
+        for previous, current in zip(old["report"]["rows"], new["report"]["rows"]):
+            self.assertEqual({k: v for k, v in previous.items() if k != "elapsed_ns"},
+                             {k: v for k, v in current.items() if k not in ("elapsed_ns", "corroborated")})
+
+        def evaluate(report: dict) -> dict:
+            return score_baselines(packet, digest, labels, labels["annotation_sha256"],
+                                   report, report["report_sha256"])
+
+        prior, comparison = evaluate(old), evaluate(new)
+        self.assertNotIn("corroborated", prior["metrics_admissible"])
+        self.assertEqual(comparison["metrics_admissible"]["corroborated"]["correct"], 2)
+        self.assertEqual(comparison["candidate_paired_known_admissible"]["reference"]["correct_gains"], 1)
+        self.assertEqual(comparison["abstention_reasons_restricted"]["corroborated"], {"partial_coverage": 1})
+        self.assertFalse(comparison["candidate_adopted"])
+        changed = deepcopy(new)
+        changed["report"]["rows"][3]["corroborated"]["suggested_category"] = "records"
+        with self.assertRaisesRegex(AuditError, "holdout_restricted_suggestion"):
+            evaluate(changed)
+        changed = deepcopy(new)
+        changed["report"]["version"] = 1
+        with self.assertRaisesRegex(AuditError, "holdout_report_mismatch"):
+            evaluate(changed)
+        changed = deepcopy(new)
+        changed["report"]["rows"][0]["corroborated"]["suggested_category"] = "finance"
+        with self.assertRaisesRegex(AuditError, "holdout_report_mismatch"):
+            evaluate(changed)
+
     def test_abstention_summary_never_echoes_unknown_reason(self) -> None:
         from docrefactor.semantic_holdout import _abstention_reasons
 
