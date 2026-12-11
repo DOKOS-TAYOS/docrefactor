@@ -328,3 +328,7 @@ The pilot is not accepted. The two test-platform defects warrant a focused test-
 PR #102 exact head `e8f5158bc24288e4db30474985acdb5a106cdea5` passed CI 48887318033 (13/13); native browser jobs 150344435571 and 150344436073 each ran 24/24 passing tests including both formerly failing cases. Integrated at `f5b717e4f694218c6d89484f432ed205298bdbeb`; main CI 48890518654 passed 13/13, browser jobs 150355525800 and 150355525941 each passed 24/24. Runtime and distribution inputs unchanged.
 
 Local Ruff diagnostics were supplied and are documented in DEVELOPMENT_STATUS; no confirmed behavior defect, no clean lint claim. No broad format or changes to intentional fail-closed error contracts. Human operator review and explicit acceptance still outstanding. Scope approval, agent evidence and CI do not satisfy that gate. An explicit decision to defer human review records engineering completion only, not pilot acceptance. See roadmap 2.66.
+
+## Technical checkpoint closure with reservations (2026-12-11)
+
+The maintainer expressly closed the restricted engineering checkpoint and deferred human pilot acceptance. Engineering evidence remains as recorded above; automatic semantic classification quality, human usability/accessibility, lint debt, provenance/license/security and release gates are not accepted. The next synthetic-only model research phase may proceed through preparation, but no model/runtime acquisition, actual dispatch, workspace access, capability expansion or release is authorized. See roadmap 2.67.
