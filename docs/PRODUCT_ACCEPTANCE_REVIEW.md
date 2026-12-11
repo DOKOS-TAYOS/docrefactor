@@ -312,3 +312,7 @@ A separate agent-operated 40-case fictional comparison at integrated PR #97 retu
 ## Content comparator disposition (2026-12-11)
 
 The separate 48-case agent-operated version 3 review failed the proposed utility thresholds; partial lexicon exposure before freezing invalidates the blind-holdout claim. Zero restricted evaluation/suggestions observed; no clean quality or human acceptance claim. Do not adopt content_lexical. Preserve all earlier narrow L1/L2/L3 decisions. A manual-classification pilot requires explicit scope agreement and independent operator review; L4 automatic classification remains open, as do distribution and release gates. A local semantic-model experiment requires separate approval. See L4_TASK_EVALUATION.md.
+
+## Narrower pilot scope decision (2026-12-11)
+
+The maintainer agreed to finish the fictional local pilot with manual rule authoring and supervised review; semantic model work is deferred. This changes pilot sequencing, not FR-01–22, automatic classification acceptance or safety requirements. L1 acceptance with reservations and fixed synthetic L2/L3 remain unchanged. The final operator checklist and current installed-package evidence remain pending; a human must explicitly accept the restricted pilot or identify concrete blockers. No new blind classification holdout required for this scope; no general per-document override, automatic semantic clearance, execution authority, live model or release claimed. See DEVELOPMENT_PLAN.md and OPERATOR_GUIDE_ES.md.
