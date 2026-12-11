@@ -136,6 +136,67 @@ class SemanticHoldoutTests(unittest.TestCase):
         with self.assertRaisesRegex(AuditError, "holdout_report_mismatch"):
             evaluate(changed)
 
+    def test_content_concepts_and_conservative_abstention(self) -> None:
+        from docrefactor.semantic_holdout import _content_suggestion
+
+        for text, expected, reason in (
+            ("Meeting minutes describe the vote.", "records", "content_lexical_suggestion"),
+            ("La factura incluye pagos e impuestos.", "finance", "content_lexical_suggestion"),
+            ("El acta de la reunio\u0301n.", "records", "content_lexical_suggestion"),
+            ("Invoice invoices factura facturas.", None, "content_insufficient_signals"),
+            ("Meeting minutes mention the budget.", None, "content_mixed_signals"),
+            ("A note about an unknown matter.", None, "content_insufficient_signals"),
+            ("Preinvoice unpaidness.", None, "content_insufficient_signals"),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(_content_suggestion(text),
+                                 {"suggested_category": expected, "reason": reason,
+                                  "status": "completed", "evaluated": True})
+
+    def test_content_report_without_metadata_support_and_denied_dispatch(self) -> None:
+        from docrefactor.semantic_holdout import _content_suggestion
+
+        cases = fictional_cases()
+        cases[0].update(content="Meeting minutes describe the vote.", supporters=[], links=["missing.txt"])
+        cases[1].update(content="La factura contiene impuestos.", supporters=[], links=None)
+        cases[3].update(content="Acta de reunión con votación.")
+        packet = freeze_cases(cases)
+        digest = packet["manifest_sha256"]
+        labels = freeze_labels(packet, digest, {"c001": "records", "c002": "finance",
+                                               "c003": None, "c004": "records"})
+        with patch("docrefactor.semantic_holdout._content_suggestion", wraps=_content_suggestion) as classify:
+            report = run_baselines(packet, digest, include_content=True)
+            self.assertEqual(classify.call_count, 3)
+            self.assertNotIn(cases[3]["content"], [call.args[0] for call in classify.call_args_list])
+        self.assertEqual(report["report"]["version"], 3)
+        rows = report["report"]["rows"]
+        self.assertEqual(rows[3]["content_lexical"],
+                         {"suggested_category": None, "reason": "partial_coverage",
+                          "status": "partial", "evaluated": False})
+        self.assertNotIn("content", rows[0])
+        self.assertNotIn("truth", rows[0])
+
+        def evaluate(value: dict) -> dict:
+            return score_baselines(packet, digest, labels, labels["annotation_sha256"],
+                                   value, value["report_sha256"])
+
+        metrics = evaluate(report)
+        self.assertEqual(metrics["metrics_admissible"]["content_lexical"]["correct"], 2)
+        self.assertEqual(metrics["metrics_admissible"]["reference"]["correct"], 0)
+        self.assertEqual(metrics["content_candidate_paired_known_admissible"]["reference"]["correct_gains"], 2)
+        self.assertEqual(metrics["content_evaluated_cases"], 3)
+        self.assertFalse(metrics["candidate_adopted"])
+        changed = deepcopy(report)
+        changed["report"]["rows"][3]["content_lexical"]["evaluated"] = True
+        with self.assertRaisesRegex(AuditError, "holdout_content_admission_mismatch"):
+            evaluate(changed)
+        changed = deepcopy(report)
+        changed["report"]["rows"][0]["content_lexical"]["reason"] = "content_mixed_signals"
+        with self.assertRaisesRegex(AuditError, "holdout_content_result_mismatch"):
+            evaluate(changed)
+        with self.assertRaisesRegex(AuditError, "holdout_candidate_option_invalid"):
+            run_baselines(packet, digest, include_content=True, include_candidate=True)
+
     def test_abstention_summary_never_echoes_unknown_reason(self) -> None:
         from docrefactor.semantic_holdout import _abstention_reasons
 

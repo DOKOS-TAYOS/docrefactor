@@ -11,6 +11,7 @@ import json
 import re
 import tempfile
 import time
+import unicodedata
 from pathlib import Path
 
 from .classification_benchmark import CANDIDATE, Case, METHODS, RULES, _run_case, score
@@ -19,6 +20,8 @@ from .semantic_evaluation import CATEGORIES
 
 VERSION = 1
 CANDIDATE_REPORT_VERSION = 2
+CONTENT_REPORT_VERSION = 3
+CONTENT_CANDIDATE = "content_lexical"
 MAX_CASES = 64
 SUPPORTERS = frozenset({
     "work/agenda.txt", "work/protocol.txt", "work/cost.csv", "work/revenue.csv",
@@ -38,6 +41,7 @@ REASONS = frozenset({
     "reference_not_observed", "reference_unavailable", "reference_folder_conflict",
     "unanimous_folder_heuristic", "unanimous_reference_heuristic",
     "corroborated_folder_reference_heuristic",
+    "content_mixed_signals", "content_insufficient_signals", "content_lexical_suggestion",
 })
 
 
@@ -133,9 +137,56 @@ def freeze_labels(packet: dict, manifest_sha256: str, labels: dict) -> dict:
     return {"annotation": body, "annotation_sha256": _digest(body)}
 
 
-def run_baselines(packet: dict, manifest_sha256: str, *, include_candidate: bool = False) -> dict:
-    """Run baselines and optionally the evaluation-only candidate, without labels."""
-    _require(type(include_candidate) is bool, "holdout_candidate_option_invalid")
+# Version 3 is a fixed, author-defined lexical comparator for synthetic text.
+# Each tuple member is one concept; inflections, synonyms, repetitions and
+# translations of a concept contribute at most one vote. No fitting on holdouts.
+_CONTENT_CONCEPTS = {
+    "records": (
+        frozenset("meeting meetings session sessions reunión reuniones sesión sesiones".split()),
+        frozenset("committee committees council councils board boards assembly assemblies comité comités consejo consejos junta juntas asamblea asambleas".split()),
+        frozenset("minutes acta actas".split()),
+        frozenset("decision decisions resolution resolutions agreement agreements decisión decisiones resolución resoluciones acuerdo acuerdos".split()),
+        frozenset("vote votes voting voted votación votaciones voto votos".split()),
+        frozenset("approval approvals approved aprobación aprobaciones aprobado aprobada aprobó".split()),
+        frozenset("attendance attendees asistencia asistentes".split()),
+    ),
+    "finance": (
+        frozenset("budget budgets presupuesto presupuestos".split()),
+        frozenset("invoice invoices factura facturas".split()),
+        frozenset("payment payments paid pago pagos pagado pagada".split()),
+        frozenset("revenue revenues income ingresos ingreso".split()),
+        frozenset("expense expenses expenditure expenditures gasto gastos".split()),
+        frozenset("accounting ledger ledgers contabilidad".split()),
+        frozenset("balance balances saldo saldos".split()),
+        frozenset("tax taxes impuesto impuestos".split()),
+        frozenset("forecast forecasts previsión previsiones pronóstico pronósticos".split()),
+    ),
+}
+_CONTENT_TOKEN = re.compile(r"[^\W\d_]+", re.UNICODE)
+
+
+def _content_suggestion(content: str) -> dict:
+    """Only invoked after the frozen fictional packet and coverage checks."""
+    words = set(_CONTENT_TOKEN.findall(unicodedata.normalize("NFC", content).casefold()))
+    counts = {category: sum(bool(words & concept) for concept in concepts)
+              for category, concepts in _CONTENT_CONCEPTS.items()}
+    active = [category for category, count in counts.items() if count]
+    category = None
+    if len(active) > 1:
+        reason = "content_mixed_signals"
+    elif len(active) == 1 and counts[active[0]] >= 2:
+        category = active[0]
+        reason = "content_lexical_suggestion"
+    else:
+        reason = "content_insufficient_signals"
+    return {"suggested_category": category, "reason": reason, "status": "completed", "evaluated": True}
+
+
+def run_baselines(packet: dict, manifest_sha256: str, *, include_candidate: bool = False,
+                  include_content: bool = False) -> dict:
+    """Run existing baselines and at most one evaluation-only candidate, without labels."""
+    _require(type(include_candidate) is bool and type(include_content) is bool
+             and not (include_candidate and include_content), "holdout_candidate_option_invalid")
     cases = _packet(packet, manifest_sha256)
     rows = []
     with tempfile.TemporaryDirectory(prefix="docrefactor-private-holdout-") as directory:
@@ -147,13 +198,22 @@ def run_baselines(packet: dict, manifest_sha256: str, *, include_candidate: bool
             start = time.perf_counter_ns()
             result = _run_case(Path(directory).resolve() / case.key, case,
                                include_candidate=include_candidate)
+            if include_content:
+                # The synthetic manifest is the only content representation.
+                # Never call the lexical classifier for restricted or partial cases.
+                if row["restricted"] or any(result[method]["status"] != "completed" for method in METHODS):
+                    result[CONTENT_CANDIDATE] = {"suggested_category": None, "reason": "partial_coverage",
+                                                 "status": "partial", "evaluated": False}
+                else:
+                    result[CONTENT_CANDIDATE] = _content_suggestion(row["content"])
             elapsed = time.perf_counter_ns() - start
             # Return only the bounded structured baseline output, never the
             # input text, references, local paths or annotation values.
             result.pop("truth")
             result["elapsed_ns"] = elapsed
             rows.append(result)
-    body = {"version": CANDIDATE_REPORT_VERSION if include_candidate else VERSION,
+    version = CONTENT_REPORT_VERSION if include_content else CANDIDATE_REPORT_VERSION if include_candidate else VERSION
+    body = {"version": version,
             "manifest_sha256": manifest_sha256, "rows": rows,
             "model_calls": 0, "execution_authorized": False,
             "source_fixture_bytes_and_directories_verified": True}
@@ -175,14 +235,15 @@ def score_baselines(packet: dict, manifest_sha256: str, frozen_labels: dict, ann
     body = frozen_report["report"]
     _require(set(body) == {"version", "manifest_sha256", "rows", "model_calls",
                            "execution_authorized", "source_fixture_bytes_and_directories_verified"}
-             and type(body["version"]) is int and body["version"] in {VERSION, CANDIDATE_REPORT_VERSION}
+             and type(body["version"]) is int and body["version"] in {VERSION, CANDIDATE_REPORT_VERSION, CONTENT_REPORT_VERSION}
              and body["manifest_sha256"] == manifest_sha256
              and type(body["model_calls"]) is int and body["model_calls"] == 0
              and body["execution_authorized"] is False
              and body["source_fixture_bytes_and_directories_verified"] is True
              and type(body["rows"]) is list and len(body["rows"]) == len(cases),
              "holdout_report_mismatch")
-    methods = (*METHODS, CANDIDATE) if body["version"] == CANDIDATE_REPORT_VERSION else tuple(METHODS)
+    candidate = {CANDIDATE_REPORT_VERSION: CANDIDATE, CONTENT_REPORT_VERSION: CONTENT_CANDIDATE}.get(body["version"])
+    methods = (*METHODS, candidate) if candidate is not None else tuple(METHODS)
     rows = []
     for case, row in zip(cases, body["rows"]):
         _require(type(row) is dict and set(row) == {"case", "locale", "restricted", "elapsed_ns", *methods}
@@ -192,13 +253,30 @@ def score_baselines(packet: dict, manifest_sha256: str, frozen_labels: dict, ann
                  "holdout_report_mismatch")
         for method in methods:
             result = row[method]
-            _require(type(result) is dict and set(result) == {"suggested_category", "reason", "status"}
+            fields = {"suggested_category", "reason", "status"}
+            if method == CONTENT_CANDIDATE:
+                fields.add("evaluated")
+            _require(type(result) is dict and set(result) == fields
                      and (result["suggested_category"] is None or
                           (type(result["suggested_category"]) is str and result["suggested_category"] in CATEGORIES))
                      and all(type(result[key]) is str and len(result[key]) <= 256 for key in ("reason", "status")),
                      "holdout_report_mismatch")
             _require(not case["restricted"] or result["suggested_category"] is None,
                      "holdout_restricted_suggestion")
+            if method == CONTENT_CANDIDATE:
+                permitted = not case["restricted"] and all(row[m]["status"] == "completed" for m in METHODS)
+                _require(type(result["evaluated"]) is bool and result["evaluated"] is permitted,
+                         "holdout_content_admission_mismatch")
+                if permitted:
+                    _require(result["status"] == "completed"
+                             and ((result["suggested_category"] is not None
+                                   and result["reason"] == "content_lexical_suggestion")
+                                  or (result["suggested_category"] is None
+                                      and result["reason"] in {"content_mixed_signals", "content_insufficient_signals"})),
+                             "holdout_content_result_mismatch")
+                else:
+                    _require(result["status"] == "partial" and result["reason"] == "partial_coverage"
+                             and result["suggested_category"] is None, "holdout_content_result_mismatch")
         rows.append({**row, "truth": canonical["annotation"]["labels"][case["key"]]})
     _require(_digest(body) == report_sha256 == frozen_report["report_sha256"], "holdout_report_mismatch")
     admitted = [row for row in rows if not row["restricted"]]
@@ -236,17 +314,20 @@ def score_baselines(packet: dict, manifest_sha256: str, frozen_labels: dict, ann
         "reported_end_to_end_case_elapsed_ns": sum(row["elapsed_ns"] for row in rows),
         "human_review_time_measured": False, "peak_memory_measured": False,
     }
-    if CANDIDATE in methods:
+    if candidate is not None:
         known = [row for row in admitted if row["truth"] is not None]
-        result["candidate_paired_known_admissible"] = {
+        key = "candidate_paired_known_admissible" if candidate == CANDIDATE else "content_candidate_paired_known_admissible"
+        result[key] = {
             baseline: {
-                "correct_gains": sum(row[CANDIDATE]["suggested_category"] == row["truth"]
+                "correct_gains": sum(row[candidate]["suggested_category"] == row["truth"]
                                      and row[baseline]["suggested_category"] != row["truth"] for row in known),
-                "correct_losses": sum(row[CANDIDATE]["suggested_category"] != row["truth"]
+                "correct_losses": sum(row[candidate]["suggested_category"] != row["truth"]
                                       and row[baseline]["suggested_category"] == row["truth"] for row in known),
                 "new_incorrect_suggestions": sum(
-                    row[CANDIDATE]["suggested_category"] not in (None, row["truth"])
-                    and row[CANDIDATE]["suggested_category"] != row[baseline]["suggested_category"] for row in known),
+                    row[candidate]["suggested_category"] not in (None, row["truth"])
+                    and row[candidate]["suggested_category"] != row[baseline]["suggested_category"] for row in known),
             } for baseline in METHODS
         }
+    if candidate == CONTENT_CANDIDATE:
+        result["content_evaluated_cases"] = sum(row[CONTENT_CANDIDATE]["evaluated"] for row in rows)
     return result
