@@ -66,7 +66,11 @@ jobs:
       - if: runner.os == 'Linux'
         run: python -m docrefactor.corpus_benchmark synthetic-gold-pdf --version 3
   browser:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -77,7 +81,10 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install ".[server,browser-test]"
       - run: python -m pip check
-      - run: python -m playwright install --with-deps chromium
+      - if: runner.os == 'Linux'
+        run: python -m playwright install --with-deps chromium
+      - if: runner.os == 'Windows'
+        run: python -m playwright install chromium
       - run: python -m unittest discover -s tests -p test_browser.py -v
 
   dependency-inventory:

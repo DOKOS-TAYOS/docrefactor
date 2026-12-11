@@ -47,7 +47,7 @@ class BrowserTests(unittest.TestCase):
             os.utime(folder / "version-test_v1.txt", ns=(1_700_000_000_000_000_000,) * 2)
             os.utime(folder / "version-test_v2.txt", ns=(1_800_000_000_000_000_000,) * 2)
             malicious_name = "<img src=x onerror=alert(1)>.txt"
-            # This fixture is supported on POSIX; the browser CI job runs Linux.
+            # Windows forbids angle brackets in filenames; preserve the POSIX XSS witness.
             if os.name != "nt":
                 (workspace / "copy" / malicious_name).write_text("fictional")
             config_path = workspace / "docrefactor.toml"
@@ -640,7 +640,8 @@ pattern=".secret"
             expect(page.locator("#duplicate-results")).to_contain_text("report-copy.txt")
             self.assertEqual(dialogs, ["confirm"])
             page.locator("#permissions").click()
-            expect(page.locator("#permissions-results")).to_contain_text("linux_posix_acl")
+            expected_acl = "windows_dacl" if os.name == "nt" else "linux_posix_acl"
+            expect(page.locator("#permissions-results")).to_contain_text(expected_acl)
             expect(page.locator("#permissions-results img")).to_have_count(0)
             row = page.locator("#entries tr").filter(has_text="report-copy.txt")
             row.get_by_role("button", name="Analyze text").click()
@@ -1227,9 +1228,18 @@ pattern=".secret"
             query("context", "graph")
             expect(results).to_contain_text("Presentation unavailable")
             expect(results.locator(".structured-graph")).to_have_count(0)
-            query("search: <img", "table")
-            expect(results.locator("table")).to_be_visible()
-            expect(results).to_contain_text("<img src=x onerror=alert(1)>.txt")
+            # Keep a real nonempty table query on both platforms. On POSIX
+            # also assert literal rendering of the hostile filename witness.
+            # Windows cannot create that filename; context/evidence rendering
+            # tests still exercise hostile text independently of filenames.
+            if os.name == "nt":
+                query("search: report", "table")
+                expect(results.locator("table")).to_be_visible()
+                expect(results).to_contain_text("report-copy.txt")
+            else:
+                query("search: <img", "table")
+                expect(results.locator("table")).to_be_visible()
+                expect(results).to_contain_text("<img src=x onerror=alert(1)>.txt")
             expect(results.locator("img")).to_have_count(0)
             fmt.select_option("chart")
             expect(answer).to_be_hidden()
