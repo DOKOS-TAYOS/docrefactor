@@ -48,6 +48,7 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
       const row=make("div","","guided-pair");
       const edit=make("button",t("planManualEdit"),"secondary"),remove=make("button",t("workflowRemove"),"secondary");
       edit.type=remove.type="button";
+      edit.disabled=remove.disabled=fileBusy||getOperation()!==null||getJob()?.state==="active";
       edit.setAttribute("aria-label",t("planManualEdit")+" "+choice.source);
       remove.setAttribute("aria-label",t("workflowRemove")+" "+choice.source);
       edit.addEventListener("click",()=>{
@@ -67,6 +68,7 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
       });
       row.append(make("strong",choice.source,"pair-key"),make("span","→","pair-arrow"),
         make("span",choice.target,"pair-value"),edit,remove);
+      if(excluded.has(id))row.append(make("span",t("planKept"),"sub"));
       out.append(row);
     }
     if(!manualChoices.size)out.append(make("p",t("workflowNoPairs"),"sub"));
@@ -470,12 +472,12 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
     }
     const placement=data.placement;
     if(placement.planning_mode==="manual"){
-      const ids=new Set();
+      const ids=placement.candidates.map(item=>item.item_id);
       if(data.taxonomy_revision_id!==null||placement.taxonomy_used!==false||
          placement.naming_assessed!==false||!placement.manual_moves||typeof placement.manual_moves!=="object"||
          Array.isArray(placement.manual_moves)||Object.keys(placement.manual_moves).length!==placement.candidates.length||
-         placement.candidates.some(item=>typeof item.item_id!=="string"||ids.has(item.item_id)||
-           !ids.add(item.item_id)||typeof item.source_path!=="string"||typeof item.target_path!=="string"||
+         new Set(ids).size!==ids.length||placement.candidates.some(item=>typeof item.item_id!=="string"||
+           typeof item.source_path!=="string"||typeof item.target_path!=="string"||
            placement.manual_moves[item.item_id]!==item.target_path)){
         clear();throw new Error("invalid_plan_result");
       }
@@ -545,7 +547,9 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
         const result=await api("/api/plans/save",body);
         if(!valid(stamp,selected,scan,scope))return;
         requireBinding(result,selected,scan,scope);
-        if(result.plan_persisted!==true||result.revision_digest!==body.revision_digest||
+        if((result.placement.planning_mode==="manual")!==(body.manual_moves!==undefined)||
+           (body.manual_moves!==undefined&&JSON.stringify(storedManualValues(result.placement))!==JSON.stringify(body.manual_moves))||
+           result.plan_persisted!==true||result.revision_digest!==body.revision_digest||
            !Number.isSafeInteger(result.id)||result.id<1)throw new Error("invalid_plan_result");
         loaded={...loaded,id:result.id,status:"current_blocked"};display=result;excluded=new Set(result.excluded_item_ids);renames=storedRenames(result.placement);destinations=storedDestinations(result.placement);dirty=false;render();
       }catch(error){if(valid(stamp,selected,scan,scope))clear();throw error;}
@@ -593,6 +597,12 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
     $("manual-filename").value="";$("manual-file-message").textContent="";renderJob();
   });
   $("manual-file-search").addEventListener("click",()=>{if(!$("manual-file-search").disabled)run(()=>searchFiles());});
+  $("manual-file-query").addEventListener("keydown",event=>{
+    if(event.key==="Enter"){event.preventDefault();$("manual-file-search").click();}
+  });
+  $("manual-filename").addEventListener("keydown",event=>{
+    if(event.key==="Enter"){event.preventDefault();$("manual-move-add").click();}
+  });
   $("manual-file-next").addEventListener("click",()=>{if(!$("manual-file-next").disabled)run(()=>searchFiles(filePage.next_after));});
   $("manual-file").addEventListener("change",()=>{
     const item=filePage?.items.find(item=>item.item_id===$("manual-file").value);
