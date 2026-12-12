@@ -69,7 +69,8 @@ def _proposal(db: sqlite3.Connection, config: Config, targets: list[str], *,
               root_index: int, expected_scope: str, scan_id: str | None,
               revision_id: int | None, previous_id: int | None,
               excluded_item_ids: list[str] | None = None,
-              renames: list[str] | None = None) -> dict:
+              renames: list[str] | None = None,
+              destinations: list[str] | None = None) -> dict:
     source = _source(config, root_index)
     if expected_scope != config.scope_digest:
         raise AuditError("stale_placement_scope")
@@ -80,7 +81,8 @@ def _proposal(db: sqlite3.Connection, config: Config, targets: list[str], *,
         raise AuditError("stale_plan_predecessor")
     placement_result = placement._preview(config, targets, expected_scope=expected_scope,
                                           root_index=root_index, scan_id=scan_id,
-                                          revision_id=revision_id, connection=db, renames=renames)
+                                          revision_id=revision_id, connection=db, renames=renames,
+                                          destinations=destinations)
     if placement_result["status"] != "completed":
         raise AuditError("placement_preview_abstained")
     return _assemble(config, source, root_index, previous_id, placement_result,
@@ -133,11 +135,13 @@ def preview(config: Config, targets: list[str], *, expected_scope: str,
             root_index: int = 0, scan_id: str | None = None,
             revision_id: int | None = None, previous_id: int | None = None,
             excluded_item_ids: list[str] | None = None,
-            renames: list[str] | None = None) -> dict:
+            renames: list[str] | None = None,
+            destinations: list[str] | None = None) -> dict:
     with database(config.state, create=False, config=config) as db:
         return {**_proposal(db, config, targets, root_index=root_index, expected_scope=expected_scope,
                             scan_id=scan_id, revision_id=revision_id, previous_id=previous_id,
-                            excluded_item_ids=excluded_item_ids, renames=renames),
+                            excluded_item_ids=excluded_item_ids, renames=renames,
+                            destinations=destinations),
                 "plan_persisted": False}
 
 
@@ -145,7 +149,8 @@ def save(config: Config, targets: list[str], expected_digest: str, *, expected_s
          root_index: int = 0, scan_id: str | None = None,
          revision_id: int | None = None, previous_id: int | None = None,
          confirmed: bool = False, excluded_item_ids: list[str] | None = None,
-         renames: list[str] | None = None) -> dict:
+         renames: list[str] | None = None,
+         destinations: list[str] | None = None) -> dict:
     if confirmed is not True:
         raise AuditError("explicit_plan_draft_confirmation_required")
     if type(expected_digest) is not str or DIGEST.fullmatch(expected_digest) is None:
@@ -160,7 +165,8 @@ def save(config: Config, targets: list[str], expected_digest: str, *, expected_s
         assert_policy_current(db, config)
         proposal = _proposal(db, config, targets, root_index=root_index, expected_scope=expected_scope,
                              scan_id=scan_id, revision_id=revision_id, previous_id=previous_id,
-                             excluded_item_ids=excluded_item_ids, renames=renames)
+                             excluded_item_ids=excluded_item_ids, renames=renames,
+                             destinations=destinations)
         if proposal["revision_digest"] != expected_digest:
             raise AuditError("stale_plan_revision_preview")
         count = db.execute("SELECT COUNT(*) FROM plan_revisions WHERE scope_digest=? AND source_id=?",
@@ -206,13 +212,15 @@ def _current(db: sqlite3.Connection, config: Config, source: str, root_index: in
             raise ValueError
         targets = [f"{key}={value}" for key, value in stored["placement"]["targets"].items()]
         renames = [f"{key}={value}" for key, value in stored["placement"].get("renames", {}).items()]
+        destinations = [f"{key}={value}" for key, value in stored["placement"].get("destinations", {}).items()]
         # Recompute the placement against the same snapshot. The current
         # revision is now itself the predecessor, so reconstruct the
         # historical binding from the trusted row rather than calling
         # the save proposal with its old predecessor.
         fresh = placement._preview(config, targets, expected_scope=config.scope_digest,
                                     root_index=root_index, scan_id=latest["scan_id"],
-                                    revision_id=latest["taxonomy_revision_id"], connection=db, renames=renames)
+                                    revision_id=latest["taxonomy_revision_id"], connection=db, renames=renames,
+                                    destinations=destinations)
         if fresh["status"] != "completed" or fresh["preview_digest"] != latest["preview_digest"]:
             return {**envelope, "status": "stale"}
         expected = _assemble(config, source, root_index, latest["previous_id"], fresh,
