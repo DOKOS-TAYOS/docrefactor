@@ -24,11 +24,15 @@ from typing import Callable
 REPO = Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "scripts" / "local_generated_recovery.py"
 if __name__ in {"__main__", "local_generated_controller"}:
+    sys.dont_write_bytecode = True
     sys.path.insert(0, str(REPO / "src"))
 from docrefactor import local_namespace as namespace, local_observation as observation
 from docrefactor.generated_recovery_record import digest, generated_fixture_files
 
-PROFILE = "local-linux-l2-mapped-group-v1"
+PROFILE = "local-linux-l2-mapped-group-v2"
+CAPSULE = "code"
+MAX_CODE_FILE = 1024 * 1024
+MAX_CODE_TOTAL = 4 * MAX_CODE_FILE
 PREFIX = "docrefactor-local-recovery-"
 WORKSPACE = "docrefactor-l2b-local"
 LIMIT = 16 * 1024 * 1024  # reservation and each trace/output file hard bound
@@ -49,7 +53,9 @@ CODE_FILES = ("scripts/local_generated_recovery.py", "scripts/generated_recovery
               "src/docrefactor/generated_recovery_metadata.py",
               "src/docrefactor/generated_recovery_record.py",
               "src/docrefactor/generated_recovery_scope.py",
-              "src/docrefactor/local_namespace.py", "src/docrefactor/local_observation.py")
+              "src/docrefactor/local_namespace.py", "src/docrefactor/local_observation.py",
+              "src/docrefactor/__init__.py", "src/docrefactor/core.py",
+              "src/docrefactor/bounded_regex.py")
 
 
 def require(ok: bool, code: str) -> None:
@@ -57,17 +63,72 @@ def require(ok: bool, code: str) -> None:
         raise RuntimeError(code)
 
 
-def preview() -> dict:
-    code = {}
+def _read_code(root: Path) -> dict[str, bytes]:
+    result = {}
+    total = 0
     for name in CODE_FILES:
-        with (REPO / name).open("rb") as stream:
-            raw = stream.read(1024 * 1024 + 1)
-        require(len(raw) <= 1024 * 1024, "controller_code_limit")
-        code[name] = hashlib.sha256(raw).hexdigest()
+        path = root / name
+        before = path.lstat()
+        require(stat.S_ISREG(before.st_mode) and before.st_size <= MAX_CODE_FILE,
+                "local_code_file_invalid")
+        with path.open("rb") as stream:
+            opened = os.fstat(stream.fileno())
+            require(os.path.samestat(before, opened), "local_code_file_changed")
+            raw = stream.read(MAX_CODE_FILE + 1)
+            after = os.fstat(stream.fileno())
+        require(len(raw) == before.st_size == after.st_size
+                and before.st_mtime_ns == after.st_mtime_ns
+                and before.st_ctime_ns == after.st_ctime_ns
+                and os.path.samestat(path.lstat(), before), "local_code_file_changed")
+        total += len(raw)
+        require(total <= MAX_CODE_TOTAL, "local_code_limit")
+        result[name] = raw
+    return result
+
+
+def _code_digest(code: dict[str, bytes]) -> str:
+    return digest({name: hashlib.sha256(raw).hexdigest() for name, raw in code.items()})
+
+
+def _capsule_digest(root: Path) -> str:
+    # Fixed tree, no symlink directories or cached/extra module files.
+    expected: dict[Path, set[str]] = {}
+    for name in CODE_FILES:
+        path = Path(name)
+        for part in (path, *path.parents):
+            if part != Path("."):
+                expected.setdefault(part.parent, set()).add(part.name)
+    for folder, children in expected.items():
+        path = root / folder
+        require(stat.S_ISDIR(path.lstat().st_mode), "local_code_directory_invalid")
+        with os.scandir(path) as entries:
+            names = set()
+            for item in entries:
+                require(item.name in children, "local_code_extra_entry")
+                names.add(item.name)
+        require(names == children, "local_code_missing_entry")
+    return _code_digest(_read_code(root))
+
+
+def _stage_code(root: Path, expected_digest: str) -> Path:
+    code = _read_code(REPO)
+    require(_code_digest(code) == expected_digest, "local_code_confirmation_changed")
+    target = root / CAPSULE
+    target.mkdir(mode=0o700)
+    for name, raw in code.items():
+        path = target / name
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with path.open("xb") as stream:
+            stream.write(raw)
+    require(_capsule_digest(target) == expected_digest, "local_code_capsule_changed")
+    return target
+
+
+def preview() -> dict:
     value = {"profile": PROFILE, "fixture_digest": digest({
         name: hashlib.sha256(data).hexdigest()
         for name, data in generated_fixture_files(DATA).items()}),
-        "code_digest": digest(code), "synthetic_only": True, "source_writes": False,
+        "code_digest": _code_digest(_read_code(REPO)), "synthetic_only": True, "source_writes": False,
         "execution_authorized": False, "existing_source_accepted": False,
         "egress_authorized": False, "plan_bound": False, "move_verified": False}
     return {**value, "scenario_digest": digest(value), "status": "preview"}
@@ -123,7 +184,8 @@ def _controller(root: Path, binding: dict, expected_digest: str) -> None:
     info = root.lstat()
     require(root.parent == Path("/tmp") and root.name.startswith(PREFIX)
             and stat.S_ISDIR(info.st_mode) and info.st_uid == os.geteuid()
-            and stat.S_IMODE(info.st_mode) == 0o700 and not list(root.iterdir())
+            and stat.S_IMODE(info.st_mode) == 0o700 and set(root.iterdir()) == {root / CAPSULE}
+            and REPO == root / CAPSULE
             and [info.st_dev, info.st_ino] == binding["identity"]
             and os.getuid() == os.geteuid() == binding["uid"] != 0
             and os.getgid() == os.getegid() == binding["gid"]
@@ -134,11 +196,13 @@ def _controller(root: Path, binding: dict, expected_digest: str) -> None:
     with open("/proc/self/status", encoding="ascii") as stream:
         fields = dict(line.split(":", 1) for line in stream if ":" in line)
     require(fields["NoNewPrivs"].strip() == "1", "local_controller_privileges_unconfirmed")
-    require(preview()["scenario_digest"] == expected_digest, "local_scenario_changed")
+    scenario = preview()
+    require(scenario["scenario_digest"] == expected_digest, "local_scenario_changed")
+    require(_capsule_digest(REPO) == scenario["code_digest"], "local_code_capsule_changed")
     resource.setrlimit(resource.RLIMIT_FSIZE, (LIMIT, LIMIT))
     workspace = root / WORKSPACE
     workspace.mkdir(mode=0o700)
-    python = [sys.executable, "-I", "-S", "-c"]
+    python = [sys.executable, "-I", "-S", "-B", "-c"]
     require(_observe(root, "calibration", python + [observation.CONTROL],
                      calibration=True) == "", "local_calibration_output")
     raw_binding = json.dumps(binding, sort_keys=True)
@@ -147,8 +211,10 @@ def _controller(root: Path, binding: dict, expected_digest: str) -> None:
     def phase(command: str, *args: str) -> str:
         nonlocal count
         count += 1
+        require(_capsule_digest(REPO) == scenario["code_digest"], "local_code_capsule_changed")
         value = _observe(root, f"{count:02d}-{command}",
                          python + [WORKER, str(REPO), raw_binding, command, str(workspace), *args])
+        require(_capsule_digest(REPO) == scenario["code_digest"], "local_code_capsule_changed")
         if command in {"preview", "backup", "restore-preview"}:
             require(DIGEST.fullmatch(value.rstrip("\n")) is not None
                     and value.count("\n") == 1 and value.endswith("\n"),
@@ -238,6 +304,7 @@ def execute(expected_digest: str, *, confirmed: bool = False) -> dict:
                 "local_scratch_parent_invalid")
         with tempfile.TemporaryDirectory(prefix=PREFIX, dir="/tmp") as temp:
             root = Path(temp)
+            capsule = _stage_code(root, result["code_digest"])
             info = root.lstat()
             binding = {"root": str(root), "identity": [info.st_dev, info.st_ino],
                        "namespaces": {key: os.stat("/proc/self/ns/" + key).st_ino
@@ -246,8 +313,8 @@ def execute(expected_digest: str, *, confirmed: bool = False) -> dict:
             command = [namespace.TOOLS[0], "--no-new-privs", namespace.TOOLS[1],
                        "--user", "--map-user=" + str(os.getuid()), "--map-group=" + str(os.getgid()),
                        "--keep-caps", "--mount", "--net", "--propagation", "private",
-                       "--fork", "--kill-child", sys.executable, "-I", "-S", "-c", BOOT,
-                       str(SCRIPT), str(root), json.dumps(binding), expected_digest]
+                       "--fork", "--kill-child", sys.executable, "-I", "-S", "-B", "-c", BOOT,
+                       str(capsule / "scripts" / SCRIPT.name), str(root), json.dumps(binding), expected_digest]
             result["synthetic_fixture_writes"] = True
             with subprocess.Popen(command, env=namespace.ENV, cwd="/", stdin=subprocess.DEVNULL,
                                   stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -266,6 +333,7 @@ def execute(expected_digest: str, *, confirmed: bool = False) -> dict:
                     code = output.decode("ascii", errors="ignore").strip()
                     require(False, code if re.fullmatch(r"local_[a-z0-9_-]{1,100}", code)
                             else "local_native_recovery_unconfirmed")
+            require(_capsule_digest(capsule) == result["code_digest"], "local_code_capsule_changed")
         return {**result, "status": "verified_generated_recovery", "recovery_verified": True,
                 "independent_recovery_worker_observation_verified": True,
                 "source_offline_restoration_verified": True, "blockers": ["local_plan_and_move_unverified"]}
