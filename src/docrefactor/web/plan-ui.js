@@ -16,6 +16,12 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
       JSON.stringify(value.compared_item_ids)===JSON.stringify([keep,...[...manualChoices.keys()].sort()]);
   }
   const retained=()=>retirement||duplicate;
+  const retainedLabel=()=>retirement?"planVersionRetirement":duplicate?.comparison_digest?"planDuplicateRetirement":"planDuplicatePending";
+  function matchesRetainedPath(result){
+    const value=result.version_retirement||result.duplicate_retirement;
+    return !retained()?!value:value?.keep_path===retained().keep_path&&
+      (!result.version_retirement||(value.lineage_verified===false&&value.content_verified===false&&value.archive_authorized===false));
+  }
   const selectedFile=()=>filePage?.items.find(item=>item.item_id===$("manual-file").value);
   const parentOf=path=>path.split("/").slice(0,-1).join("/");
   const manualMode=()=>$("plan-mode").value==="manual";
@@ -89,7 +95,7 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
     if(filePage?.items.some(item=>item.item_id===previous))select.value=previous;
     const out=$("manual-moves");out.replaceChildren();
     const keep=retained();
-    $("manual-keep-status").textContent=keep?t(retirement?"planVersionRetirement":"planDuplicateRetirement")+": "+keep.keep_path:"";
+    $("manual-keep-status").textContent=keep?t(retainedLabel())+": "+keep.keep_path:"";
     for(const [id,choice] of manualChoices){
       const row=make("div","","guided-pair");
       const edit=make("button",t("planManualEdit"),"secondary"),remove=make("button",t("workflowRemove"),"secondary");
@@ -208,7 +214,7 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
     renderDestinationPicker();
     $("plan-status").textContent=loaded?t("plan_"+(proposal?"preview":dirty?"edited":loaded.status)):"";
     $("plan-binding").textContent=loaded?loaded.scope_digest+" · "+getScanId()+(loaded.id===null?"":" · #"+loaded.id):"";
-    $("plan-categories").textContent=manualMode()?(retirement?t("planVersionRetirement")+": "+retirement.keep_path:duplicate?t("planDuplicateRetirement")+": "+duplicate.keep_path:t("planManualModeInfo")):taxonomy?t("planCategories")+": "+[...new Set(Object.values(taxonomy.revision?.rules||{}))].sort().join(", "):"";
+    $("plan-categories").textContent=manualMode()?(retained()?t(retainedLabel())+": "+retained().keep_path:t("planManualModeInfo")):taxonomy?t("planCategories")+": "+[...new Set(Object.values(taxonomy.revision?.rules||{}))].sort().join(", "):"";
     $("plan-digest").textContent=proposal?.revision_digest||"";
     $("plan-summary").replaceChildren();$("plan-comparison").replaceChildren();renderDetails();
     if(!display)return;
@@ -581,7 +587,7 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
         const result=await api("/api/plans/preview",body);
         if(!valid(stamp,selected,scan,scope))return;
         requireBinding(result,selected,scan,scope);
-        if(!sameRetirement(result.version_retirement,body.version_retirement)||
+        if(!matchesRetainedPath(result)||!sameRetirement(result.version_retirement,body.version_retirement)||
            !matchesDuplicate(result.duplicate_retirement,body.duplicate_keep_item_id)||
            (result.placement.planning_mode==="manual")!==isManual||
            (isManual&&(JSON.stringify(storedManualValues(result.placement))!==JSON.stringify(body.manual_moves)||
@@ -609,7 +615,7 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
         const result=await api("/api/plans/save",body);
         if(!valid(stamp,selected,scan,scope))return;
         requireBinding(result,selected,scan,scope);
-        if(!sameRetirement(result.version_retirement,body.version_retirement)||
+        if(!matchesRetainedPath(result)||!sameRetirement(result.version_retirement,body.version_retirement)||
            !matchesDuplicate(result.duplicate_retirement,body.duplicate_keep_item_id)||
            (result.placement.planning_mode==="manual")!==(body.manual_moves!==undefined)||
            (body.manual_moves!==undefined&&JSON.stringify(storedManualValues(result.placement))!==JSON.stringify(body.manual_moves))||
