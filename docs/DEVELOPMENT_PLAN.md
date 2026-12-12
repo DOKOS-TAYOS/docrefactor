@@ -1,4 +1,4 @@
-# DocRefactor development plan, revision 2.88
+# DocRefactor development plan, revision 2.89
 
 **Date:** 2026-12-12. Active engineering delivery plan; not release, deployment or new capability authorization.
 
@@ -65,11 +65,9 @@ The goal is a usable local document reorganizer, not a stand-alone semantic clas
 
 ### M1 active increment and next executable gate
 
-PR #119 integrated at `962d6260ac005114b99d7467158360391d9b9463`; exact-head CI 49009932356 (13/13), research 49009932384 (6/6), main CI 49010751259 (13/13) and research 49010751157 (6/6) passed. Four Linux core logs confirm the new bridge regressions and explicit native roundtrip skips (`namespace_controller_launch_unconfirmed`). No positive traced local recovery acceptance. Current connected environment lacks strace and GitHub checkout DNS.
+PR #121 integrated at `8f5f022491fba3594876d4fe3e8538818f6c9b11`; exact-head CI 49016598697 (13/13), research 49016598715 (6/6), main CI 49018654324 (13/13) and research 49018654288 (6/6) passed. The separate generated-only manual-plan recovery profile is implemented: explicit fictional selection and scenario confirmation, exact code capsule, real immutable blocked draft created in a traced phase after the source read-only mount, exact revision carried through native backup and offline restoration. The Linux logs confirm the staged draft and pinned historical inventory tests; both full native roundtrips explicitly skipped at namespace_controller_launch_unconfirmed. The subsequent integrity correction checks manifest source-root and file revision digests against the same pinned handles and reobserves native revisions after the plan recheck. Its exact-head CI is pending. No new capability or native acceptance.
 
-Implement the distinct generated-only manual-plan recovery profile: explicit fictional source/target selection and scenario confirmation bind a separate exact code capsule. Create a real immutable blocked draft from an actual generated inventory in a separately traced worker after the read-only mount; carry its exact revision through all subsequent phases. Match historical objects to pinned native file and directory handles and link the manifest before backup; rebuild the exact link for backup verification and offline restoration. Retain the original L2 and hosted profiles, no arbitrary source, no product plan approval, no move or release authority. New deterministic and native-gated regression coverage; exact-head CI pending.
-
-Next obtain positive actual traced plan-bound recovery on a supported non-elevated environment. Only then proceed to separate move/inverse/restart acceptance and bounded multi-operation execution. No new hosted-only experiments without a concrete defect; no real-source write or release authority.
+Next obtain positive actual traced plan-bound recovery on a supported non-elevated environment. The connected Linux environment can launch the required non-root user/mount/network namespace and mount a fresh directory read-only, but lacks trusted strace, package metadata/cache and an accessible GitHub checkout. This partial mount observation is not the project witness or recovery acceptance. Only after positive actual recovery proceed to separate move/inverse/restart acceptance and bounded multi-operation execution. No new hosted-only experiments without a concrete defect; no real-source write or release authority.
 
 ### Deferred research
 

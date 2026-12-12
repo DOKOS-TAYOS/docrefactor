@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import ExitStack
+from dataclasses import replace
 from pathlib import Path, PurePosixPath
 from unittest.mock import patch
 
@@ -121,6 +122,33 @@ class LocalGeneratedPlanProfileTests(unittest.TestCase):
                 wrong = {**handles, SOURCE: handles["empty.txt"]}
                 with self.assertRaisesRegex(AuditError, "local_plan_native_inventory_changed"):
                     profile.bind_live(cfg, manifest, selection, revision, wrong)
+                # These manifests are internally valid and describe the same
+                # fixture bytes but not the observed native root/revisions.
+                # Historical row comparisons alone used to accept both.
+                forged_root = build_manifest(manifest.entries, {**fields, "source_root": "0" * 64})
+                forged_file = build_manifest(tuple(
+                    replace(entry, source_revision="0" * 64) if entry.relative_path == SOURCE else entry
+                    for entry in manifest.entries), fields)
+                for changed in (forged_root, forged_file):
+                    with self.subTest(manifest=changed.digest):
+                        with self.assertRaisesRegex(AuditError, "local_plan_native_manifest_changed"):
+                            profile.bind_live(cfg, changed, selection, revision, handles)
+                original_recheck = bridge.recheck_binding
+
+                def changed_during_recheck(*args, **kwargs):
+                    result = original_recheck(*args, **kwargs)
+                    (source / SOURCE).chmod(0o400)
+                    return result
+
+                previous_mode = (source / SOURCE).stat().st_mode & 0o777
+                try:
+                    with patch.object(bridge, "recheck_binding", side_effect=changed_during_recheck):
+                        with self.assertRaisesRegex(AuditError, "local_plan_native_observation_changed"):
+                            profile.bind_live(cfg, manifest, selection, revision, handles)
+                finally:
+                    (source / SOURCE).chmod(previous_mode)
+                # Offline reconstruction checks the original anchored draft,
+                # not the current source identity; it must not reopen source.
                 profile.recheck_offline(cfg, bound, selection, revision)
                 source.rename(root / "source-offline")
                 profile.recheck_offline(cfg, bound, selection, revision)

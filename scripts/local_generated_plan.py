@@ -10,7 +10,9 @@ import os
 
 from docrefactor import generated_plan_binding as bridge, plans
 from docrefactor.core import AuditError, Config
-from docrefactor.generated_recovery import GeneratedManifest, build_manifest
+from docrefactor.generated_recovery import (
+    GeneratedManifest, build_manifest, directory_identity_digest, source_revision_digest,
+)
 from docrefactor.inventory import item_id, scan, source_id
 from docrefactor.permissions import matches_entry
 from docrefactor.storage import database
@@ -63,11 +65,22 @@ def bind_live(config: Config, manifest: GeneratedManifest, selection: dict,
         ).fetchall()
         if len(rows) != len(handles) or {row["relative_path"] for row in rows} != handles.keys():
             raise AuditError("local_plan_native_inventory_changed")
-        if not all(matches_entry(os.fstat(handles[row["relative_path"]]), row) for row in rows):
+        observed = {path: os.fstat(fd) for path, fd in handles.items()}
+        if not all(matches_entry(observed[row["relative_path"]], row) for row in rows):
             raise AuditError("local_plan_native_inventory_changed")
+        # A self-consistent manifest digest is not evidence that the manifest
+        # describes these pinned objects. Bind the independent observation,
+        # including the native revision fields absent from historical rows.
+        if (directory_identity_digest(observed["."]) != dict(manifest.bindings)["source_root"]
+                or any(source_revision_digest(observed[entry.relative_path]) != entry.source_revision
+                       for entry in manifest.entries)):
+            raise AuditError("local_plan_native_manifest_changed")
     if not bridge.recheck_binding(config, binding, source=selection["source_path"],
                                   target=selection["target_path"]):
         raise AuditError("local_plan_revision_changed")
+    if any(source_revision_digest(os.fstat(handles[path])) != source_revision_digest(info)
+           for path, info in observed.items()):
+        raise AuditError("local_plan_native_observation_changed")
     return binding.manifest
 
 
