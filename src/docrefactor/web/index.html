@@ -318,12 +318,30 @@
           <div class="plan-status-line"><p id="plan-status" role="status"></p><div class="help-tip technical-tip"><button type="button" class="secondary help-trigger" aria-expanded="false" aria-controls="technical-help-3" data-help-label="workflowTechnical">?</button><div class="help-content" id="technical-help-3" hidden><strong data-t="workflowTechnical">Technical details</strong><p id="plan-binding" class="path"></p></div></div><p id="plan-next-action" class="sub" aria-live="polite"></p></div>
           <p id="plan-categories" class="sub"></p>
           <form id="plan-form" class="context-form">
+            <label class="context-wide"><span data-t="planMode">Planning mode</span>
+              <select id="plan-mode"><option value="taxonomy" data-t="planModeTaxonomy">By category</option><option value="manual" data-t="planModeManual">Select individual files</option></select>
+            </label>
+            <div id="plan-manual-picker" class="context-wide guided-editor" hidden>
+              <h3 data-t="planManualChoose">Choose a file</h3>
+              <p class="sub" data-t="planManualHint">Search the historical inventory, choose a file, then choose its existing destination folder and filename.</p>
+              <div class="guided-fields">
+                <label><span data-t="search">Search</span><input id="manual-file-query" maxlength="256" autocomplete="off"></label>
+                <button type="button" class="secondary" id="manual-file-search" data-t="search">Search</button>
+                <button type="button" class="secondary" id="manual-file-next" data-t="planManualNext">Next results</button>
+              </div>
+              <div class="guided-fields">
+                <label><span data-t="planManualFile">File</span><select id="manual-file"></select></label>
+                <label><span data-t="planManualFilename">Destination filename</span><input id="manual-filename" maxlength="120" autocomplete="off"></label>
+              </div>
+              <p id="manual-file-message" class="sub" role="status"></p>
+            </div>
             <div class="context-wide guided-editor">
               <h3 data-t="workflowDestinations">Destination folders</h3>
               <div class="guided-fields">
-                <label><span data-t="workflowCategory">Category</span><select id="target-category"></select></label>
+                <label id="plan-category-field"><span data-t="workflowCategory">Category</span><select id="target-category"></select></label>
                 <label><span data-t="workflowFolder">Existing folder</span><select id="target-folder"></select></label>
                 <button type="button" id="target-add" class="secondary" data-t="workflowAssign">Assign folder</button>
+                <button type="button" id="manual-move-add" class="secondary" data-t="planManualAdd" hidden>Add or update move</button>
               </div>
               <div class="actions folder-navigation">
                 <button type="button" id="target-folder-up" class="secondary" data-t="up">Up</button>
@@ -332,9 +350,10 @@
                 <span id="target-folder-path" class="path"></span>
               </div>
               <div id="target-pairs" class="guided-pairs"></div>
+              <div id="manual-moves" class="guided-pairs" hidden></div>
               <p id="target-editor-message" class="sub" role="status"></p>
             </div>
-            <details class="context-wide advanced-editor" open><summary data-t="workflowAdvanced">Advanced editor</summary>
+            <details id="plan-taxonomy-advanced" class="context-wide advanced-editor" open><summary data-t="workflowAdvanced">Advanced editor</summary>
               <label><span data-t="planTargets">Category=existing directory (one per line)</span>
                 <textarea id="plan-targets" rows="4" maxlength="3000" autocomplete="off"></textarea></label>
             </details>
