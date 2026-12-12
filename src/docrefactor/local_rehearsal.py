@@ -296,6 +296,21 @@ def _validate_fixture_selection(selection: tuple[str, str]) -> tuple[str, str]:
     return source, target
 
 
+def preview_selection(source: str, target: str) -> dict:
+    """Pure preview of a generated-only choice, not a plan or execution grant."""
+    source, target = _validate_fixture_selection((source, target))
+    proposal = {
+        "selection_version": 1, "profile": "hosted-generated-move-inverse",
+        "source_path": source, "target_path": target,
+        "fixture_digest": _digest(FIXTURE),
+        "file_sha256": hashlib.sha256(FIXTURE[source].encode("utf-8")).hexdigest(),
+        "synthetic_only": True, "rollback_included": True,
+        "execution_authorized": False, "source_writes": False,
+        "existing_source_accepted": False,
+    }
+    return {**proposal, "selection_digest": _digest(proposal), "status": "preview"}
+
+
 def _hosted_selection() -> tuple[str, str]:
     """Controller-only test choice; workers additionally bind the saved plan."""
     profile = os.environ.get("DOCREFACTOR_L3_SELECTION", "fixed")
@@ -303,6 +318,17 @@ def _hosted_selection() -> tuple[str, str]:
         return OLD, NEW
     if profile == "alternate":
         return "engineering/project-a/report-copy.txt", "administration/reviewed-copy.txt"
+    if profile == "operator":
+        if (os.environ.get("GITHUB_ACTIONS") != "true"
+                or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"
+                or os.environ.get("DOCREFACTOR_L3_REPLICA") != "1"):
+            raise AuditError("generated_selection_hosted_only")
+        source = os.environ.get("DOCREFACTOR_L3_OPERATOR_SOURCE", "")
+        target = os.environ.get("DOCREFACTOR_L3_OPERATOR_TARGET", "")
+        proposal = preview_selection(source, target)
+        if os.environ.get("DOCREFACTOR_L3_OPERATOR_DIGEST") != proposal["selection_digest"]:
+            raise AuditError("stale_generated_selection")
+        return source, target
     raise AuditError("invalid_generated_selection_profile")
 
 
@@ -337,7 +363,13 @@ def _save_selected_fixture_plan(config: Config, selection: tuple[str, str]) -> d
     tax = taxonomy.preview_revision(config, rules, [])
     approved = taxonomy.approve_revision(config, rules, [], tax["approval_digest"],
                                          confirmed=True)["revision"]
-    targets = ["notes=empty"]
+    # Use a category staging directory distinct from both selected parents.
+    # This avoids artificial candidate collisions with excluded same-name
+    # files at the operator's destination; no collision blocker is waived.
+    folder, name = Path(target).parent.as_posix(), Path(target).name
+    staging = next(path for path in ("empty", "engineering", "administration")
+                   if path not in {Path(source).parent.as_posix(), folder})
+    targets = ["notes=" + staging]
     binding = {"expected_scope": config.scope_digest, "scan_id": scan_id,
                "revision_id": approved["id"]}
     initial = plans.preview(config, targets, **binding)
@@ -347,9 +379,8 @@ def _save_selected_fixture_plan(config: Config, selection: tuple[str, str]) -> d
         raise AuditError("replica_plan_changed")
     item = selected[0]["item_id"]
     excluded = [candidate["item_id"] for candidate in candidates if candidate["item_id"] != item]
-    folder, name = Path(target).parent.as_posix(), Path(target).name
     edits = {"excluded_item_ids": excluded,
-             "destinations": [item + "=" + folder] if folder != "empty" else [],
+             "destinations": [item + "=" + folder],
              "renames": [item + "=" + name] if name != Path(source).name else []}
     proposal = plans.preview(config, targets, **binding, **edits)
     saved = plans.save(config, targets, proposal["revision_digest"], confirmed=True,

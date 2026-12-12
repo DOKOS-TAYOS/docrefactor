@@ -459,15 +459,19 @@ def tree_dirs(native: Native, stack: ExitStack, root: Path, volume: int,
         require(identity(native, handle)[0] == volume, "directory_volume_changed")
         dirs[prefix] = handle
         children = {item.split("/")[0] for item in remaining}
-        if prefix == "" and replica_empty_target and "empty" not in children:
-            children.add("empty")
-            visit(path / "empty", "empty", set())
+        # Preserve every generated directory, even if its last file moved.
+        # The fixed L3 restore also includes this exact empty namespace.
+        known_dirs = (rehearsal._fixture_directories() - {"."}
+                      if replica_empty_target else set())
+        child_dirs = {Path(relative).name for relative in known_dirs
+                      if Path(relative).parent.as_posix() == (prefix or ".")}
+        children.update(child_dirs)
         require({child.name for child in path.iterdir()} == children, "fixture_selection_changed")
         if locked:
             deny_writes(native, path, directory=True)
         for child in sorted(children):
             rest = {p.split("/", 1)[1] for p in remaining if p.startswith(child + "/")}
-            if rest:
+            if rest or child in child_dirs:
                 visit(path / child, f"{prefix}/{child}" if prefix else child, rest)
 
     visit(root, "", paths)
@@ -1695,7 +1699,16 @@ def parent(native: Native, capacity_phase: str | None = None) -> None:
         if os.environ.get("DOCREFACTOR_L2_OBSERVE") == "1" and capacity_phase is None:
             phases += ("replica-recovery", "replica-operation-preflight",
                        "replica-operation-complete", "replica-operation-interrupted",
-                       "replica-operation-alternate")
+                       "replica-operation-alternate", "replica-operation-operator")
+        manual = os.environ.get("DOCREFACTOR_L3_OPERATOR_MANUAL") == "1"
+        if manual and capacity_phase is None:
+            require(os.environ.get("DOCREFACTOR_L2_OBSERVE") == "1",
+                    "operator_observer_required")
+            os.environ["DOCREFACTOR_L3_REPLICA"] = "1"
+            os.environ["DOCREFACTOR_L3_SELECTION"] = "operator"
+            os.environ["DOCREFACTOR_L2_BOUNDARY"] = "0"
+            _hosted_selection()  # Reject stale/invalid input before fixture creation.
+            phases = ("replica-operation-operator",)
         if capacity_phase is not None:
             bounded_capacity_root(native, root)
             require(capacity_phase in {"capacity-backup", "capacity-restore"}, "invalid_capacity_phase")
@@ -1706,8 +1719,20 @@ def parent(native: Native, capacity_phase: str | None = None) -> None:
             os.environ["DOCREFACTOR_L3_REPLICA"] = "1" if phase in {
                 "replica-recovery", "replica-operation-preflight",
                 "replica-operation-complete", "replica-operation-interrupted",
-                "replica-operation-alternate"} else "0"
-            os.environ["DOCREFACTOR_L3_SELECTION"] = "alternate" if phase == "replica-operation-alternate" else "fixed"
+                "replica-operation-alternate", "replica-operation-operator"} else "0"
+            os.environ["DOCREFACTOR_L3_SELECTION"] = (
+                "alternate" if phase == "replica-operation-alternate"
+                else "operator" if phase == "replica-operation-operator" else "fixed")
+            if phase == "replica-operation-operator":
+                if not manual:
+                    # Independent CI control: moving the last file leaves an
+                    # existing empty directory, with no basename change.
+                    source, target = "engineering/project-b/report.txt", "empty/report.txt"
+                    os.environ["DOCREFACTOR_L3_OPERATOR_SOURCE"] = source
+                    os.environ["DOCREFACTOR_L3_OPERATOR_TARGET"] = target
+                    os.environ["DOCREFACTOR_L3_OPERATOR_DIGEST"] = (
+                        rehearsal.preview_selection(source, target)["selection_digest"])
+                _hosted_selection()
             known = fixture()
             with ExitStack() as scenario:
                 prefix = "docrefactor-l2b-win-l3-" if l3_profile() else "docrefactor-l2b-win-"
@@ -1795,7 +1820,7 @@ def parent(native: Native, capacity_phase: str | None = None) -> None:
                         native.dacl(handle, readonly_dacl(sid, directory=True))
                         native.require_dacl(handle, readonly_dacl(sid, directory=True))
                     operation_case = (None if phase == "replica-operation-preflight"
-                                      else "interrupted" if phase == "replica-operation-alternate"
+                                      else "interrupted" if phase in {"replica-operation-alternate", "replica-operation-operator"}
                                       else phase.removeprefix("replica-operation-"))
                     prove_replica_recovery(native, workspace, sid, run, restricted, transition,
                                            operation_case)

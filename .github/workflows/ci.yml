@@ -3,6 +3,20 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: Exact built-in fictional source file
+        required: true
+        type: string
+      target:
+        description: Vacant path inside an existing fictional directory
+        required: true
+        type: string
+      selection_digest:
+        description: SHA-256 from docrefactor generated-move-preview
+        required: true
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -11,11 +25,12 @@ concurrency:
 
 jobs:
   test:
+    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
-        python: ['3.11', '3.12']
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["windows-latest"]' || '["ubuntu-latest","windows-latest"]') }}
+        python: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["3.12"]' || '["3.11","3.12"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
@@ -34,10 +49,14 @@ jobs:
         if: runner.os == 'Windows' && matrix.python == '3.12'
         env:
           DOCREFACTOR_L2_OBSERVE: '1'
+          DOCREFACTOR_L3_OPERATOR_MANUAL: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
+          DOCREFACTOR_L3_OPERATOR_SOURCE: ${{ inputs.source }}
+          DOCREFACTOR_L3_OPERATOR_TARGET: ${{ inputs.target }}
+          DOCREFACTOR_L3_OPERATOR_DIGEST: ${{ inputs.selection_digest }}
         run: |
           python scripts/generated_recovery_windows_roundtrip.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & ./scripts/generated_recovery_windows_capacity.ps1
+          if ($env:DOCREFACTOR_L3_OPERATOR_MANUAL -ne "1") { & ./scripts/generated_recovery_windows_capacity.ps1 }
       - run: python -m docrefactor.detector_comparison
       - run: python -m docrefactor.family_benchmark
       - run: python -m docrefactor.pii_benchmark
@@ -66,6 +85,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: python -m docrefactor.corpus_benchmark synthetic-gold-pdf --version 3
   browser:
+    if: github.event_name != 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
@@ -88,6 +108,7 @@ jobs:
       - run: python -m unittest discover -s tests -p test_browser.py -v
 
   dependency-inventory:
+    if: github.event_name != 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
@@ -126,6 +147,7 @@ jobs:
           fi
 
   historical-migration:
+    if: github.event_name != 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
@@ -182,6 +204,7 @@ jobs:
         run: python scripts/historical_rehearsal.py check historical-v13-fixture --historical-schema 13
 
   advisory-check:
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -195,6 +218,7 @@ jobs:
         run: python scripts/dependency_advisories.py
 
   linux-text-isolation:
+    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -221,10 +245,19 @@ jobs:
           timeout --signal=KILL 120s python scripts/generated_recovery_probe.py probe "$workspace"
       - name: Generated-only Linux multi-file backup and restore
         shell: bash
+        env:
+          DOCREFACTOR_L3_OPERATOR_MANUAL: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
+          DOCREFACTOR_L3_OPERATOR_SOURCE: ${{ inputs.source }}
+          DOCREFACTOR_L3_OPERATOR_TARGET: ${{ inputs.target }}
+          DOCREFACTOR_L3_OPERATOR_DIGEST: ${{ inputs.selection_digest }}
         run: |
           set -euo pipefail
           zero="$(printf '%064d' 0)"
           test "$RUNNER_ENVIRONMENT" = github-hosted
+          # Refuse an invalid manual choice before the bulk native harness.
+          if test "$DOCREFACTOR_L3_OPERATOR_MANUAL" = 1; then
+            DOCREFACTOR_L3_REPLICA=1 DOCREFACTOR_L3_SELECTION=operator python -c 'from docrefactor.local_rehearsal import _hosted_selection; _hosted_selection()'
+          fi
           command -v strace >/dev/null
           python_bin="$(python -c 'import sys; print(sys.executable)')"
           recovery_script="$(pwd)/scripts/generated_recovery_roundtrip.py"
@@ -856,8 +889,12 @@ jobs:
             test "$result" = "L2b fixed recovery refused: replica_recovery_binding_changed"
             echo "L3 Linux different generated replica refused despite identical bytes"
           )
-          # Actual operation on a separate fixed generated replica only.
-          for scenario in complete interrupted alternate; do
+          # Actual operations only on fresh generated replicas.
+          scenarios=(complete interrupted alternate operator)
+          if test "$DOCREFACTOR_L3_OPERATOR_MANUAL" = 1; then
+            scenarios=(operator)
+          fi
+          for scenario in "${scenarios[@]}"; do
             (
               export DOCREFACTOR_L3_REPLICA=1
               export DOCREFACTOR_L3_SELECTION=fixed
@@ -867,6 +904,17 @@ jobs:
                 export DOCREFACTOR_L3_SELECTION=alternate
                 old_path=engineering/project-a/report-copy.txt
                 new_path=administration/reviewed-copy.txt
+              elif test "$scenario" = operator; then
+                export DOCREFACTOR_L3_SELECTION=operator
+                if test "$DOCREFACTOR_L3_OPERATOR_MANUAL" != 1; then
+                  export DOCREFACTOR_L3_OPERATOR_SOURCE=engineering/project-b/report.txt
+                  export DOCREFACTOR_L3_OPERATOR_TARGET=empty/report.txt
+                  export DOCREFACTOR_L3_OPERATOR_DIGEST="$(python -c 'from docrefactor.local_rehearsal import preview_selection; import os; print(preview_selection(os.environ["DOCREFACTOR_L3_OPERATOR_SOURCE"], os.environ["DOCREFACTOR_L3_OPERATOR_TARGET"])["selection_digest"])')"
+                fi
+                # Validate the exact confirmed choice before creating its workspace.
+                python -c 'from docrefactor.local_rehearsal import _hosted_selection; _hosted_selection()'
+                old_path="$DOCREFACTOR_L3_OPERATOR_SOURCE"
+                new_path="$DOCREFACTOR_L3_OPERATOR_TARGET"
               fi
               workspace="$(mktemp -d "$RUNNER_TEMP/docrefactor-l2b-l3-XXXXXXXX")"
               run_recovery prepare "$workspace"
@@ -973,6 +1021,7 @@ jobs:
 
 
   linux-pdf-isolation:
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

@@ -67,6 +67,41 @@ class LocalRehearsalTests(unittest.TestCase):
                     rehearsal._validate_fixture_selection(bad)
         self.assertFalse((self.workspace / "copy" / pair[1]).exists())
 
+    def test_operator_generated_preview_and_confirmation(self):
+        pair = ("engineering/project-b/report.txt", "empty/report.txt")
+        args = ["generated-move-preview", "--source", pair[0], "--target", pair[1]]
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(main(args), 0)
+        proposal = json.loads(out.getvalue())
+        self.assertEqual(proposal, rehearsal.preview_selection(*pair))
+        self.assertFalse(proposal["execution_authorized"])
+        self.assertFalse(self.workspace.exists())
+        self.assertNotEqual(proposal["selection_digest"],
+                            rehearsal.preview_selection(pair[0], "empty/other.txt")["selection_digest"])
+        env = {"DOCREFACTOR_L3_SELECTION": "operator", "GITHUB_ACTIONS": "true",
+               "RUNNER_ENVIRONMENT": "github-hosted", "DOCREFACTOR_L3_REPLICA": "1",
+               "DOCREFACTOR_L3_OPERATOR_SOURCE": pair[0],
+               "DOCREFACTOR_L3_OPERATOR_TARGET": pair[1],
+               "DOCREFACTOR_L3_OPERATOR_DIGEST": proposal["selection_digest"]}
+        with patch.dict(os.environ, env):
+            self.assertEqual(rehearsal._hosted_selection(), pair)
+            with patch.dict(os.environ, {"DOCREFACTOR_L3_OPERATOR_TARGET": "empty/other.txt"}):
+                with self.assertRaisesRegex(AuditError, "stale_generated_selection"):
+                    rehearsal._hosted_selection()
+            with patch.dict(os.environ, {"RUNNER_ENVIRONMENT": "self-hosted"}):
+                with self.assertRaisesRegex(AuditError, "generated_selection_hosted_only"):
+                    rehearsal._hosted_selection()
+        from docrefactor.demo import initialize
+        from docrefactor import plans
+
+        initialize(self.workspace, synthetic=True)
+        config = load_config(self.workspace / "docrefactor.toml")
+        saved = rehearsal._save_selected_fixture_plan(config, pair)
+        self.assertEqual(rehearsal._selected_fixture_plan(config, pair), saved)
+        self.assertEqual(plans._selected(saved)[0]["target_path"], pair[1])
+        self.assertFalse((self.workspace / "copy" / pair[1]).exists())
+
     def test_exact_preview_and_full_move_rollback(self):
         preview = rehearsal.preview(self.workspace)
         self.assertFalse(self.workspace.exists())
