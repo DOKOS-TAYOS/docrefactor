@@ -22,10 +22,7 @@ from contextvars import ContextVar
 from pathlib import Path
 from unittest.mock import patch
 
-from docrefactor import local_rehearsal as rehearsal, plans
 from docrefactor.core import AuditError, Config
-from docrefactor.demo import FIXTURE
-from docrefactor.local_rehearsal import _hosted_selection, _save_selected_fixture_plan
 from docrefactor.generated_recovery import (
     BINDINGS, PHASE_SECONDS, GeneratedEntry, GeneratedManifest, build_manifest,
     check_manifest_binding, directory_identity_digest, observe_source_handle,
@@ -89,6 +86,8 @@ def fixture() -> dict[str, tuple[bytes, LinuxRecoveryMetadata]]:
     named = local_metadata() if _LOCAL_ROOT.get() is not None else expected_metadata()
     plain = LinuxRecoveryMetadata(named.uid, named.gid, 0o600, named.mtime_ns + 101, None)
     if l3_profile():
+        from docrefactor.demo import FIXTURE
+
         return {path: (value.encode("utf-8"), plain) for path, value in FIXTURE.items()}
     return {path: (data, named if path in {NAME, "nested/second.txt"} else plain)
             for path, data in generated_fixture_files(
@@ -323,6 +322,9 @@ def replica_config(workspace: int) -> Config:
 
 
 def replica_plan(workspace: int) -> tuple[str, str, tuple[str, str]]:
+    from docrefactor import local_rehearsal as rehearsal, plans
+    from docrefactor.local_rehearsal import _hosted_selection
+
     config = replica_config(workspace)
     saved = rehearsal._selected_fixture_plan(config, _hosted_selection())
     item = plans._selected(saved)[0]
@@ -339,6 +341,8 @@ def replica_selection(workspace: int) -> tuple[str, str]:
 
 
 def prepare_replica_plan(workspace: int) -> None:
+    from docrefactor.local_rehearsal import _hosted_selection, _save_selected_fixture_plan
+
     require(l3_profile() and set(os.listdir(workspace)) == {"source"},
             "replica_plan_not_fresh")
     with ExitStack() as stack:
@@ -778,6 +782,9 @@ def operation_binding(workspace: int, anchor: str, *, readonly: bool = False,
     No general dependency inference, writable source input or operation API.
     """
     require(l3_profile(), "replica_profile_required")
+    from docrefactor import local_rehearsal as rehearsal
+    from docrefactor.demo import FIXTURE
+
     root = Path(os.readlink(f"/proc/self/fd/{workspace}"))
     config = replica_config(workspace)
     scope, revision, (old_path, new_path) = replica_plan(workspace)
@@ -892,6 +899,9 @@ def require_operation_state(workspace: int, anchor: str, approval: str,
 def replica_operation(workspace: int, anchor: str, approval: str, *,
                       recover: bool = False, interrupt: str | None = None) -> None:
     """One exact synthetic move/inverse; restart can only perform the inverse."""
+    from docrefactor import local_rehearsal as rehearsal
+    from docrefactor.demo import FIXTURE
+
     require(interrupt in {None, "source-removed", "inverse-linked"}
             and (interrupt != "inverse-linked" or recover), "operation_interrupt_invalid")
     root = Path(os.readlink(f"/proc/self/fd/{workspace}"))
