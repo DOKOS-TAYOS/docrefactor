@@ -104,6 +104,7 @@ class PlanPreviewRequest(BaseModel):
     targets: list[Annotated[str, Field(min_length=3, max_length=545)]] = Field(min_length=1, max_length=16)
     excluded_item_ids: list[Annotated[str, Field(min_length=36, max_length=36)]] = Field(default_factory=list, max_length=128)
     renames: list[Annotated[str, Field(min_length=38, max_length=157)]] = Field(default_factory=list, max_length=128)
+    destinations: list[Annotated[str, Field(min_length=38, max_length=549)]] = Field(default_factory=list, max_length=128)
 
 
 class PlanSaveRequest(PlanPreviewRequest):

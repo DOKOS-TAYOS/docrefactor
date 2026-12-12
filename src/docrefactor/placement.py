@@ -1,6 +1,7 @@
 """Read-only, nonpersisted historical placement candidates (E1a).
 
-Only explicitly mapped existing directories and approved taxonomy rules.
+Only explicitly mapped existing directories and approved taxonomy rules,
+with optional per-candidate destination overrides in immutable drafts.
 No native lookup, plan approval, inferred permissions, or source operations.
 """
 from __future__ import annotations
@@ -79,6 +80,24 @@ def _rename_mapping(renames: list[str] | None) -> dict[str, str]:
     return dict(sorted(result.items()))
 
 
+def _destination_mapping(config: Config, destinations: list[str] | None) -> dict[str, str]:
+    """Bind explicit per-candidate existing directory overrides."""
+    if destinations is None:
+        return {}
+    if type(destinations) is not list or len(destinations) > MAX_CANDIDATES:
+        raise AuditError("invalid_plan_destinations")
+    result: dict[str, str] = {}
+    for value in destinations:
+        if type(value) is not str or len(value) > 37 + MAX_PATH:
+            raise AuditError("invalid_plan_destinations")
+        item, sep, folder = value.partition("=")
+        if (not sep or re.fullmatch(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", item, re.ASCII) is None
+                or item in result or not _portable(folder, config.max_depth)):
+            raise AuditError("invalid_plan_destinations")
+        result[item] = folder
+    return dict(sorted(result.items()))
+
+
 def _key(path: str) -> str:
     # Conservative portable collision grouping, not a native identity claim.
     return unicodedata.normalize("NFC", unicodedata.normalize("NFC", path).casefold())
@@ -109,7 +128,8 @@ def _preview(config: Config, targets: list[str], *, expected_scope: str,
              root_index: int = 0, scan_id: str | None = None,
              revision_id: int | None = None,
              connection: sqlite3.Connection | None = None,
-             renames: list[str] | None = None) -> dict[str, object]:
+             renames: list[str] | None = None,
+             destinations: list[str] | None = None) -> dict[str, object]:
     # Internal callers may supply a policy-checked transaction.
     if type(root_index) is not int or not 0 <= root_index < len(config.roots):
         raise AuditError("invalid_placement_root")
@@ -119,6 +139,7 @@ def _preview(config: Config, targets: list[str], *, expected_scope: str,
         raise AuditError("invalid_placement_revision")
     mapping = _mapping(config, targets)
     overrides = _rename_mapping(renames)
+    destination_overrides = _destination_mapping(config, destinations)
     source = source_id(config.roots[root_index])
     access = database(config.state, create=False, config=config) if connection is None else nullcontext(connection)
     with access as db:
@@ -171,7 +192,7 @@ def _preview(config: Config, targets: list[str], *, expected_scope: str,
             return {**result, "reason": "restricted_or_unsupported_inventory"}
         by_path = {row["relative_path"]: row for row in rows}
         spellings = Counter(_key(path) for path in by_path)
-        for folder in mapping.values():
+        for folder in sorted(set(mapping.values()) | set(destination_overrides.values())):
             # Targets must be explicitly named, already observed directories.
             parts = folder.split("/")
             for depth in range(1, len(parts) + 1):
@@ -182,6 +203,7 @@ def _preview(config: Config, targets: list[str], *, expected_scope: str,
                     return {**result, "reason": "target_directory_unavailable"}
         candidates = []
         used_overrides = set()
+        used_destinations = set()
         unchanged = unclassified = unmapped = 0
         for row in rows:
             if row["kind"] != "file":
@@ -200,13 +222,20 @@ def _preview(config: Config, targets: list[str], *, expected_scope: str,
                 unchanged += 1
                 continue
             override = overrides.get(row["item_id"])
+            destination = destination_overrides.get(row["item_id"])
+            # Individual edits are limited to already derived candidates.
+            # Both override and mapped directories were checked above.
+            folder = mapping[category] if destination is None else destination
+            if destination is not None:
+                used_destinations.add(row["item_id"])
             if override is not None:
-                # The edit is only for an existing move candidate, in its
-                # explicitly mapped directory. Preserve the observed suffix.
                 if override == name.name or PurePosixPath(override).suffix != name.suffix:
                     raise AuditError("invalid_plan_renames")
-                target = mapping[category] + "/" + override
                 used_overrides.add(row["item_id"])
+            target = folder + "/" + (name.name if override is None else override)
+            if path == target:
+                # The existing exclusion control expresses a keep-in-place choice.
+                raise AuditError("invalid_plan_destinations")
             if (not _portable(path, config.max_depth) or not _portable(target, config.max_depth)):
                 return {**result, "reason": "unsupported_candidate_path"}
             if not _visible(config, root_index, target, "file", row["size"]):
@@ -228,7 +257,8 @@ def _preview(config: Config, targets: list[str], *, expected_scope: str,
             candidates.append({
                 "item_id": row["item_id"], "observed_revision_digest": _digest(dict(row)),
                 "source_path": path, "target_path": target, "category": category,
-                "reason": ("approved_extension_category_and_explicit_target_and_name"
+                "reason": ("approved_extension_category_and_explicit_file_destination"
+                           if destination is not None else "approved_extension_category_and_explicit_target_and_name"
                            if override is not None else "approved_extension_category_and_explicit_target"),
                 "size_bytes": None if row["size"] is None else str(row["size"]),
                 "naming_violations": _naming_violations(target, naming),
@@ -236,6 +266,8 @@ def _preview(config: Config, targets: list[str], *, expected_scope: str,
             })
         if used_overrides != set(overrides):
             raise AuditError("invalid_plan_renames")
+        if used_destinations != set(destination_overrides):
+            raise AuditError("invalid_plan_destinations")
         proposed = Counter(_key(candidate["target_path"]) for candidate in candidates)
         for candidate in candidates:
             if proposed[_key(candidate["target_path"])] > 1:
@@ -251,6 +283,8 @@ def _preview(config: Config, targets: list[str], *, expected_scope: str,
         # exact digest and reconstruction stay compatible.
         if overrides:
             payload["renames"] = overrides
+        if destination_overrides:
+            payload["destinations"] = destination_overrides
         digest = _digest({"purpose": "placement_preview_v1", "source_id": source, "payload": payload})
         payload["preview_digest"] = digest
         if len(json.dumps(payload, ensure_ascii=True, separators=(",", ":")).encode("ascii")) > MAX_OUTPUT_BYTES:

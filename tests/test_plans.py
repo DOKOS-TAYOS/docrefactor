@@ -200,20 +200,89 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(chosen["source_state"], "unverified")
         self.assertEqual(chosen["target_state"], "unverified")
 
+    def test_individual_destination_roundtrip_and_collisions(self) -> None:
+        original = self.draft()
+        self.assertEqual(self.draft(destinations=[]), original)
+        self.assertNotIn("destinations", original["placement"])
+        old = self.save(original)
+        candidates = {c["source_path"]: c for c in original["placement"]["candidates"]}
+        a = candidates["engineering/project-a/report.txt"]
+        b = candidates["engineering/project-b/report.txt"]
+        edits = [b["item_id"] + "=administration"]
+        names = [b["item_id"] + "=moved-report.txt"]
+        changed = self.draft(previous_id=old["id"], destinations=edits, renames=names)
+        by_id = {c["item_id"]: c for c in changed["placement"]["candidates"]}
+        self.assertEqual(by_id[b["item_id"]]["target_path"], "administration/moved-report.txt")
+        self.assertEqual(by_id[a["item_id"]]["target_path"], "empty/report.txt")
+        self.assertNotIn("candidate_target_collision", by_id[a["item_id"]]["blockers"])
+        self.assertNotIn("candidate_target_collision", by_id[b["item_id"]]["blockers"])
+        self.assertEqual(changed["validation"]["actionable_count"], 0)
+        self.assertFalse(changed["execution_authorized"])
+        with self.assertRaisesRegex(AuditError, "stale_plan_revision_preview"):
+            self.save(changed, previous_id=old["id"], renames=names)
+        collision = self.draft(previous_id=old["id"], destinations=edits,
+                               renames=[b["item_id"] + "=registro.txt"])
+        self.assertIn("observed_target_collision", next(c for c in collision["placement"]["candidates"]
+                      if c["item_id"] == b["item_id"])["blockers"])
+        saved = self.save(changed, previous_id=old["id"], destinations=edits, renames=names)
+        self.assertEqual(plans.current(self.cfg)["revision"], saved)
+        projection = plans.tree(self.cfg, saved["revision_digest"], parent="administration")
+        self.assertIn("administration/moved-report.txt", [item["relative_path"] for item in projection["after"]])
+        check = plans.preflight(self.cfg, saved["revision_digest"], confirmed=True)
+        self.assertIn("administration/moved-report.txt", [item["target_path"] for item in check["operations"]])
+        self.assertEqual(check["actionable_count"], 0)
+        for path, value in FIXTURE.items():
+            self.assertEqual((self.workspace / "copy" / path).read_bytes(), value.encode("utf-8"))
+        self.assertFalse((self.workspace / "copy/administration/moved-report.txt").exists())
+
+    def test_individual_destination_validation_and_policy(self) -> None:
+        original = self.draft()
+        item = next(c["item_id"] for c in original["placement"]["candidates"]
+                    if c["source_path"] == "engineering/project-a/report.txt")
+        for invalid in (
+            [item+"=../escape"], [item+"=CON"], [item+"=administration", item+"=empty"],
+            [item+"=engineering/project-a"], ["00000000-0000-0000-0000-000000000000=empty"],
+        ):
+            with self.subTest(invalid=invalid):
+                with self.assertRaisesRegex(AuditError, "invalid_plan_destinations"):
+                    self.draft(destinations=invalid)
+        for unavailable in ("missing", "administration/registro.txt"):
+            with self.subTest(unavailable=unavailable):
+                with self.assertRaisesRegex(AuditError, "placement_preview_abstained"):
+                    self.draft(destinations=[item+"="+unavailable])
+        self.path.write_text(CONFIG + '\n[[deny]]\noperation="read"\nkind="exact"\n'
+                             'pattern="administration/report.txt"\n', encoding="utf-8")
+        self.cfg = load_config(self.path)
+        scan(self.cfg)
+        self.approve()
+        with self.assertRaisesRegex(AuditError, "placement_preview_abstained"):
+            self.draft(destinations=[item+"=administration"])
+        self.path.write_text(CONFIG + '\n[[deny]]\noperation="move"\nkind="exact"\n'
+                             'pattern="administration/report.txt"\n', encoding="utf-8")
+        self.cfg = load_config(self.path)
+        scan(self.cfg)
+        self.approve()
+        proposal = self.draft(destinations=[item+"=administration"])
+        chosen = next(c for c in proposal["placement"]["candidates"] if c["item_id"] == item)
+        self.assertIn("explicit_operation_denial", chosen["blockers"])
+        self.assertEqual(proposal["validation"]["actionable_count"], 0)
+
     def test_candidate_rename_cli_exact_binding(self) -> None:
         item = self.draft()["placement"]["candidates"][0]["item_id"]
         rename = item + "=fictional-renamed.txt"
+        destination = item + "=engineering/project-b"
 
         def invoke(command, *extra):
             out, err = io.StringIO(), io.StringIO()
             with redirect_stdout(out), redirect_stderr(err):
                 code = main([command, str(self.path), "--expected-scope", self.cfg.scope_digest,
-                             "--target", "records=empty", "--rename", rename, *extra])
+                             "--target", "records=empty", "--rename", rename,
+                             "--destination", destination, *extra])
             return code, json.loads(out.getvalue() or err.getvalue())
 
         code, proposal = invoke("plan-preview")
         self.assertEqual(code, 0)
-        self.assertEqual(proposal, self.draft(renames=[rename]))
+        self.assertEqual(proposal, self.draft(renames=[rename], destinations=[destination]))
         code, saved = invoke("plan-save", "--revision-digest", proposal["revision_digest"], "--confirm")
         self.assertEqual(code, 0)
         self.assertEqual(plans.current(self.cfg)["revision"], saved)
