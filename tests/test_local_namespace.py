@@ -12,6 +12,13 @@ from docrefactor.cli import main
 
 
 class LocalNamespaceTests(unittest.TestCase):
+    def test_fixed_environment_has_no_inherited_home(self) -> None:
+        with patch.dict("os.environ", {"HOME": "/fictional-personal-home",
+                                       "PYTHONPATH": "/fictional-import-path"}):
+            self.assertEqual(local_namespace.ENV, {
+                "PATH": "/usr/bin:/bin", "LC_ALL": "C", "HOME": "/nonexistent",
+            })
+
     def assert_blocked_authority(self, result: dict) -> None:
         for field in ("execution_authorized", "existing_source_accepted", "source_writes",
                       "egress_authorized", "recovery_verified",
@@ -126,11 +133,30 @@ class LocalNamespaceTests(unittest.TestCase):
         # must not be interpreted as positive native isolation evidence.
         output = io.StringIO()
         with redirect_stdout(output):
-            self.assertEqual(main(["generated-local-check"]), 0)
+            exit_code = main(["generated-local-check"])
         result = json.loads(output.getvalue())
         self.assertIn(result["status"], {"partial", "blocked"})
+        self.assertEqual(exit_code, 3 if result["status"] == "partial" else 0)
         self.assertIs(result["namespace_witness_verified"], result["status"] == "partial")
         self.assert_blocked_authority(result)
+
+    def test_cli_partial_and_blocked_exit_codes(self) -> None:
+        # Exercise both real check() result paths without depending on the
+        # test runner's ability to launch a native namespace.
+        for observed, expected_status, expected_exit in (
+            (False, "blocked", 0), (True, "partial", 3),
+        ):
+            with self.subTest(status=expected_status), \
+                    patch.object(local_namespace.sys, "platform", "linux"), \
+                    patch.object(local_namespace, "_trusted_tool", return_value=True), \
+                    patch.object(local_namespace, "_unprivileged", return_value=True), \
+                    patch.object(local_namespace, "_probe", return_value=observed), \
+                    redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(main(["generated-local-check"]), expected_exit)
+                result = json.loads(output.getvalue())
+                self.assertEqual(result["status"], expected_status)
+                self.assertIs(result["namespace_witness_verified"], observed)
+                self.assert_blocked_authority(result)
 
 
 if __name__ == "__main__":

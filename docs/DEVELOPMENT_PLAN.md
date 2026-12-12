@@ -1,4 +1,4 @@
-# DocRefactor development plan, revision 2.89
+# DocRefactor development plan, revision 2.91
 
 **Date:** 2026-12-12. Active engineering delivery plan; not release, deployment or new capability authorization.
 
@@ -65,9 +65,9 @@ The goal is a usable local document reorganizer, not a stand-alone semantic clas
 
 ### M1 active increment and next executable gate
 
-PR #121 integrated at `8f5f022491fba3594876d4fe3e8538818f6c9b11`; exact-head CI 49016598697 (13/13), research 49016598715 (6/6), main CI 49018654324 (13/13) and research 49018654288 (6/6) passed. The separate generated-only manual-plan recovery profile is implemented: explicit fictional selection and scenario confirmation, exact code capsule, real immutable blocked draft created in a traced phase after the source read-only mount, exact revision carried through native backup and offline restoration. The Linux logs confirm the staged draft and pinned historical inventory tests; both full native roundtrips explicitly skipped at namespace_controller_launch_unconfirmed. The subsequent integrity correction checks manifest source-root and file revision digests against the same pinned handles and reobserves native revisions after the plan recheck. Its exact-head CI is pending. No new capability or native acceptance.
+PR #123 original head `e0c0673936f5ee0884ccbb34c13a9ddaa6323d72` passed CI 49029627979 (13/13) and research 49029628013 (6/6). Independent non-elevated WSL2 repeat on that clean exact commit verified all eleven plan-bound recovery phases, exact code/fixture/selection binding, independent worker trace and offline restoration; both native roundtrip suites passed (4/4 and 9/9), local observation 4/4. The sole remaining local test failure was the namespace CLI test's incorrect expectation of exit 0 for status partial (actual CLI contract returns 3). Correct the test and exercise both statuses deterministically without changing the runtime or capsule bytes. Record the evidence and require current-head CI and exact runtime capsule equality before integrating. The fixed generated-only Linux plan-bound recovery engineering gate now has positive actual native evidence, not product approval, Windows coverage or general FR-16/17 acceptance.
 
-Next obtain positive actual traced plan-bound recovery on a supported non-elevated environment. The connected Linux environment can launch the required non-root user/mount/network namespace and mount a fresh directory read-only, but lacks trusted strace, package metadata/cache and an accessible GitHub checkout. This partial mount observation is not the project witness or recovery acceptance. Only after positive actual recovery proceed to separate move/inverse/restart acceptance and bounded multi-operation execution. No new hosted-only experiments without a concrete defect; no real-source write or release authority.
+Next deliver the separate fixed generated-only single-operation move/inverse/restart increment under the applicable approval, identity/rights, dependency, journal and verified-recovery constraints. Retain the current read-only recovery profile unchanged; no real-source write or release authority. Obtain actual native forward/inverse/interruption evidence before bounded multi-operation execution. No new hosted-only experiments without a concrete defect; independent human acceptance remains separate.
 
 ### Deferred research
 
