@@ -127,7 +127,11 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
     $("plan-taxonomy-advanced").hidden=manualMode();$("target-pairs").hidden=manualMode();
     $("plan-manual-picker").hidden=!manualMode();$("manual-move-add").hidden=!manualMode();
     $("manual-moves").hidden=!manualMode();
-    if(manualMode())renderManualPicker();else renderPairs("plan-targets","target-pairs");
+    if(manualMode()){
+      $("target-pairs").replaceChildren();renderManualPicker();
+    }else{
+      $("manual-moves").replaceChildren();renderPairs("plan-targets","target-pairs");
+    }
   }
   async function loadFolders(parent=".",cursor=""){
     if(!loaded||(!manualMode()&&taxonomy?.status!=="current_historical")||folderBusy)return;
