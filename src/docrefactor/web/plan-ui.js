@@ -15,6 +15,15 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
       Number.isSafeInteger(value.comparison_bytes)&&value.comparison_bytes>=0&&value.comparison_bytes<=64*1024*1024&&
       JSON.stringify(value.compared_item_ids)===JSON.stringify([keep,...[...manualChoices.keys()].sort()]);
   }
+  const retained=()=>retirement||duplicate;
+  const retainedLabel=()=>retirement?"planVersionRetirement":duplicate?.comparison_digest?"planDuplicateRetirement":"planDuplicatePending";
+  function matchesRetainedPath(result){
+    const value=result.version_retirement||result.duplicate_retirement;
+    return !retained()?!value:value?.keep_path===retained().keep_path&&
+      (!result.version_retirement||(value.lineage_verified===false&&value.content_verified===false&&value.archive_authorized===false));
+  }
+  const selectedFile=()=>filePage?.items.find(item=>item.item_id===$("manual-file").value);
+  const parentOf=path=>path.split("/").slice(0,-1).join("/");
   const manualMode=()=>$("plan-mode").value==="manual";
   const manualValues=()=>[...manualChoices].map(([id,choice])=>id+"="+choice.target).sort();
   const storedManualValues=placement=>Object.entries(placement.manual_moves||{}).map(([id,path])=>id+"="+path).sort();
@@ -44,7 +53,38 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
   function clearFilePicker(){
     fileEpoch++;filePage=null;fileBusy=false;
     $("manual-file-query").value="";$("manual-filename").value="";
-    $("manual-file").replaceChildren();$("manual-file-message").textContent="";
+    $("manual-file").replaceChildren();$("manual-file-message").textContent="";$("manual-keep-status").textContent="";
+  }
+  function setRetained(version,copy){
+    retirement=version;duplicate=copy;
+    manualChoices=new Map();excluded=new Set();
+    invalidate(true);$("manual-keep-status").textContent="";render();renderJob();
+  }
+  async function chooseVersionKeep(){
+    if($("manual-keep-version").disabled||!canRun())return;
+    const file=selectedFile();
+    if(!file)return;
+    const stamp=epoch,selected=root(),scan=getScanId(),scope=getScopeDigest(),request=fileEpoch;
+    await analysis(async()=>{
+      const family=await api("/api/versions?"+new URLSearchParams({root:String(selected),scan_id:scan,item_id:file.item_id}));
+      if(!valid(stamp,selected,scan,scope)||request!==fileEpoch||!manualMode()||selectedFile()?.item_id!==file.item_id)return;
+      const choice=family.designation;
+      if(family.scope_digest!==scope||family.scan_id!==scan||family.root_index!==selected||
+         family.item_id!==file.item_id||family.status!=="completed"||family.designation_available!==true||
+         !Array.isArray(family.members)||family.members.length>32||
+         choice?.selected_item_id!==file.item_id||!Number.isSafeInteger(choice.id)||choice.id<1||
+         !/^[0-9a-f]{64}$/.test(family.family_digest)||
+         choice.family_digest!==family.family_digest||
+         !family.members.some(member=>member.item_id===file.item_id&&member.path===file.relative_path)){
+        $("manual-keep-status").textContent=t("planVersionDesignationNeeded");return;
+      }
+      setRetained({keep_item_id:file.item_id,keep_path:file.relative_path,designation_id:choice.id,family_digest:family.family_digest},null);
+    });
+  }
+  function chooseDuplicateKeep(){
+    if($("manual-keep-duplicate").disabled||!canRun())return;
+    const file=selectedFile();
+    if(file)setRetained(null,{keep_item_id:file.item_id,keep_path:file.relative_path});
   }
   function renderManualPicker(){
     const select=$("manual-file"),previous=select.value;
@@ -54,6 +94,8 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
     }));
     if(filePage?.items.some(item=>item.item_id===previous))select.value=previous;
     const out=$("manual-moves");out.replaceChildren();
+    const keep=retained();
+    $("manual-keep-status").textContent=keep?t(retainedLabel())+": "+keep.keep_path:"";
     for(const [id,choice] of manualChoices){
       const row=make("div","","guided-pair");
       const edit=make("button",t("planManualEdit"),"secondary"),remove=make("button",t("workflowRemove"),"secondary");
@@ -114,7 +156,9 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
       $("manual-file-message").textContent=t("workflowInvalidTarget");return;
     }
     const target=folder+"/"+name;
-    if(target===file.relative_path){$("manual-file-message").textContent=t("workflowInvalidTarget");return;}
+    const keep=retained();
+    if(target===file.relative_path||(keep&&(file.item_id===keep.keep_item_id||parentOf(file.relative_path)!==parentOf(keep.keep_path)||folder===parentOf(keep.keep_path)))||
+       (duplicate&&!manualChoices.has(file.item_id)&&manualChoices.size>=15)){$("manual-file-message").textContent=t("workflowInvalidTarget");return;}
     manualChoices.set(file.item_id,{source:file.relative_path,target});excluded.delete(file.item_id);
     invalidate(true);$("manual-file-message").textContent=t("workflowPreviewTarget");render();renderJob();
   }
@@ -170,7 +214,7 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
     renderDestinationPicker();
     $("plan-status").textContent=loaded?t("plan_"+(proposal?"preview":dirty?"edited":loaded.status)):"";
     $("plan-binding").textContent=loaded?loaded.scope_digest+" · "+getScanId()+(loaded.id===null?"":" · #"+loaded.id):"";
-    $("plan-categories").textContent=manualMode()?(retirement?t("planVersionRetirement")+": "+retirement.keep_path:duplicate?t("planDuplicateRetirement")+": "+duplicate.keep_path:t("planManualModeInfo")):taxonomy?t("planCategories")+": "+[...new Set(Object.values(taxonomy.revision?.rules||{}))].sort().join(", "):"";
+    $("plan-categories").textContent=manualMode()?(retained()?t(retainedLabel())+": "+retained().keep_path:t("planManualModeInfo")):taxonomy?t("planCategories")+": "+[...new Set(Object.values(taxonomy.revision?.rules||{}))].sort().join(", "):"";
     $("plan-digest").textContent=proposal?.revision_digest||"";
     $("plan-summary").replaceChildren();$("plan-comparison").replaceChildren();renderDetails();
     if(!display)return;
@@ -543,7 +587,7 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
         const result=await api("/api/plans/preview",body);
         if(!valid(stamp,selected,scan,scope))return;
         requireBinding(result,selected,scan,scope);
-        if(!sameRetirement(result.version_retirement,body.version_retirement)||
+        if(!matchesRetainedPath(result)||!sameRetirement(result.version_retirement,body.version_retirement)||
            !matchesDuplicate(result.duplicate_retirement,body.duplicate_keep_item_id)||
            (result.placement.planning_mode==="manual")!==isManual||
            (isManual&&(JSON.stringify(storedManualValues(result.placement))!==JSON.stringify(body.manual_moves)||
@@ -556,7 +600,7 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
            JSON.stringify([...storedDestinations(result.placement)].map(([id,folder])=>id+"="+folder).sort())!==JSON.stringify(body.destinations)){
           clear();throw new Error("invalid_plan_result");
         }
-        proposal=result;display=result;duplicate=result.duplicate_retirement||null;accepted=body;renames=storedRenames(result.placement);destinations=storedDestinations(result.placement);dirty=false;render();
+        proposal=result;display=result;retirement=result.version_retirement||null;duplicate=result.duplicate_retirement||null;accepted=body;renames=storedRenames(result.placement);destinations=storedDestinations(result.placement);dirty=false;render();
       }catch(error){if(valid(stamp,selected,scan,scope)){invalidate(true);if(!isManual)excluded=new Set();renames=new Map();destinations=new Map();render();}throw error;}
     });
   }
@@ -571,13 +615,13 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
         const result=await api("/api/plans/save",body);
         if(!valid(stamp,selected,scan,scope))return;
         requireBinding(result,selected,scan,scope);
-        if(!sameRetirement(result.version_retirement,body.version_retirement)||
+        if(!matchesRetainedPath(result)||!sameRetirement(result.version_retirement,body.version_retirement)||
            !matchesDuplicate(result.duplicate_retirement,body.duplicate_keep_item_id)||
            (result.placement.planning_mode==="manual")!==(body.manual_moves!==undefined)||
            (body.manual_moves!==undefined&&JSON.stringify(storedManualValues(result.placement))!==JSON.stringify(body.manual_moves))||
            result.plan_persisted!==true||result.revision_digest!==body.revision_digest||
            !Number.isSafeInteger(result.id)||result.id<1)throw new Error("invalid_plan_result");
-        loaded={...loaded,id:result.id,status:"current_blocked"};display=result;duplicate=result.duplicate_retirement||null;excluded=new Set(result.excluded_item_ids);renames=storedRenames(result.placement);destinations=storedDestinations(result.placement);dirty=false;render();
+        loaded={...loaded,id:result.id,status:"current_blocked"};display=result;retirement=result.version_retirement||null;duplicate=result.duplicate_retirement||null;excluded=new Set(result.excluded_item_ids);renames=storedRenames(result.placement);destinations=storedDestinations(result.placement);dirty=false;render();
       }catch(error){if(valid(stamp,selected,scan,scope))clear();throw error;}
     });
   }
@@ -596,7 +640,11 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
     for(const id of ["manual-file-query","manual-filename","manual-file"])$(id).disabled=fileLocked;
     $("manual-file-search").disabled=fileLocked||!$("manual-file-query").value.trim();
     $("manual-file-next").disabled=fileLocked||!filePage?.next_after||filePage.term!==$("manual-file-query").value.trim();
-    $("manual-move-add").disabled=pickerLocked||fileLocked||!$("manual-file").value||!$("target-folder").value||!$("manual-filename").value;
+    const file=selectedFile(),keep=retained();
+    $("manual-keep-version").disabled=$("manual-keep-duplicate").disabled=fileLocked||!file;
+    $("manual-keep-clear").disabled=fileLocked||!keep;
+    $("manual-move-add").disabled=pickerLocked||fileLocked||!file||!$("target-folder").value||!$("manual-filename").value||
+      Boolean(keep&&(file.item_id===keep.keep_item_id||parentOf(file.relative_path)!==parentOf(keep.keep_path)||$("target-folder").value===parentOf(keep.keep_path)));
     for(const button of $("manual-moves").querySelectorAll("button"))button.disabled=fileLocked;
     $("target-folder-up").disabled=pickerLocked||!folderPage||folderPage.parent===".";
     $("target-folder-open").disabled=pickerLocked||!$("target-folder").value;
@@ -635,6 +683,9 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
     $("manual-filename").value=item?.relative_path.split("/").at(-1)||"";renderJob();
   });
   $("manual-filename").addEventListener("input",renderJob);
+  $("manual-keep-version").addEventListener("click",()=>run(chooseVersionKeep));
+  $("manual-keep-duplicate").addEventListener("click",chooseDuplicateKeep);
+  $("manual-keep-clear").addEventListener("click",()=>{if(!$("manual-keep-clear").disabled)setRetained(null,null);});
   $("manual-move-add").addEventListener("click",addManualChoice);
   $("plan-targets").addEventListener("input",()=>{excluded=new Set();renames=new Map();destinations=new Map();invalidate(true);$("target-editor-message").textContent="";render();renderJob();});
   for(const id of ["target-category","target-folder"])$(id).addEventListener("change",renderJob);

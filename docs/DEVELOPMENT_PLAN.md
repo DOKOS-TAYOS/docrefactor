@@ -1,4 +1,4 @@
-# DocRefactor development plan, revision 2.83
+# DocRefactor development plan, revision 2.84
 
 **Date:** 2026-12-12. Active engineering delivery plan; not release, deployment or new capability authorization.
 
@@ -65,9 +65,11 @@ The goal is a usable local document reorganizer, not a stand-alone semantic clas
 
 ### M1 active increment and next executable gate
 
-PR #115 integrated at `48ef76f9e12d6f1a927c9e2f006a00b64668d908` after exact-head CI 49002759057 (13/13) and research 49002759093 (6/6). Linux/Windows core, API and browser version archival regressions passed. PR #114's conditional native local traced roundtrip remained skipped on both Linux jobs; native recovery acceptance is still blocked.
+PR #116 integrated at `71a64bae7457cd3a82655a4427ed6aa2e4641a99` after exact-head CI 49003771693 (13/13) and research 49003771683 (6/6). Linux/Windows core, API and browser duplicate archival regressions passed. The native local recovery gate remains unaccepted.
 
-Independent M1 duplicate archival planning: explicitly select one retained sibling and up to 15 other distinct historical same-size single-link files for proposed moves outside their sibling folder. Require separate content-read consent on preview and save; compare bytes through existing verified read-only handles with 4 MiB/file and 64 MiB total per comparison. Bind the scoped comparison digest, retained item and exact selected IDs to the immutable blocked draft; reconstruct historical evidence without opening files on current/tree reads. Recompare at every save; changed bytes, scope, scan, predecessor or choices refuse stale confirmation. No inferred family completeness, live equality, deletion, archive authority, schema or dependency expansion. CLI/strict API create drafts; loaded browser revisions preserve the retained choice and request explicit read consent again before preview/save. Exact-head tests pending. Next complete graphical creation of version/duplicate bound drafts while the local gate remains blocked. Critical path remains positive native local recovery roundtrip on a supported non-elevated environment, exact generated-plan binding and separate move/inverse/restart evidence, then bounded multi-operation execution. No new hosted-only experiments without a concrete defect; no real-source write or release authority.
+Complete graphical M1 archival draft creation: from the manual historical file picker choose either the currently human-designated version (retrieve and validate the scoped family) or an explicit duplicate candidate to retain. No new designation or implicit content read. Changing or clearing the retained choice clears pending moves; prevent selecting the retained item or other folders' files as archival candidates, require destinations outside the sibling folder. Server retains authoritative membership, comparison, collision, rights and recovery checks. Distinguish unchecked duplicate choice from historical byte comparison, require consent on each preview/save, retain exact draft/session and scope bindings. Bilingual guided creation and reload test; no backend/schema/dependency or capability expansion. Exact-head tests pending.
+
+Critical path is now the positive native local recovery roundtrip on a supported non-elevated environment, exact generated-plan binding and separate move/inverse/restart evidence, then bounded multi-operation execution. Do not equate complete planning UI with execution acceptance. If native evidence cannot be obtained, record the precise environmental gate and identify a bounded prerequisite or concrete defect rather than repeat hosted-only experiments. No real-source write or release authority.
 
 ### Deferred research
 

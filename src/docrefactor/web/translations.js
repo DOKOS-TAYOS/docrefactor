@@ -142,6 +142,10 @@ Object.assign(words.es,{
 Object.assign(words.en,{
   planTitle:"Reorganization draft",planLoad:"Load plan",planHint:"Historical candidates only. Compare affected files, optionally edit individual destination directories and filenames without changing their extension, keep files in place, and save an immutable blocked draft. Preview again after editing; displayed paths and blockers are from the last preview. No operation is approved or executable.",
   planTargets:"Category=existing directory (one per line)",planPreview:"Preview draft",planSave:"Save exact blocked draft",
+  planChooseVersionKeep:"Use designated version",planChooseDuplicateKeep:"Keep selected duplicate",planClearArchival:"Clear archival selection",
+  planArchivalHint:"Select a retained file first. For versions, use an existing human designation. For duplicates, equality is checked only after explicit read consent. Changing the retained choice clears proposed moves.",
+  planVersionDesignationNeeded:"Select the currently designated member of a complete historical version family. Record a human designation in the version panel first.",
+  planDuplicatePending:"Retained duplicate candidate · equality not yet checked",
   planDuplicateRetirement:"Duplicate archival draft · keep (historical byte comparison)",
   planDuplicateReadConfirm:"Read and compare the selected files again (up to 64 MiB total)? This does not authorize any move or removal.",
   planVersionRetirement:"Version retirement draft · keep (historical designation)",
@@ -162,6 +166,10 @@ Object.assign(words.en,{
 Object.assign(words.es,{
   planTitle:"Borrador de reorganización",planLoad:"Cargar plan",planHint:"Solo candidatos históricos. Compara los archivos afectados, edita opcionalmente los directorios de destino y los nombres individuales sin cambiar la extensión, conserva archivos en su ubicación y guarda un borrador inmutable bloqueado. Previsualiza de nuevo tras editar; las rutas y bloqueos visibles corresponden a la última previsualización. Ninguna operación está aprobada ni es ejecutable.",
   planTargets:"Categoría=directorio existente (uno por línea)",planPreview:"Previsualizar borrador",planSave:"Guardar borrador exacto bloqueado",
+  planChooseVersionKeep:"Usar versión designada",planChooseDuplicateKeep:"Conservar duplicado seleccionado",planClearArchival:"Limpiar selección de archivo",
+  planArchivalHint:"Selecciona primero el archivo que conservar. Para versiones, usa una designación humana existente. Para duplicados, la igualdad solo se comprueba tras consentir la lectura. Cambiar el archivo conservado limpia los movimientos propuestos.",
+  planVersionDesignationNeeded:"Selecciona la versión designada de una familia histórica completa. Registra primero una designación humana en el panel de versiones.",
+  planDuplicatePending:"Candidato a conservar · igualdad aún sin comprobar",
   planDuplicateRetirement:"Borrador de archivo de duplicados · conservar (comparación histórica de bytes)",
   planDuplicateReadConfirm:"¿Leer y comparar otra vez los archivos seleccionados (hasta 64 MiB en total)? Esto no autoriza movimientos ni eliminaciones.",
   planVersionRetirement:"Borrador de archivo de versiones · conservar (designación histórica)",

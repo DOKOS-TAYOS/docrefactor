@@ -333,6 +333,13 @@
                 <label><span data-t="planManualFile">File</span><select id="manual-file"></select></label>
                 <label><span data-t="planManualFilename">Destination filename</span><input id="manual-filename" maxlength="120" autocomplete="off"></label>
               </div>
+              <div class="guided-fields">
+                <button type="button" class="secondary" id="manual-keep-version" data-t="planChooseVersionKeep">Use designated version</button>
+                <button type="button" class="secondary" id="manual-keep-duplicate" data-t="planChooseDuplicateKeep">Keep selected duplicate</button>
+                <button type="button" class="secondary" id="manual-keep-clear" data-t="planClearArchival">Clear archival selection</button>
+              </div>
+              <p class="sub" data-t="planArchivalHint">Select a retained file first. For versions, use an existing human designation. For duplicates, equality is checked only after explicit read consent. Changing the retained choice clears proposed moves.</p>
+              <p id="manual-keep-status" class="sub" role="status"></p>
               <p id="manual-file-message" class="sub" role="status"></p>
             </div>
             <div class="context-wide guided-editor">

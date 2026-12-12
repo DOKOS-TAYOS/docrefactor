@@ -34,7 +34,7 @@ except ModuleNotFoundError as error:
 @unittest.skipIf(sync_playwright is None, "optional browser test dependencies not installed")
 class BrowserTests(unittest.TestCase):
     @contextmanager
-    def browser_case(self, *, active=True, two_roots=False, dismiss_confirmations=False, setup_mode=False, issue_fixture=False, map_fixture=False, dependency_fixture=False, manual_plan=False, retirement_plan=False, duplicate_plan=False):
+    def browser_case(self, *, active=True, two_roots=False, dismiss_confirmations=False, setup_mode=False, issue_fixture=False, map_fixture=False, dependency_fixture=False, manual_plan=False, retirement_plan=False, duplicate_plan=False, version_designated=False):
         with tempfile.TemporaryDirectory() as temp:
             workspace = Path(temp).resolve() / "workspace"
             initialize(workspace, synthetic=True)
@@ -95,7 +95,7 @@ pattern=".secret"
                                "duplicate_keep_item_id": keep, "confirm_duplicate_read": True}
                     proposal = plans.preview(config, [], **binding)
                     plans.save(config, [], proposal["revision_digest"], confirmed=True, **binding)
-                if retirement_plan:
+                if retirement_plan or version_designated:
                     from docrefactor import plans
                     from docrefactor.query import page
                     from docrefactor.versions import candidates, designate
@@ -106,13 +106,14 @@ pattern=".secret"
                                     for n in ("1", "2"))
                     family = candidates(config, keep)
                     family = designate(config, keep, keep, family["approval_digest"], confirmed=True)
-                    binding = {"expected_scope": config.scope_digest, "scan_id": scan_id,
-                               "manual_moves": [retire + "=empty/version-test_v2.txt"],
-                               "version_retirement": {"keep_item_id": keep,
-                                                      "designation_id": family["designation"]["id"],
-                                                      "family_digest": family["family_digest"]}}
-                    proposal = plans.preview(config, [], **binding)
-                    plans.save(config, [], proposal["revision_digest"], confirmed=True, **binding)
+                    if retirement_plan:
+                        binding = {"expected_scope": config.scope_digest, "scan_id": scan_id,
+                                   "manual_moves": [retire + "=empty/version-test_v2.txt"],
+                                   "version_retirement": {"keep_item_id": keep,
+                                                          "designation_id": family["designation"]["id"],
+                                                          "family_digest": family["family_digest"]}}
+                        proposal = plans.preview(config, [], **binding)
+                        plans.save(config, [], proposal["revision_digest"], confirmed=True, **binding)
                 if manual_plan:
                     from docrefactor import plans
                     from docrefactor.storage import database
@@ -1168,6 +1169,69 @@ pattern=".secret"
             expect(page.locator("#plan-panel")).to_be_hidden()
             expect(choices).to_be_empty()
             expect(save).to_be_disabled()
+            self.assertEqual(outside, [])
+
+    def test_create_archival_drafts_from_guided_picker(self) -> None:
+        with self.browser_case(active=False, two_roots=True, version_designated=True) as (page, token, dialogs, outside, _):
+            self.login(page, token)
+            page.locator("#plan-load").click()
+            page.locator("#plan-mode").select_option("manual")
+            expect(page.locator("#target-folder option[value='empty']")).to_have_count(1)
+
+            def choose(term, path):
+                page.locator("#manual-file-query").fill(term)
+                page.locator("#manual-file-search").click()
+                page.locator("#manual-file").select_option(label=path)
+
+            keep = "administration/version-test_v1.txt"
+            retire = "administration/version-test_v2.txt"
+            choose("version-test", retire)
+            page.locator("#manual-keep-version").click()
+            expect(page.locator("#manual-keep-status")).to_contain_text("Select the currently designated member")
+            choose("version-test", keep)
+            page.locator("#manual-keep-version").click()
+            expect(page.locator("#manual-keep-status")).to_contain_text(keep)
+            page.locator("#target-folder").select_option("empty")
+            expect(page.locator("#manual-move-add")).to_be_disabled()
+            choose("version-test", retire)
+            page.locator("#manual-move-add").click()
+            page.locator("#plan-preview").click()
+            expect(page.locator("#plan-save")).to_be_enabled()
+            expect(page.locator("#plan-comparison")).to_contain_text("empty/version-test_v2.txt")
+            page.locator("#plan-save").click()
+            expect(page.locator("#plan-status")).to_have_text("Saved blocked draft")
+
+            keep = "engineering/project-a/report.txt"
+            retire = "engineering/project-a/report-copy.txt"
+            choose("report", keep)
+            page.locator("#manual-keep-duplicate").click()
+            expect(page.locator("#manual-keep-status")).to_contain_text(keep)
+            expect(page.locator("#manual-moves")).not_to_contain_text("version-test_v2.txt")
+            expect(page.locator("#plan-save")).to_be_disabled()
+            choose("report", "engineering/project-b/report.txt")
+            expect(page.locator("#manual-move-add")).to_be_disabled()
+            choose("report", retire)
+            page.locator("#target-folder").select_option("empty")
+            page.locator("#manual-move-add").click()
+            before = len(dialogs)
+            page.locator("#plan-preview").click()
+            expect(page.locator("#plan-save")).to_be_enabled()
+            self.assertEqual(len(dialogs), before + 1)
+            page.locator("#plan-save").click()
+            expect(page.locator("#plan-status")).to_have_text("Saved blocked draft")
+            self.assertEqual(len(dialogs), before + 3)
+            page.locator("#plan-load").click()
+            expect(page.locator("#plan-categories")).to_contain_text("Duplicate archival draft")
+            expect(page.locator("#manual-keep-status")).to_contain_text(keep)
+            page.locator("#lang").select_option("es")
+            expect(page.locator("#manual-keep-status")).to_contain_text("Borrador de archivo de duplicados")
+            page.locator("#manual-keep-clear").click()
+            expect(page.locator("#manual-keep-status")).to_be_empty()
+            expect(page.locator("#manual-moves")).not_to_contain_text(retire)
+            expect(page.locator("#plan-preview")).to_be_disabled()
+            page.locator("#root").select_option("1")
+            expect(page.locator("#plan-panel")).to_be_hidden()
+            expect(page.locator("#manual-keep-status")).to_be_empty()
             self.assertEqual(outside, [])
 
     def test_saved_duplicate_retirement_requires_explicit_read_again(self) -> None:
