@@ -860,4 +860,14 @@ For an explicitly selected set of equal sibling files, use `plan-preview` and `p
 
 ### Internal generated manual-plan recovery linkage
 
-The fixed local L2 fictional recovery fixture now has an internal, read-only bridge in `docrefactor.generated_plan_binding` for one exact current saved manual draft and independently supplied generated recovery manifest. It binds the reviewed selection, historical plan revision and manifest to a new manifest predecessor digest. Rechecking the historical link does not require opening the source, including while it is offline. This is a prerequisite component, not a public command, a native recovery result or permission to move. The existing developer-only recovery witness remains unchanged.
+The fixed local L2 fictional recovery fixture now has an internal, read-only bridge in `docrefactor.generated_plan_binding` for one exact current saved manual draft and independently supplied generated recovery manifest. It binds the reviewed selection, historical plan revision and manifest to a new manifest predecessor digest. Rechecking the historical link does not require opening the source, including while it is offline. This is not a native recovery result or permission to move. The original developer-only unplanned recovery witness retains its separate profile.
+
+### Developer-only plan-bound local recovery (Linux)
+
+Preview the separate generated-only scenario:
+
+```bash
+python scripts/local_generated_recovery.py --generated-source fictional.txt --generated-target nested/fictional.txt
+```
+
+Confirm by repeating both literal fixture names and adding `--scenario-digest DIGEST --confirm` using the exact preview digest. These are names within the four-file fictional fixture, not paths to your documents. No existing workspace, source directory or arbitrary destination is accepted. A confirmed scenario binds the selection and fixed 32-file source-only code closure (same 1 MiB/file and 4 MiB total limits). After the existing traced namespace and read-only source checks, a traced worker creates a private blocked manual draft; the controller pins its revision for the manifest, backup and offline restoration checks. The output may report `plan_bound: true` and `plan_revision_digest` only after successful full native recovery, independent trace and cleanup verification. No file is moved to the selected destination, and the disposable fixture, planning state, backup and restore are removed. A new scenario confirmation is required after changing the selection or code. Complete native acceptance remains pending; do not weaken host policy or use elevated execution to pass the gate.
