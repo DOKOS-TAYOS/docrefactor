@@ -13,7 +13,8 @@ from docrefactor.cli import main
 from docrefactor.core import AuditError, load_config
 from docrefactor.demo import CONFIG, FIXTURE, initialize
 from docrefactor.inventory import scan
-from docrefactor.placement import preview
+from docrefactor.placement import BASE_BLOCKERS, manual_preview, preview
+from docrefactor.storage import database
 from docrefactor.taxonomy import approve_revision, history, preview_revision
 
 
@@ -38,6 +39,96 @@ class PlacementTests(unittest.TestCase):
     def present(self, targets=None, **kwargs):
         return preview(self.cfg, ["records=empty"] if targets is None else targets,
                        expected_scope=self.cfg.scope_digest, **kwargs)
+
+    def manual_id(self, path: str) -> str:
+        with database(self.cfg.state, create=False, config=self.cfg) as db:
+            return db.execute("SELECT item_id FROM entries WHERE scan_id=? AND relative_path=?",
+                              (self.scan_id, path)).fetchone()["item_id"]
+
+    def manual(self, moves: list[str], **kwargs: object) -> dict:
+        return manual_preview(self.cfg, moves, expected_scope=self.cfg.scope_digest, **kwargs)
+
+    def test_manual_preview_without_taxonomy_and_cli(self) -> None:
+        item = self.manual_id("engineering/project-a/notes.md")
+        moves = [item + "=administration/renamed.md"]
+        before = history(self.cfg)
+        result = self.manual(moves, scan_id=self.scan_id)
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["planning_mode"], "manual")
+        self.assertIsNone(result["revision_id"])
+        self.assertFalse(result["taxonomy_used"])
+        self.assertFalse(result["naming_assessed"])
+        self.assertEqual(result["candidate_count"], 1)
+        self.assertEqual(result["actionable_count"], 0)
+        self.assertEqual(result["candidates"][0]["target_path"], "administration/renamed.md")
+        self.assertEqual(set(result["candidates"][0]["blockers"]), set(BASE_BLOCKERS))
+        self.assertEqual(result, self.manual(moves))
+        for flag in ("plan_persisted", "plan_approved", "source_writes",
+                     "source_content_read", "live_metadata_read", "placement_authorized"):
+            self.assertFalse(result[flag])
+        self.assertEqual(history(self.cfg), before)
+        self.assertFalse((self.root / "administration/renamed.md").exists())
+        for path, data in FIXTURE.items():
+            self.assertEqual((self.root / path).read_bytes(), data.encode("utf-8"))
+        output = io.StringIO()
+        with redirect_stdout(output):
+            self.assertEqual(main(["manual-placement-preview", str(self.path),
+                                   "--expected-scope", self.cfg.scope_digest,
+                                   "--move", moves[0], "--scan-id", self.scan_id]), 0)
+        self.assertEqual(json.loads(output.getvalue()), result)
+        self.approve()
+        self.assertEqual(self.manual(moves), result)
+
+    def test_manual_collision_and_invalid_choices(self) -> None:
+        first = self.manual_id("engineering/project-a/report.txt")
+        second = self.manual_id("engineering/project-b/report.txt")
+        moves = [first + "=empty/report.txt", second + "=empty/REPORT.txt"]
+        result = self.manual(moves)
+        self.assertEqual(result["candidate_count"], 2)
+        self.assertEqual(result, self.manual(list(reversed(moves))))
+        self.assertTrue(all("candidate_target_collision" in c["blockers"]
+                            for c in result["candidates"]))
+        result = self.manual([first + "=engineering/project-b/report.txt"])
+        self.assertIn("observed_target_collision", result["candidates"][0]["blockers"])
+        for bad in ([], [first + "=../escape.txt"], [first + "=empty/report.md"],
+                    [first + "=engineering/project-a/report.txt"], [first + "=root.txt"],
+                    [first + "=empty/report.txt"] * 2,
+                    ["00000000-0000-0000-0000-000000000000=empty/report.txt"],
+                    [self.manual_id("empty") + "=administration/empty"]):
+            with self.subTest(bad=bad):
+                with self.assertRaisesRegex(AuditError, "invalid_manual_moves"):
+                    self.manual(bad)
+        self.assertEqual(self.manual([first + "=missing/report.txt"])["reason"],
+                         "target_directory_unavailable")
+        with self.assertRaisesRegex(AuditError, "stale_placement_scope"):
+            manual_preview(self.cfg, moves, expected_scope="0" * 64)
+        scan(self.cfg)
+        with self.assertRaisesRegex(AuditError, "stale_placement_scan"):
+            self.manual(moves, scan_id=self.scan_id)
+
+    def test_manual_restrictions_and_denials(self) -> None:
+        for operation, pattern, reason in (
+                ("read", "administration", "restricted_or_unsupported_inventory"),
+                ("ai", "administration", "restricted_or_unsupported_inventory"),
+                ("scan", "administration", "partial_inventory"),
+                ("read", "empty/report.txt", "target_restricted"),
+                ("move", "empty/report.txt", None)):
+            with self.subTest(operation=operation, pattern=pattern):
+                kind = "subtree" if pattern == "administration" else "exact"
+                self.path.write_text(CONFIG + f'\n[[deny]]\noperation="{operation}"\n'
+                                     f'kind="{kind}"\npattern="{pattern}"\n', encoding="utf-8")
+                self.cfg = load_config(self.path)
+                self.scan_id = scan(self.cfg)["scan_id"]
+                item = self.manual_id("engineering/project-a/report.txt")
+                result = self.manual([item + "=empty/report.txt"])
+                if reason is None:
+                    self.assertIn("explicit_operation_denial", result["candidates"][0]["blockers"])
+                else:
+                    self.assertEqual(result["reason"], reason)
+                    self.assertEqual(result["candidates"], [])
+                    self.assertIsNone(result["preview_digest"])
+                    self.assertNotIn("administration", json.dumps(result))
+                    self.assertNotIn("empty/report.txt", json.dumps(result))
 
     def test_exact_candidates_conflicts_minimum_moves_and_no_writes(self) -> None:
         revision = self.approve()

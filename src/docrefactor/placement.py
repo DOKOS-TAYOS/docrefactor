@@ -1,7 +1,7 @@
 """Read-only, nonpersisted historical placement candidates (E1a).
 
-Only explicitly mapped existing directories and approved taxonomy rules,
-with optional per-candidate destination overrides in immutable drafts.
+Explicitly mapped existing directories and approved taxonomy rules, or
+an independent operator-selected historical move preview.
 No native lookup, plan approval, inferred permissions, or source operations.
 """
 from __future__ import annotations
@@ -98,6 +98,26 @@ def _destination_mapping(config: Config, destinations: list[str] | None) -> dict
     return dict(sorted(result.items()))
 
 
+def _manual_mapping(config: Config, moves: list[str]) -> dict[str, str]:
+    """Parse explicit file-ID to complete target-path choices."""
+    try:
+        if not moves:
+            raise AuditError("invalid_manual_moves")
+        mapping = _destination_mapping(config, moves)
+        if any(PurePosixPath(path).parent.as_posix() == "." for path in mapping.values()):
+            raise AuditError("invalid_manual_moves")
+    except AuditError as exc:
+        raise AuditError("invalid_manual_moves") from exc
+    return mapping
+
+
+def manual_preview(config: Config, moves: list[str], *, expected_scope: str,
+                   root_index: int = 0, scan_id: str | None = None) -> dict[str, object]:
+    """Preview operator-selected files without a taxonomy or persistence."""
+    return _preview(config, [], expected_scope=expected_scope, root_index=root_index,
+                    scan_id=scan_id, manual_moves=moves)
+
+
 def _key(path: str) -> str:
     # Conservative portable collision grouping, not a native identity claim.
     return unicodedata.normalize("NFC", unicodedata.normalize("NFC", path).casefold())
@@ -129,7 +149,8 @@ def _preview(config: Config, targets: list[str], *, expected_scope: str,
              revision_id: int | None = None,
              connection: sqlite3.Connection | None = None,
              renames: list[str] | None = None,
-             destinations: list[str] | None = None) -> dict[str, object]:
+             destinations: list[str] | None = None,
+             manual_moves: list[str] | None = None) -> dict[str, object]:
     # Internal callers may supply a policy-checked transaction.
     if type(root_index) is not int or not 0 <= root_index < len(config.roots):
         raise AuditError("invalid_placement_root")
@@ -137,7 +158,11 @@ def _preview(config: Config, targets: list[str], *, expected_scope: str,
         raise AuditError("stale_placement_scope")
     if revision_id is not None and (type(revision_id) is not int or not 1 <= revision_id <= 2**63 - 1):
         raise AuditError("invalid_placement_revision")
-    mapping = _mapping(config, targets)
+    manual = manual_moves is not None
+    if manual and (targets or renames or destinations or revision_id is not None):
+        raise AuditError("mixed_placement_modes")
+    selected_moves = _manual_mapping(config, manual_moves) if manual_moves is not None else {}
+    mapping = {} if manual else _mapping(config, targets)
     overrides = _rename_mapping(renames)
     destination_overrides = _destination_mapping(config, destinations)
     source = source_id(config.roots[root_index])
@@ -146,10 +171,10 @@ def _preview(config: Config, targets: list[str], *, expected_scope: str,
         snapshot = select_scan(db, config)
         if scan_id is not None and scan_id != snapshot["id"]:
             raise AuditError("stale_placement_scan")
-        revision = taxonomy._latest(db, config, source)
+        revision = None if manual else taxonomy._latest(db, config, source)
         if revision_id is not None and (revision is None or revision["id"] != revision_id):
             raise AuditError("stale_placement_revision")
-        revision_status = taxonomy._revision_status(revision, snapshot["id"])
+        revision_status = "not_required" if manual else taxonomy._revision_status(revision, snapshot["id"])
         result = {
             "placement_version": VERSION, "scope_digest": config.scope_digest,
             "root_index": root_index, "scan_id": snapshot["id"],
@@ -164,14 +189,18 @@ def _preview(config: Config, targets: list[str], *, expected_scope: str,
             "egress_authorized": False, "model_calls": 0, "context_used": False,
             "actionable_count": 0,
         }
-        if revision_status != "current_historical":
-            return {**result, "reason": revision_status}
-        if revision["contract_version"] != taxonomy.VERSION:
-            return {**result, "reason": "unsupported_revision_version"}
-        rules = _taxonomy_rules([f"{key}={value}" for key, value in json.loads(revision["rules_json"]).items()])
-        naming = taxonomy._naming(json.loads(revision["naming_json"]))
-        if not set(mapping) <= set(rules.values()):
-            raise AuditError("unknown_placement_category")
+        if manual:
+            result.update(planning_mode="manual", taxonomy_used=False, naming_assessed=False)
+            rules, naming = {}, []
+        else:
+            if revision_status != "current_historical":
+                return {**result, "reason": revision_status}
+            if revision["contract_version"] != taxonomy.VERSION:
+                return {**result, "reason": "unsupported_revision_version"}
+            rules = _taxonomy_rules([f"{key}={value}" for key, value in json.loads(revision["rules_json"]).items()])
+            naming = taxonomy._naming(json.loads(revision["naming_json"]))
+            if not set(mapping) <= set(rules.values()):
+                raise AuditError("unknown_placement_category")
         # A partial scan may omit a conflict, an ancestor or other evidence.
         # Do not publish even a hypothetical path set in that case.
         if snapshot["status"] != "completed":
@@ -192,7 +221,8 @@ def _preview(config: Config, targets: list[str], *, expected_scope: str,
             return {**result, "reason": "restricted_or_unsupported_inventory"}
         by_path = {row["relative_path"]: row for row in rows}
         spellings = Counter(_key(path) for path in by_path)
-        for folder in sorted(set(mapping.values()) | set(destination_overrides.values())):
+        manual_folders = {PurePosixPath(path).parent.as_posix() for path in selected_moves.values()}
+        for folder in sorted(set(mapping.values()) | set(destination_overrides.values()) | manual_folders):
             # Targets must be explicitly named, already observed directories.
             parts = folder.split("/")
             for depth in range(1, len(parts) + 1):
@@ -204,38 +234,49 @@ def _preview(config: Config, targets: list[str], *, expected_scope: str,
         candidates = []
         used_overrides = set()
         used_destinations = set()
+        used_moves = set()
         unchanged = unclassified = unmapped = 0
         for row in rows:
             if row["kind"] != "file":
                 continue
             path = row["relative_path"]
             name = PurePosixPath(path)
-            category = rules.get(name.suffix.casefold() or "none")
-            if category is None:
-                unclassified += 1
-                continue
-            if category not in mapping:
-                unmapped += 1
-                continue
-            target = mapping[category] + "/" + name.name
-            if path == target:
-                unchanged += 1
-                continue
-            override = overrides.get(row["item_id"])
-            destination = destination_overrides.get(row["item_id"])
-            # Individual edits are limited to already derived candidates.
-            # Both override and mapped directories were checked above.
-            folder = mapping[category] if destination is None else destination
-            if destination is not None:
-                used_destinations.add(row["item_id"])
-            if override is not None:
-                if override == name.name or PurePosixPath(override).suffix != name.suffix:
-                    raise AuditError("invalid_plan_renames")
-                used_overrides.add(row["item_id"])
-            target = folder + "/" + (name.name if override is None else override)
-            if path == target:
-                # The existing exclusion control expresses a keep-in-place choice.
-                raise AuditError("invalid_plan_destinations")
+            if manual:
+                if row["item_id"] not in selected_moves:
+                    continue
+                target = selected_moves[row["item_id"]]
+                if path == target or PurePosixPath(target).suffix != name.suffix:
+                    raise AuditError("invalid_manual_moves")
+                used_moves.add(row["item_id"])
+                category = None
+                override = destination = None
+            else:
+                category = rules.get(name.suffix.casefold() or "none")
+                if category is None:
+                    unclassified += 1
+                    continue
+                if category not in mapping:
+                    unmapped += 1
+                    continue
+                target = mapping[category] + "/" + name.name
+                if path == target:
+                    unchanged += 1
+                    continue
+                override = overrides.get(row["item_id"])
+                destination = destination_overrides.get(row["item_id"])
+                # Individual edits are limited to already derived candidates.
+                # Both override and mapped directories were checked above.
+                folder = mapping[category] if destination is None else destination
+                if destination is not None:
+                    used_destinations.add(row["item_id"])
+                if override is not None:
+                    if override == name.name or PurePosixPath(override).suffix != name.suffix:
+                        raise AuditError("invalid_plan_renames")
+                    used_overrides.add(row["item_id"])
+                target = folder + "/" + (name.name if override is None else override)
+                if path == target:
+                    # The existing exclusion control expresses a keep-in-place choice.
+                    raise AuditError("invalid_plan_destinations")
             if (not _portable(path, config.max_depth) or not _portable(target, config.max_depth)):
                 return {**result, "reason": "unsupported_candidate_path"}
             if not _visible(config, root_index, target, "file", row["size"]):
@@ -257,13 +298,16 @@ def _preview(config: Config, targets: list[str], *, expected_scope: str,
             candidates.append({
                 "item_id": row["item_id"], "observed_revision_digest": _digest(dict(row)),
                 "source_path": path, "target_path": target, "category": category,
-                "reason": ("approved_extension_category_and_explicit_file_destination"
+                "reason": ("explicit_operator_file_and_target" if manual else
+                           "approved_extension_category_and_explicit_file_destination"
                            if destination is not None else "approved_extension_category_and_explicit_target_and_name"
                            if override is not None else "approved_extension_category_and_explicit_target"),
                 "size_bytes": None if row["size"] is None else str(row["size"]),
-                "naming_violations": _naming_violations(target, naming),
+                "naming_violations": [] if manual else _naming_violations(target, naming),
                 "status": "blocked", "blockers": blockers,
             })
+        if used_moves != set(selected_moves):
+            raise AuditError("invalid_manual_moves")
         if used_overrides != set(overrides):
             raise AuditError("invalid_plan_renames")
         if used_destinations != set(destination_overrides):
@@ -278,7 +322,9 @@ def _preview(config: Config, targets: list[str], *, expected_scope: str,
         payload = {**result, "status": "completed", "reason": None, "candidates": candidates,
                    "candidate_count": len(candidates), "blocked_count": len(candidates),
                    "unchanged": unchanged, "unclassified": unclassified, "unmapped": unmapped,
-                   "targets": mapping, "taxonomy_approval_digest": revision["approval_digest"]}
+                   "targets": mapping, "taxonomy_approval_digest": None if manual else revision["approval_digest"]}
+        if manual:
+            payload["manual_moves"] = selected_moves
         # Omit the optional field for unchanged v1 drafts: their original
         # exact digest and reconstruction stay compatible.
         if overrides:
