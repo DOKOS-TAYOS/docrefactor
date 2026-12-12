@@ -57,6 +57,16 @@ def create(workspace: Path, version: int) -> None:
         taxonomy = preview_revision(cfg, [".txt=records"], ["no_whitespace"])
         approve_revision(cfg, [".txt=records"], ["no_whitespace"],
                          taxonomy["approval_digest"], confirmed=True)
+    if version >= 14:
+        from docrefactor import plans
+
+        targets = ["records=empty"]
+        binding = {"expected_scope": cfg.scope_digest}
+        draft = plans.preview(cfg, targets, **binding)
+        saved = plans.save(cfg, targets, draft["revision_digest"], confirmed=True, **binding)
+        draft = plans.preview(cfg, ["records=administration"], previous_id=saved["id"], **binding)
+        plans.save(cfg, ["records=administration"], draft["revision_digest"],
+                   previous_id=saved["id"], confirmed=True, **binding)
     job = start_job(cfg)
     step_job(cfg, job["scan_id"], batch_size=1)
     result = backup(cfg, workspace / f"backup-v{version}", confirmed=True)
@@ -68,13 +78,13 @@ def create(workspace: Path, version: int) -> None:
 def check(workspace: Path, version: int) -> None:
     from docrefactor.recovery import rehearse
 
-    assert SCHEMA_VERSION == 14
+    assert SCHEMA_VERSION == 15
     cfg = load_config(workspace / "docrefactor.toml")
     active = cfg.state / "inventory.sqlite3"
     before = hashlib.sha256(active.read_bytes()).hexdigest()
     directory = workspace / f"backup-v{version}"
     checked = verify(cfg, directory)
-    result = rehearse(cfg, directory, workspace / "recovery-v14",
+    result = rehearse(cfg, directory, workspace / "recovery-v15",
                       checked["manifest_sha256"], confirmed=True)
     assert result["original_rows_preserved"] and not result["activated"]
     assert result["from_schema"] == version and result["schema_version"] == SCHEMA_VERSION
@@ -84,7 +94,9 @@ def check(workspace: Path, version: int) -> None:
                  "scan_queue"):
         assert counts[name] > 0, name
     assert hashlib.sha256(active.read_bytes()).hexdigest() == before
-    expected = ["plan_revisions"]
+    expected = ["plan_revisions"] if version < 14 else []
+    if version == 14:
+        assert counts["plan_revisions"] == 2
     if version < 13:
         expected.append("taxonomy_revisions")
     else:
@@ -107,6 +119,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=["create", "check"])
     parser.add_argument("workspace", type=Path)
-    parser.add_argument("--historical-schema", type=int, choices=[10, 11, 12, 13], default=10)
+    parser.add_argument("--historical-schema", type=int, choices=[10, 11, 12, 13, 14], default=10)
     args = parser.parse_args()
     (create if args.mode == "create" else check)(args.workspace.resolve(), args.historical_schema)

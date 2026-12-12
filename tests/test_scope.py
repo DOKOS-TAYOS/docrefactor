@@ -12,6 +12,7 @@ from docrefactor.core import AuditError, load_config
 from docrefactor.demo import CONFIG, initialize
 from docrefactor.inventory import report, scan
 from docrefactor.query import page
+from docrefactor.storage import SCHEMA_VERSION
 
 
 class ScopeTests(unittest.TestCase):
@@ -84,5 +85,5 @@ pattern = ".txt"
             db.execute("PRAGMA user_version=1")
         scan(cfg)
         with closing(sqlite3.connect(cfg.state / "inventory.sqlite3")) as db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 14)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], SCHEMA_VERSION)
             self.assertEqual(db.execute("SELECT COUNT(*) FROM scans").fetchone()[0], 2)

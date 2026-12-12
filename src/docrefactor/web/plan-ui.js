@@ -11,6 +11,7 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
   const storedDestinations=placement=>new Map(Object.entries(placement.destinations||{}));
   const canRun=()=>getOperation()===null&&getJob()?.state!=="active"&&!!getScanId();
   function valid(stamp,selected,scan,scope){return stamp===epoch&&selected===root()&&scan===getScanId()&&scope===getScopeDigest();}
+  const manual=()=>display?.placement?.planning_mode==="manual";
   const saved=()=>!dirty&&!proposal&&display?.plan_persisted===true&&loaded?.status==="current_blocked";
   function invalidate(clearDisplay=false){
     epoch++;proposal=null;accepted=null;dirty=true;treeData=null;inspection=null;selection=null;
@@ -69,7 +70,7 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
     renderDestinationPicker();
     $("plan-status").textContent=loaded?t("plan_"+(proposal?"preview":dirty?"edited":loaded.status)):"";
     $("plan-binding").textContent=loaded?loaded.scope_digest+" · "+getScanId()+(loaded.id===null?"":" · #"+loaded.id):"";
-    $("plan-categories").textContent=taxonomy?t("planCategories")+": "+[...new Set(Object.values(taxonomy.revision?.rules||{}))].sort().join(", "):"";
+    $("plan-categories").textContent=manual()?t("planManualReadOnly"):taxonomy?t("planCategories")+": "+[...new Set(Object.values(taxonomy.revision?.rules||{}))].sort().join(", "):"";
     $("plan-digest").textContent=proposal?.revision_digest||"";
     $("plan-summary").replaceChildren();$("plan-comparison").replaceChildren();renderDetails();
     if(!display)return;
@@ -82,7 +83,7 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
     for(const candidate of candidates){
       const tr=document.createElement("tr"),keep=document.createElement("input"),cell=document.createElement("td");
       keep.type="checkbox";keep.checked=excluded.has(candidate.item_id);
-      keep.disabled=getOperation()!==null||getJob()?.state==="active";
+      keep.disabled=manual()||getOperation()!==null||getJob()?.state==="active";
       keep.setAttribute("aria-label",t("planKeep")+" "+candidate.source_path);
       keep.addEventListener("change",()=>{
         if(keep.checked)excluded.add(candidate.item_id);else excluded.delete(candidate.item_id);
@@ -92,9 +93,9 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
       const edit=document.createElement("input"),editCell=document.createElement("td");
       const originalName=candidate.source_path.split("/").at(-1);
       edit.type="text";edit.maxLength=120;edit.autocomplete="off";
-      edit.value=renames.get(candidate.item_id)||"";edit.placeholder=originalName;
+      edit.value=manual()?candidate.target_path.split("/").at(-1):renames.get(candidate.item_id)||"";edit.placeholder=originalName;
       edit.setAttribute("aria-label",t("planRename")+" "+candidate.source_path);
-      edit.disabled=getOperation()!==null||getJob()?.state==="active";
+      edit.disabled=manual()||getOperation()!==null||getJob()?.state==="active";
       edit.addEventListener("input",()=>{
         if(edit.value&&edit.value!==originalName)renames.set(candidate.item_id,edit.value);
         else renames.delete(candidate.item_id);
@@ -102,11 +103,11 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
       });
       editCell.append(edit);
       const folderEdit=document.createElement("input"),folderCell=document.createElement("td");
-      const defaultFolder=display.placement.targets[candidate.category];
+      const defaultFolder=manual()?candidate.target_path.split("/").slice(0,-1).join("/"):display.placement.targets[candidate.category];
       folderEdit.type="text";folderEdit.maxLength=512;folderEdit.autocomplete="off";
-      folderEdit.value=destinations.get(candidate.item_id)||"";folderEdit.placeholder=defaultFolder;
+      folderEdit.value=manual()?defaultFolder:destinations.get(candidate.item_id)||"";folderEdit.placeholder=defaultFolder;
       folderEdit.setAttribute("aria-label",t("planDestination")+" "+candidate.source_path);
-      folderEdit.disabled=getOperation()!==null||getJob()?.state==="active";
+      folderEdit.disabled=manual()||getOperation()!==null||getJob()?.state==="active";
       folderEdit.addEventListener("input",()=>{
         if(folderEdit.value&&folderEdit.value!==defaultFolder)destinations.set(candidate.item_id,folderEdit.value);
         else destinations.delete(candidate.item_id);
@@ -458,7 +459,7 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
     $("target-folder-open").disabled=pickerLocked||!$("target-folder").value;
     $("target-folder-more").disabled=pickerLocked||!folderPage?.next_after;
     for(const button of $("target-pairs").querySelectorAll("button"))button.disabled=busy||active;
-    $("plan-comparison").querySelectorAll("input").forEach(input=>{input.disabled=busy||active;});
+    $("plan-comparison").querySelectorAll("input").forEach(input=>{input.disabled=busy||active||manual();});
     for(const id of ["plan-tree-open","plan-inspect","plan-tree-search","plan-tree-term"])$(id).disabled=busy||active||!saved();
     $("plan-tree-up").disabled=busy||active||!treeData||(!treeData.term&&treeData.parent===".");
     $("plan-tree-prev").disabled=busy||active||!treeData||treeData.offset===0;

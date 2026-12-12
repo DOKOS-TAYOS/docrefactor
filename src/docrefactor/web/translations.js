@@ -142,6 +142,7 @@ Object.assign(words.es,{
 Object.assign(words.en,{
   planTitle:"Reorganization draft",planLoad:"Load plan",planHint:"Historical candidates only. Compare affected files, optionally edit individual destination directories and filenames without changing their extension, keep files in place, and save an immutable blocked draft. Preview again after editing; displayed paths and blockers are from the last preview. No operation is approved or executable.",
   planTargets:"Category=existing directory (one per line)",planPreview:"Preview draft",planSave:"Save exact blocked draft",
+  planManualReadOnly:"Manual plan · view and inspect here; edit through CLI/API",
   planCategories:"Approved categories",planSelected:"Proposed moves",planExcluded:"Kept in place",planActionable:"Executable moves",
   planDestination:"Optional existing destination directory",planRename:"Optional new filename",planKeep:"Keep in place",planBefore:"Current location",planAfter:"Proposed location",planBlockers:"Blockers",planKept:"Unchanged",
   plan_not_configured:"No saved draft",plan_stale:"Saved draft is stale; preview again",plan_current_blocked:"Saved blocked draft",plan_preview:"Unsaved blocked preview",plan_edited:"Edited; preview again",
@@ -155,6 +156,7 @@ Object.assign(words.en,{
 Object.assign(words.es,{
   planTitle:"Borrador de reorganización",planLoad:"Cargar plan",planHint:"Solo candidatos históricos. Compara los archivos afectados, edita opcionalmente los directorios de destino y los nombres individuales sin cambiar la extensión, conserva archivos en su ubicación y guarda un borrador inmutable bloqueado. Previsualiza de nuevo tras editar; las rutas y bloqueos visibles corresponden a la última previsualización. Ninguna operación está aprobada ni es ejecutable.",
   planTargets:"Categoría=directorio existente (uno por línea)",planPreview:"Previsualizar borrador",planSave:"Guardar borrador exacto bloqueado",
+  planManualReadOnly:"Plan manual · consulta e inspección aquí; edición mediante CLI/API",
   planCategories:"Categorías aprobadas",planSelected:"Movimientos propuestos",planExcluded:"Conservados",planActionable:"Movimientos ejecutables",
   planDestination:"Directorio de destino existente opcional",planRename:"Nuevo nombre opcional",planKeep:"Conservar ubicación",planBefore:"Ubicación actual",planAfter:"Ubicación propuesta",planBlockers:"Bloqueos",planKept:"Sin cambios",
   plan_not_configured:"Sin borrador guardado",plan_stale:"Borrador obsoleto; previsualiza de nuevo",plan_current_blocked:"Borrador bloqueado guardado",plan_preview:"Previsualización bloqueada sin guardar",plan_edited:"Editado; previsualiza de nuevo",

@@ -23,7 +23,7 @@ from .storage import SCHEMA_VERSION, _migrate, assert_policy_current, database
 
 DB_NAME = "inventory.sqlite3"
 MANIFEST = "manifest.json"
-READABLE_BACKUP_SCHEMAS = frozenset({10, 11, 12, 13, SCHEMA_VERSION})
+READABLE_BACKUP_SCHEMAS = frozenset({10, 11, 12, 13, 14, SCHEMA_VERSION})
 MAX_BYTES = 512 * 1024**2
 MAX_MANIFEST = 8192
 MAX_SECONDS = 60
@@ -306,6 +306,18 @@ def _logical_snapshot(db: sqlite3.Connection, version: int) -> dict[str, tuple[i
             # Table names come only from the fixed schema allowlist. Ordinal
             # ordering gives a deterministic digest of the complete row multiset.
             columns = db.execute(f'PRAGMA table_info("{table}")').fetchall()
+            # v15 intentionally relaxes exactly one column constraint. Check
+            # that version-specific shape before normalizing for row comparison.
+            if table == "plan_revisions":
+                matching = [i for i, column in enumerate(columns)
+                            if column[1] == "taxonomy_revision_id"]
+                if len(matching) != 1:
+                    raise AuditError("unexpected_recovery_schema")
+                index = matching[0]
+                column = columns[index]
+                if column[3] != int(version == 14):
+                    raise AuditError("unexpected_recovery_schema")
+                columns[index] = (*column[:3], 1, *column[4:])
             digest = hashlib.sha256()
             digest.update(json.dumps(columns, ensure_ascii=True, separators=(",", ":")).encode())
             order = ",".join(str(i + 1) for i in range(len(columns)))

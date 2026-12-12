@@ -34,7 +34,7 @@ except ModuleNotFoundError as error:
 @unittest.skipIf(sync_playwright is None, "optional browser test dependencies not installed")
 class BrowserTests(unittest.TestCase):
     @contextmanager
-    def browser_case(self, *, active=True, two_roots=False, dismiss_confirmations=False, setup_mode=False, issue_fixture=False, map_fixture=False, dependency_fixture=False):
+    def browser_case(self, *, active=True, two_roots=False, dismiss_confirmations=False, setup_mode=False, issue_fixture=False, map_fixture=False, dependency_fixture=False, manual_plan=False):
         with tempfile.TemporaryDirectory() as temp:
             workspace = Path(temp).resolve() / "workspace"
             initialize(workspace, synthetic=True)
@@ -82,7 +82,18 @@ pattern=".secret"
                 job = start_job(config)
                 step_job(config, job["scan_id"], batch_size=1)
             else:
-                scan(config)
+                scan_id = scan(config)["scan_id"]
+                if manual_plan:
+                    from docrefactor import plans
+                    from docrefactor.storage import database
+
+                    with database(config.state, create=False, config=config) as db:
+                        item = db.execute("SELECT item_id FROM entries WHERE scan_id=? AND relative_path=?",
+                                          (scan_id, "engineering/project-a/notes.md")).fetchone()[0]
+                    binding = {"expected_scope": config.scope_digest, "scan_id": scan_id,
+                               "manual_moves": [item + "=empty/manual.md"]}
+                    proposal = plans.preview(config, [], **binding)
+                    plans.save(config, [], proposal["revision_digest"], confirmed=True, **binding)
             with socket.socket() as sock:
                 sock.bind(("127.0.0.1", 0))
                 port = sock.getsockname()[1]
@@ -1057,6 +1068,29 @@ pattern=".secret"
             expect(page.locator("#context-statement")).to_be_empty()
             expect(page.locator("#ask-results")).to_be_empty()
             self.assertEqual(dialogs, ["confirm"] * 2)
+            self.assertEqual(outside, [])
+
+    def test_saved_manual_plan_browser_view(self) -> None:
+        with self.browser_case(active=False, manual_plan=True) as (page, token, dialogs, outside, _):
+            self.login(page, token)
+            page.locator("#plan-load").click()
+            expect(page.locator("#plan-status")).to_have_text("Saved blocked draft")
+            expect(page.locator("#plan-categories")).to_contain_text("Manual plan")
+            comparison = page.locator("#plan-comparison")
+            expect(comparison).to_contain_text("engineering/project-a/notes.md")
+            expect(comparison).to_contain_text("empty/manual.md")
+            inputs = comparison.locator("input")
+            expect(inputs).to_have_count(3)
+            for index in range(3):
+                expect(inputs.nth(index)).to_be_disabled()
+            expect(page.locator("#plan-save")).to_be_disabled()
+            page.locator("#lang").select_option("es")
+            expect(page.locator("#plan-categories")).to_contain_text("Plan manual")
+            page.locator("#lang").select_option("en")
+            page.locator("#plan-tree-open").click()
+            expect(page.locator("#plan-tree-panel")).to_be_visible()
+            page.locator("#plan-inspect").click()
+            expect(page.locator("#plan-inspection-results")).to_contain_text("No moves can be executed")
             self.assertEqual(outside, [])
 
     def test_blocked_plan_editor_and_scope_cleanup(self) -> None:

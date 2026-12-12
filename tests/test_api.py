@@ -419,6 +419,42 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(status, 200, raw)
         self.assertTrue(json.loads(raw)["items"])
 
+    def test_manual_plan_api_exact_binding_without_taxonomy(self) -> None:
+        self.login()
+        scan_id = json.loads(self.request("/api/scan", "POST", {})[2])["scan_id"]
+        cfg = load_config(self.workspace / "docrefactor.toml")
+        from docrefactor.storage import database
+
+        with database(cfg.state, create=False, config=cfg) as db:
+            item = db.execute("SELECT item_id FROM entries WHERE scan_id=? AND relative_path=?",
+                              (scan_id, "engineering/project-a/notes.md")).fetchone()[0]
+        body = {"expected_scope": cfg.scope_digest, "scan_id": scan_id,
+                "revision_id": None, "targets": [], "manual_moves": [item + "=empty/notes.md"]}
+        route = "/api/plans/preview"
+        self.assertEqual(self.request(route, "POST", body, csrf=False)[0], 403)
+        for changes in ({"targets": ["notes=empty"]}, {"revision_id": 1}, {"manual_moves": []},
+                        {"renames": [item + "=other.md"]}):
+            self.assertEqual(self.request(route, "POST", {**body, **changes})[0], 422)
+        status, _, raw = self.request(route, "POST", body)
+        self.assertEqual(status, 200, raw)
+        proposal = json.loads(raw)
+        approval = {**body, "revision_digest": proposal["revision_digest"],
+                    "session_binding": proposal["session_binding"], "confirmed": True}
+        self.assertEqual(self.request("/api/plans/save", "POST",
+                                      {**approval, "manual_moves": [item + "=empty/other.md"]})[0], 409)
+        self.assertEqual(self.request("/api/logout", "POST", {})[0], 200)
+        self.login()
+        self.assertEqual(self.request("/api/plans/save", "POST", approval)[0], 409)
+        fresh = json.loads(self.request(route, "POST", body)[2])
+        approval["session_binding"] = fresh["session_binding"]
+        status, _, raw = self.request("/api/plans/save", "POST", approval)
+        self.assertEqual(status, 200, raw)
+        saved = json.loads(raw)
+        self.assertIsNone(saved["taxonomy_revision_id"])
+        self.assertFalse(saved["execution_authorized"])
+        self.assertEqual(json.loads(self.request("/api/plans/current")[2])["revision"], saved)
+        self.assertFalse((self.workspace / "copy/empty/notes.md").exists())
+
     def test_blocked_plan_api_and_session_binding(self) -> None:
         route = "/api/plans/preview"
         save = "/api/plans/save"

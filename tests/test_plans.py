@@ -47,6 +47,73 @@ class PlanTests(unittest.TestCase):
         return plans.save(self.cfg, self.targets, proposal["revision_digest"],
                           expected_scope=self.cfg.scope_digest, confirmed=True, **kwargs)
 
+    def test_manual_revision_chain_and_read_only_projection(self) -> None:
+        first = self.save(self.draft())
+        item = first["placement"]["candidates"][0]["item_id"]
+        moves = [item + "=empty/manual.txt"]
+        binding = {"expected_scope": self.cfg.scope_digest, "previous_id": first["id"],
+                   "scan_id": self.scan_id, "manual_moves": moves}
+        proposal = plans.preview(self.cfg, [], **binding)
+        self.assertIsNone(proposal["taxonomy_revision_id"])
+        self.assertEqual(proposal["placement"]["planning_mode"], "manual")
+        self.assertFalse(proposal["plan_persisted"])
+        with self.assertRaisesRegex(AuditError, "explicit_plan_draft_confirmation_required"):
+            plans.save(self.cfg, [], proposal["revision_digest"], **binding)
+        changed = {**binding, "manual_moves": [item + "=empty/changed.txt"]}
+        with self.assertRaisesRegex(AuditError, "stale_plan_revision_preview"):
+            plans.save(self.cfg, [], proposal["revision_digest"], confirmed=True, **changed)
+        saved = plans.save(self.cfg, [], proposal["revision_digest"], confirmed=True, **binding)
+        self.assertEqual(plans.current(self.cfg)["revision"], saved)
+        self.assertFalse(saved["execution_authorized"])
+        self.assertFalse(saved["source_writes"])
+        with self.assertRaisesRegex(AuditError, "stale_plan_predecessor"):
+            plans.save(self.cfg, [], proposal["revision_digest"], confirmed=True, **binding)
+        projected = plans.tree(self.cfg, saved["revision_digest"], parent="empty")
+        self.assertEqual([entry["relative_path"] for entry in projected["after"]], ["empty/manual.txt"])
+        checked = plans.preflight(self.cfg, saved["revision_digest"], confirmed=True)
+        self.assertEqual(checked["selected_count"], 1)
+        self.assertFalse(checked["execution_authorized"])
+        with database(self.cfg.state, create=False, config=self.cfg) as db:
+            rows = db.execute("SELECT id,previous_id,taxonomy_revision_id FROM plan_revisions ORDER BY id").fetchall()
+            self.assertEqual([tuple(row) for row in rows], [
+                (first["id"], None, first["taxonomy_revision_id"]),
+                (saved["id"], first["id"], None)])
+        # Taxonomy changes alone do not invalidate an explicitly selected move.
+        self.approve()
+        self.assertEqual(plans.current(self.cfg)["revision"], saved)
+        third = self.save(self.draft(previous_id=saved["id"]), previous_id=saved["id"])
+        self.assertEqual(plans.current(self.cfg)["revision"], third)
+        for path, data in FIXTURE.items():
+            self.assertEqual((self.workspace / "copy" / path).read_bytes(), data.encode("utf-8"))
+
+    def test_manual_cli_without_taxonomy_and_stale_scan(self) -> None:
+        workspace = self.workspace.parent / "manual-workspace"
+        initialize(workspace, synthetic=True)
+        cfg = load_config(workspace / "docrefactor.toml")
+        scan_id = scan(cfg)["scan_id"]
+        with database(cfg.state, create=False, config=cfg) as db:
+            item = db.execute("SELECT item_id FROM entries WHERE scan_id=? AND relative_path=?",
+                              (scan_id, "engineering/project-a/notes.md")).fetchone()[0]
+        args = [str(workspace / "docrefactor.toml"), "--expected-scope", cfg.scope_digest,
+                "--scan-id", scan_id, "--move", item + "=empty/notes.md"]
+        output = io.StringIO()
+        with redirect_stdout(output):
+            self.assertEqual(main(["plan-preview", *args]), 0)
+        proposal = json.loads(output.getvalue())
+        output = io.StringIO()
+        with redirect_stdout(output):
+            self.assertEqual(main(["plan-save", *args, "--revision-digest",
+                                   proposal["revision_digest"], "--confirm"]), 0)
+        saved = json.loads(output.getvalue())
+        self.assertEqual(plans.current(cfg)["revision"], saved)
+        self.assertIsNone(saved["taxonomy_revision_id"])
+        scan(cfg)
+        current = plans.current(cfg)
+        self.assertEqual(current["status"], "stale")
+        self.assertIsNone(current["revision"])
+        with self.assertRaisesRegex(AuditError, "stale_plan_revision"):
+            plans.tree(cfg, saved["revision_digest"])
+
     def test_exact_save_replay_and_append_only(self) -> None:
         self.assertEqual(plans.current(self.cfg)["status"], "not_configured")
         first = self.draft()
