@@ -142,6 +142,7 @@ Object.assign(words.es,{
 Object.assign(words.en,{
   planTitle:"Reorganization draft",planLoad:"Load plan",planHint:"Historical candidates only. Compare affected files, optionally edit individual destination directories and filenames without changing their extension, keep files in place, and save an immutable blocked draft. Preview again after editing; displayed paths and blockers are from the last preview. No operation is approved or executable.",
   planTargets:"Category=existing directory (one per line)",planPreview:"Preview draft",planSave:"Save exact blocked draft",
+  planVersionRetirement:"Version retirement draft · keep (historical designation)",
   planManualModeInfo:"Manual plan · no taxonomy required",planMode:"Planning mode",planModeTaxonomy:"By category",planModeManual:"Select individual files",
   planManualChoose:"Choose a file",planManualFile:"File",planManualFilename:"Destination filename",planManualNext:"Next results",
   planManualHint:"Search the historical inventory, choose a file, then choose its existing destination folder and filename.",
@@ -159,6 +160,7 @@ Object.assign(words.en,{
 Object.assign(words.es,{
   planTitle:"Borrador de reorganización",planLoad:"Cargar plan",planHint:"Solo candidatos históricos. Compara los archivos afectados, edita opcionalmente los directorios de destino y los nombres individuales sin cambiar la extensión, conserva archivos en su ubicación y guarda un borrador inmutable bloqueado. Previsualiza de nuevo tras editar; las rutas y bloqueos visibles corresponden a la última previsualización. Ninguna operación está aprobada ni es ejecutable.",
   planTargets:"Categoría=directorio existente (uno por línea)",planPreview:"Previsualizar borrador",planSave:"Guardar borrador exacto bloqueado",
+  planVersionRetirement:"Borrador de archivo de versiones · conservar (designación histórica)",
   planManualModeInfo:"Plan manual · no requiere taxonomía",planMode:"Modo de planificación",planModeTaxonomy:"Por categorías",planModeManual:"Seleccionar archivos individuales",
   planManualChoose:"Elegir archivo",planManualFile:"Archivo",planManualFilename:"Nombre de destino",planManualNext:"Siguientes resultados",
   planManualHint:"Busca en el inventario histórico, elige un archivo y después su carpeta existente y su nombre de destino.",
