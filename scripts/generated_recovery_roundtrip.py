@@ -294,16 +294,20 @@ def replica_config(workspace: int) -> Config:
     return Config((root / "source",), root / "planning", 8, 64)
 
 
-def replica_plan_binding(workspace: int) -> tuple[str, str]:
+def replica_plan(workspace: int) -> tuple[str, str, tuple[str, str]]:
     config = replica_config(workspace)
     saved = rehearsal._selected_fixture_plan(config, _hosted_selection())
-    return config.scope_digest, saved["revision_digest"]
+    item = plans._selected(saved)[0]
+    return config.scope_digest, saved["revision_digest"], (item["source_path"], item["target_path"])
+
+
+def replica_plan_binding(workspace: int) -> tuple[str, str]:
+    scope, revision, _ = replica_plan(workspace)
+    return scope, revision
 
 
 def replica_selection(workspace: int) -> tuple[str, str]:
-    saved = rehearsal._selected_fixture_plan(replica_config(workspace), _hosted_selection())
-    item = plans._selected(saved)[0]
-    return item["source_path"], item["target_path"]
+    return replica_plan(workspace)[2]
 
 
 def prepare_replica_plan(workspace: int) -> None:
@@ -319,7 +323,7 @@ def prepare_replica_plan(workspace: int) -> None:
     saved = _save_selected_fixture_plan(replica_config(workspace), _hosted_selection())
     require(replica_plan_binding(workspace)[1] == saved["revision_digest"],
             "replica_plan_changed")
-    print("L3 Linux fixed blocked plan saved for exact read-only generated replica")
+    print("L3 Linux blocked plan saved for exact read-only generated replica")
 
 
 def source_context(stack: ExitStack, workspace: int, *,
@@ -745,8 +749,7 @@ def operation_binding(workspace: int, anchor: str, *, readonly: bool = False,
     require(l3_profile(), "replica_profile_required")
     root = Path(os.readlink(f"/proc/self/fd/{workspace}"))
     config = replica_config(workspace)
-    scope, revision = replica_plan_binding(workspace)
-    old_path, new_path = replica_selection(workspace)
+    scope, revision, (old_path, new_path) = replica_plan(workspace)
     require(set(os.listdir(workspace)) <= {"source", "planning", "backup", "restore",
                                            OPERATION_JOURNAL}, "replica_workspace_changed")
     with ExitStack() as stack:

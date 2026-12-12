@@ -288,7 +288,7 @@ def _validate_fixture_selection(selection: tuple[str, str]) -> tuple[str, str]:
         raise AuditError("invalid_generated_selection")
     source, target = selection
     if (type(source) is not str or source not in FIXTURE
-            or not _portable(target, 8)
+            or type(target) is not str or not _portable(target, 8)
             or Path(target).parent.as_posix() not in _fixture_directories() - {"."}
             or Path(source).suffix != Path(target).suffix
             or _key(target) in {_key(path) for path in (*FIXTURE, *_fixture_directories())}):

@@ -583,16 +583,20 @@ def replica_config(native: Native, workspace: Path, sid: str) -> Config:
     return Config((workspace / "source",), workspace / "planning", 8, 64)
 
 
-def replica_plan_binding(native: Native, workspace: Path, sid: str) -> tuple[str, str]:
+def replica_plan(native: Native, workspace: Path, sid: str) -> tuple[str, str, tuple[str, str]]:
     config = replica_config(native, workspace, sid)
     saved = rehearsal._selected_fixture_plan(config, _hosted_selection())
-    return config.scope_digest, saved["revision_digest"]
+    item = plans._selected(saved)[0]
+    return config.scope_digest, saved["revision_digest"], (item["source_path"], item["target_path"])
+
+
+def replica_plan_binding(native: Native, workspace: Path, sid: str) -> tuple[str, str]:
+    scope, revision, _ = replica_plan(native, workspace, sid)
+    return scope, revision
 
 
 def replica_selection(native: Native, workspace: Path, sid: str) -> tuple[str, str]:
-    saved = rehearsal._selected_fixture_plan(replica_config(native, workspace, sid), _hosted_selection())
-    item = plans._selected(saved)[0]
-    return item["source_path"], item["target_path"]
+    return replica_plan(native, workspace, sid)[2]
 
 
 def prepare_replica_plan(native: Native, workspace: Path, sid: str) -> None:
@@ -607,7 +611,7 @@ def prepare_replica_plan(native: Native, workspace: Path, sid: str) -> None:
     saved = _save_selected_fixture_plan(replica_config(native, workspace, sid), _hosted_selection())
     require(replica_plan_binding(native, workspace, sid)[1] == saved["revision_digest"],
             "replica_plan_changed")
-    print("L3 Windows fixed blocked plan saved for exact read-only generated replica")
+    print("L3 Windows blocked plan saved for exact read-only generated replica")
 
 
 def source_context(native: Native, workspace: Path, stack: ExitStack, sid: str,
@@ -972,7 +976,7 @@ def operation_state(native: Native, workspace: Path, anchor: str, sid: str, *,
     expected_names = {"source", "planning", "backup", "restore"}
     require(names == expected_names or (journal_allowed and names == expected_names | {OPERATION_JOURNAL}),
             "operation_workspace_changed")
-    old_path, new_path = replica_selection(native, workspace, sid)
+    scope, plan, (old_path, new_path) = replica_plan(native, workspace, sid)
     replica = workspace / "source"
     old, new = rehearsal._exists(replica / old_path), rehearsal._exists(replica / new_path)
     require(old != new and (not readonly or old), "operation_name_conflict")
@@ -981,7 +985,6 @@ def operation_state(native: Native, workspace: Path, anchor: str, sid: str, *,
         baseline[old_path] = baseline.pop(new_path)
     live = {path: new_path if path == old_path and not old else path for path in fixture()}
     paths = set(live.values())
-    scope, plan = replica_plan_binding(native, workspace, sid)
     with ExitStack() as stack:
         parent = native.handle(stack, workspace, READ_CONTROL, directory=True)
         parent_id = identity(native, parent)
@@ -1630,8 +1633,8 @@ def prove_replica_recovery(native: Native, workspace: Path, sid: str,
         if operation_case is None:
             print("L3 Windows restricted parent transition and readonly restoration verified; no move dispatched")
         else:
-            print("L3 Windows fixed move/inverse, full file SACL and idempotent recovery verified: "
-                  + operation_case)
+            print("L3 Windows selected move/inverse, full file SACL and idempotent recovery verified: "
+                  + operation_case + " / " + os.environ.get("DOCREFACTOR_L3_SELECTION", "fixed"))
         return
     # Retain both generated trees; a different identical-byte source must
     # not inherit the original source's recovery. The controller alone
