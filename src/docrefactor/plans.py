@@ -16,7 +16,7 @@ import time
 from collections import Counter
 from pathlib import PurePosixPath
 
-from . import placement
+from . import placement, versions
 from .core import AuditError, Config, is_link
 from .duplicates import fingerprint, matches, verified_path
 from .permissions import matches_entry, windows_dacl_access
@@ -65,13 +65,57 @@ def _json(value: object) -> str:
     return json.dumps(value, sort_keys=True, ensure_ascii=True, separators=(",", ":"), allow_nan=False)
 
 
+def _version_binding(db: sqlite3.Connection, config: Config, source: str, root_index: int,
+                     placement_result: dict, excluded_item_ids: list[str] | None,
+                     requested: dict | None) -> dict | None:
+    """Bind explicit archival candidates to the current historical human choice.
+
+    A version family is a naming hint; neither designation nor this binding
+    proves lineage, content equality, removability or archive permission.
+    """
+    if requested is None:
+        return None
+    if (type(requested) is not dict
+            or set(requested) != {"keep_item_id", "designation_id", "family_digest"}
+            or type(requested["keep_item_id"]) is not str
+            or re.fullmatch(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}",
+                            requested["keep_item_id"], re.ASCII) is None
+            or type(requested["designation_id"]) is not int
+            or not 1 <= requested["designation_id"] <= 2**53 - 1
+            or type(requested["family_digest"]) is not str
+            or DIGEST.fullmatch(requested["family_digest"]) is None
+            or placement_result.get("planning_mode") != "manual"
+            or excluded_item_ids not in (None, [])):
+        raise AuditError("invalid_version_retirement_binding")
+    keep = requested["keep_item_id"]
+    family = versions._preview(db, config, source, root_index, keep, placement_result["scan_id"])
+    designation = family["designation"]
+    if (not family["designation_available"] or designation is None
+            or designation["id"] != requested["designation_id"]
+            or designation["selected_item_id"] != keep
+            or family["family_digest"] != requested["family_digest"]):
+        raise AuditError("stale_version_retirement_designation")
+    members = {member["item_id"]: member["path"] for member in family["members"]}
+    candidates = placement_result["candidates"]
+    if (keep not in members or not candidates
+            or any(item["item_id"] == keep or members.get(item["item_id"]) != item["source_path"]
+                   or placement._key(PurePosixPath(item["source_path"]).parent.as_posix())
+                   == placement._key(PurePosixPath(item["target_path"]).parent.as_posix())
+                   or placement._key(item["target_path"]) == placement._key(members[keep])
+                   for item in candidates)):
+        raise AuditError("invalid_version_retirement_selection")
+    return {**requested, "keep_path": members[keep], "lineage_verified": False,
+            "content_verified": False, "archive_authorized": False}
+
+
 def _proposal(db: sqlite3.Connection, config: Config, targets: list[str], *,
               root_index: int, expected_scope: str, scan_id: str | None,
               revision_id: int | None, previous_id: int | None,
               excluded_item_ids: list[str] | None = None,
               renames: list[str] | None = None,
               destinations: list[str] | None = None,
-              manual_moves: list[str] | None = None) -> dict:
+              manual_moves: list[str] | None = None,
+              version_retirement: dict | None = None) -> dict:
     source = _source(config, root_index)
     if expected_scope != config.scope_digest:
         raise AuditError("stale_placement_scope")
@@ -86,12 +130,15 @@ def _proposal(db: sqlite3.Connection, config: Config, targets: list[str], *,
                                           destinations=destinations, manual_moves=manual_moves)
     if placement_result["status"] != "completed":
         raise AuditError("placement_preview_abstained")
+    retirement = _version_binding(db, config, source, root_index, placement_result,
+                                  excluded_item_ids, version_retirement)
     return _assemble(config, source, root_index, previous_id, placement_result,
-                     _context_digest(db, config, source), excluded_item_ids)
+                     _context_digest(db, config, source), excluded_item_ids, retirement)
 
 
 def _assemble(config: Config, source: str, root_index: int, previous_id: int | None,
-              placement_result: dict, context: str, excluded_item_ids: list[str] | None) -> dict:
+              placement_result: dict, context: str, excluded_item_ids: list[str] | None,
+              version_retirement: dict | None = None) -> dict:
     excluded = [] if excluded_item_ids is None else excluded_item_ids
     candidates = placement_result["candidates"]
     ids = {candidate["item_id"] for candidate in candidates}
@@ -125,6 +172,8 @@ def _assemble(config: Config, source: str, root_index: int, previous_id: int | N
         "plan_approved": False, "execution_authorized": False, "source_writes": False,
         "model_calls": 0, "egress_authorized": False,
     }
+    if version_retirement is not None:
+        proposal["version_retirement"] = version_retirement
     encoded = _json(proposal)
     if len(encoded.encode("ascii")) > MAX_PAYLOAD_BYTES:
         raise AuditError("plan_payload_limit")
@@ -138,12 +187,14 @@ def preview(config: Config, targets: list[str], *, expected_scope: str,
             excluded_item_ids: list[str] | None = None,
             renames: list[str] | None = None,
             destinations: list[str] | None = None,
-            manual_moves: list[str] | None = None) -> dict:
+            manual_moves: list[str] | None = None,
+            version_retirement: dict | None = None) -> dict:
     with database(config.state, create=False, config=config) as db:
         return {**_proposal(db, config, targets, root_index=root_index, expected_scope=expected_scope,
                             scan_id=scan_id, revision_id=revision_id, previous_id=previous_id,
                             excluded_item_ids=excluded_item_ids, renames=renames,
-                            destinations=destinations, manual_moves=manual_moves),
+                            destinations=destinations, manual_moves=manual_moves,
+                            version_retirement=version_retirement),
                 "plan_persisted": False}
 
 
@@ -153,7 +204,8 @@ def save(config: Config, targets: list[str], expected_digest: str, *, expected_s
          confirmed: bool = False, excluded_item_ids: list[str] | None = None,
          renames: list[str] | None = None,
          destinations: list[str] | None = None,
-         manual_moves: list[str] | None = None) -> dict:
+         manual_moves: list[str] | None = None,
+         version_retirement: dict | None = None) -> dict:
     if confirmed is not True:
         raise AuditError("explicit_plan_draft_confirmation_required")
     if type(expected_digest) is not str or DIGEST.fullmatch(expected_digest) is None:
@@ -169,7 +221,8 @@ def save(config: Config, targets: list[str], expected_digest: str, *, expected_s
         proposal = _proposal(db, config, targets, root_index=root_index, expected_scope=expected_scope,
                              scan_id=scan_id, revision_id=revision_id, previous_id=previous_id,
                              excluded_item_ids=excluded_item_ids, renames=renames,
-                             destinations=destinations, manual_moves=manual_moves)
+                             destinations=destinations, manual_moves=manual_moves,
+                             version_retirement=version_retirement)
         if proposal["revision_digest"] != expected_digest:
             raise AuditError("stale_plan_revision_preview")
         count = db.execute("SELECT COUNT(*) FROM plan_revisions WHERE scope_digest=? AND source_id=?",
@@ -232,8 +285,16 @@ def _current(db: sqlite3.Connection, config: Config, source: str, root_index: in
                                     destinations=destinations, manual_moves=manual_moves)
         if fresh["status"] != "completed" or fresh["preview_digest"] != latest["preview_digest"]:
             return {**envelope, "status": "stale"}
+        retirement = None
+        if "version_retirement" in stored:
+            binding = stored["version_retirement"]
+            if type(binding) is not dict:
+                raise ValueError
+            retirement = _version_binding(
+                db, config, source, root_index, fresh, stored["excluded_item_ids"],
+                {key: binding[key] for key in ("keep_item_id", "designation_id", "family_digest")})
         expected = _assemble(config, source, root_index, latest["previous_id"], fresh,
-                             latest["context_digest"], stored["excluded_item_ids"])
+                             latest["context_digest"], stored["excluded_item_ids"], retirement)
         # Compare the entire saved envelope, including placement and flags.
         if (expected["revision_digest"] != latest["revision_digest"]
                 or _json(expected) != _json(stored)):
