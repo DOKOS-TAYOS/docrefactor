@@ -16,11 +16,13 @@ import sys
 import tempfile
 from pathlib import Path
 
+from . import local_observation
+
 TOOLS = ("/usr/bin/setpriv", "/usr/bin/unshare")
 STRACE = "/usr/bin/strace"
 NAMESPACES = ("user", "mnt", "net")
 DATA = b"DocRefactor local isolation witness\n"
-TIMEOUT = 20
+TIMEOUT = 35
 ENV = {"PATH": "/usr/bin:/bin", "LC_ALL": "C"}
 
 # Fixed snippets executed with isolated Python startup. No user-controlled code,
@@ -64,9 +66,10 @@ print("namespace-probe-ok")
 '''
 
 CONTROLLER = r'''
-import ctypes, json, os, subprocess, sys
+import ctypes, json, os, resource, subprocess, sys
 
-path, raw, worker = sys.argv[1:]
+path, raw, worker, trace_config = sys.argv[1:]
+trace = json.loads(trace_config)
 expected = json.loads(raw)
 if not (os.getuid() == os.geteuid() == expected["uid"] != 0 and
         all(os.stat("/proc/self/ns/" + key).st_ino != prior
@@ -89,9 +92,19 @@ name = os.fsencode(source)
 # Mount propagation is private and the namespace is destroyed when the child exits.
 if mount(name, name, None, 4096, None) or mount(None, name, None, 4096 | 32 | 15, None):
     raise OSError(ctypes.get_errno(), "fixture_bind_mount_failed")
-subprocess.run(["/usr/bin/setpriv", "--bounding-set=-all", "--inh-caps=-all",
-                "--ambient-caps=-all", "--no-new-privs", sys.executable,
-                "-I", "-S", "-c", worker, path, raw], check=True, timeout=8)
+drop = ["/usr/bin/setpriv", "--bounding-set=-all", "--inh-caps=-all",
+        "--ambient-caps=-all", "--no-new-privs"]
+argv = [sys.executable, "-I", "-S", "-c", worker, path, raw]
+if trace is None:
+    subprocess.run(drop + argv, check=True, timeout=8)
+else:
+    # The independent tracer is also non-elevated and capability-free.
+    # Bound trace file size in the controller and all its descendants.
+    resource.setrlimit(resource.RLIMIT_FSIZE, (trace["max_bytes"], trace["max_bytes"]))
+    prefix = drop + ["/usr/bin/strace", *trace["flags"], "-o"]
+    subprocess.run(prefix + [trace["control_file"], sys.executable,
+                   "-I", "-S", "-c", trace["control"]], check=True, timeout=8)
+    subprocess.run(prefix + [trace["worker_file"], *argv], check=True, timeout=8)
 '''
 
 
@@ -119,7 +132,7 @@ def _unprivileged() -> bool:
         return False
 
 
-def _probe() -> bool:
+def _probe(*, trace: bool = False) -> bool:
     """Observe a real disposable namespace, not a configurable worker."""
     parent = Path("/tmp")
     try:
@@ -138,11 +151,28 @@ def _probe() -> bool:
                         "namespaces": {key: os.stat("/proc/self/ns/" + key).st_ino for key in NAMESPACES},
                         "file": [file_info.st_dev, file_info.st_ino],
                         "directory": [dir_info.st_dev, dir_info.st_ino], "data": DATA.hex()}
+            raw = json.dumps(expected)
+            trace_config = None
+            traces = {}
+            if trace:
+                for name in ("control", "worker"):
+                    trace_path = Path(scratch) / (name + ".trace")
+                    fd = os.open(trace_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                    try:
+                        os.fchmod(fd, 0o600)
+                        traces[name] = (trace_path, os.fstat(fd))
+                    finally:
+                        os.close(fd)
+                trace_config = {"max_bytes": local_observation.MAX_TRACE,
+                                "flags": local_observation.TRACE_FLAGS,
+                                "control": local_observation.CONTROL,
+                                "control_file": str(traces["control"][0]),
+                                "worker_file": str(traces["worker"][0])}
             command = [TOOLS[0], "--no-new-privs", TOOLS[1], "--user",
                        "--map-user=" + str(os.getuid()), "--map-group=" + str(os.getgid()),
                        "--keep-caps", "--mount", "--net", "--propagation", "private",
                        "--fork", "--kill-child", sys.executable, "-I", "-S", "-c", CONTROLLER,
-                       str(path), json.dumps(expected), WORKER]
+                       str(path), raw, WORKER, json.dumps(trace_config)]
             with subprocess.Popen(command, env=ENV, cwd="/", stdin=subprocess.DEVNULL,
                                   stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                   start_new_session=True) as process:
@@ -155,9 +185,19 @@ def _probe() -> bool:
                         pass
                     process.communicate()
                     return False
-            return (process.returncode == 0 and output == b"namespace-probe-ok\n"
+            if not (process.returncode == 0 and output == b"namespace-probe-ok\n"
                     and os.path.samestat(path.stat(), file_info) and path.read_bytes() == DATA
-                    and not (os.statvfs(source).f_flag & os.ST_RDONLY))
+                    and not (os.statvfs(source).f_flag & os.ST_RDONLY)):
+                return False
+            if trace:
+                prefix = [sys.executable, "-I", "-S", "-c"]
+                return (local_observation.verify_trace(
+                    local_observation.read_trace(*traces["control"]),
+                    prefix + [local_observation.CONTROL], calibration=True)
+                    and local_observation.verify_trace(
+                        local_observation.read_trace(*traces["worker"]),
+                        prefix + [WORKER, str(path), raw]))
+            return True
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
         return False
 
@@ -169,6 +209,7 @@ def check() -> dict[str, object]:
               "namespace_witness_verified": False, "readonly_write_open_denied": False,
               "worker_capabilities_dropped": False, "worker_no_new_privileges": False,
               "network_namespace_separated": False, "trace_tool_available": False,
+              "namespace_worker_trace_verified": False, "namespace_trace_calibrated": False,
               "independent_worker_observation_verified": False, "recovery_verified": False,
               "execution_authorized": False, "existing_source_accepted": False,
               "source_writes": False, "egress_authorized": False}
@@ -191,5 +232,11 @@ def check() -> dict[str, object]:
                           "network_namespace_separated"):
                 result[field] = True
             result["status"] = "partial"
+            if result["trace_tool_available"]:
+                if _probe(trace=True):
+                    result["namespace_worker_trace_verified"] = True
+                    result["namespace_trace_calibrated"] = True
+                else:
+                    blockers.append("namespace_worker_trace_unconfirmed")
     result["blockers"] = blockers
     return result

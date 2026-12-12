@@ -65,6 +65,22 @@ class LocalNamespaceTests(unittest.TestCase):
             self.assertIn("trace_tool_unavailable", result["blockers"])
             self.assert_blocked_authority(result)
 
+    def test_trace_witness_never_grants_recovery_authority(self) -> None:
+        for verified in (False, True):
+            with self.subTest(verified=verified), \
+                    patch.object(local_namespace.sys, "platform", "linux"), \
+                    patch.object(local_namespace, "_trusted_tool", return_value=True), \
+                    patch.object(local_namespace, "_unprivileged", return_value=True), \
+                    patch.object(local_namespace, "_probe", side_effect=[True, verified]) as probe:
+                result = local_namespace.check()
+            self.assertEqual(result["status"], "partial")
+            self.assertEqual(probe.call_count, 2)
+            self.assertEqual(probe.call_args_list[1].kwargs, {"trace": True})
+            self.assertIs(result["namespace_worker_trace_verified"], verified)
+            self.assertIs(result["namespace_trace_calibrated"], verified)
+            self.assertEqual("namespace_worker_trace_unconfirmed" in result["blockers"], not verified)
+            self.assert_blocked_authority(result)
+
     def test_cli_no_paths_and_no_authority(self) -> None:
         with patch.object(local_namespace, "_probe") as probe, redirect_stderr(io.StringIO()):
             with self.assertRaises(SystemExit) as error:
