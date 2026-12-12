@@ -44,6 +44,7 @@ from generated_recovery_probe import (
 MAX_RECORD = MAX_RECORD_BYTES
 CHUNK = 64 * 1024
 _LOCAL_ROOT: ContextVar[Path | None] = ContextVar("local_generated_root", default=None)
+_LOCAL_PLAN: ContextVar[dict | None] = ContextVar("local_generated_plan", default=None)
 LOCAL_PHASES = frozenset({"prepare", "preview", "backup", "verify-backup", "restore-preview",
                           "restore", "check-restored", "check-offline-source"})
 
@@ -73,6 +74,8 @@ def local_metadata() -> LinuxRecoveryMetadata:
 
 
 def record_profile() -> str:
+    if _LOCAL_PLAN.get() is not None:
+        return "fixed-linux-local-manual-plan-generated-only"
     return ("fixed-linux-local-generated-only" if _LOCAL_ROOT.get() is not None
             else "fixed-linux-generated-only")
 
@@ -358,6 +361,37 @@ def prepare_replica_plan(workspace: int) -> None:
     print("L3 Linux blocked plan saved for exact read-only generated replica")
 
 
+def local_plan_config(workspace: int) -> Config:
+    root = Path(os.readlink(f"/proc/self/fd/{workspace}"))
+    local = _LOCAL_ROOT.get()
+    require(local is not None and root == local / "docrefactor-l2b-local"
+            and os.path.samestat(root.lstat(), os.fstat(workspace)),
+            "local_plan_workspace_changed")
+    with ExitStack() as stack:
+        private_dir(stack, workspace, "planning")
+    return Config((root / "source",), root / "planning", 8, 64)
+
+
+def local_plan_arguments() -> dict:
+    choice = _LOCAL_PLAN.get()
+    require(choice is not None, "local_plan_profile_required")
+    return {key: choice[key] for key in ("source", "target", "selection_digest")}
+
+
+def prepare_local_plan(workspace: int) -> str:
+    from docrefactor.generated_plan_binding import prepare_manual_plan
+
+    choice = _LOCAL_PLAN.get()
+    require(choice is not None and choice["revision_digest"] is None
+            and set(os.listdir(workspace)) == {"source"}, "local_plan_not_fresh")
+    with ExitStack() as stack:
+        handles, _ = source_context(stack, workspace, bind_replica_plan=False)
+        for path, (data, meta) in fixture().items():
+            assert_native(handles[path], data, meta)
+        private_dir(stack, workspace, "planning", create=True)
+    return prepare_manual_plan(local_plan_config(workspace), **local_plan_arguments())
+
+
 def source_context(stack: ExitStack, workspace: int, *,
                    bind_replica_plan: bool = True) -> tuple[dict[str, int], GeneratedManifest]:
     require(owned_private_directory(workspace), "workspace_not_private")
@@ -399,7 +433,15 @@ def source_context(stack: ExitStack, workspace: int, *,
         # Exact immutable blocked-plan revision is the predecessor of a
         # future separate operation approval; it is not write authority.
         bindings["predecessor"] = digest(["fixed-l3-replica-plan-v1", revision])
-    return handles, build_manifest(tuple(entries), bindings)
+    manifest = build_manifest(tuple(entries), bindings)
+    if _LOCAL_PLAN.get() is not None and bind_replica_plan:
+        from docrefactor.generated_plan_binding import bind_current_manual_plan
+
+        manifest = bind_current_manual_plan(
+            local_plan_config(workspace), manifest, **local_plan_arguments(),
+            revision_digest=_LOCAL_PLAN.get()["revision_digest"],
+            manifest_digest=manifest.digest).manifest
+    return handles, manifest
 
 
 def restore_manifest(record: dict[str, object], workspace: int) -> GeneratedManifest:
@@ -415,7 +457,14 @@ def restore_manifest(record: dict[str, object], workspace: int) -> GeneratedMani
             and bindings["principal"] == principal()
             and bindings["metadata"] == digest({p: m.digest for p, (_, m) in expected.items()}),
             "manifest_workspace_changed")
-    if _LOCAL_ROOT.get() is not None:
+    if _LOCAL_PLAN.get() is not None:
+        from docrefactor.generated_plan_binding import recheck_bound_manifest
+
+        require(recheck_bound_manifest(
+            local_plan_config(workspace), manifest, **local_plan_arguments(),
+            revision_digest=_LOCAL_PLAN.get()["revision_digest"]),
+            "local_plan_manifest_changed")
+    elif _LOCAL_ROOT.get() is not None:
         require(bindings["predecessor"] == digest([binding_profile(), "predecessor"]),
                 "local_recovery_profile_changed")
     if l3_profile():
@@ -540,7 +589,7 @@ def require_capacity(workspace: int, manifest: GeneratedManifest, *, backup_phas
 
 
 def preview(workspace: int) -> str:
-    require(set(os.listdir(workspace)) == ({"source", "planning"} if l3_profile() else {"source"}),
+    require(set(os.listdir(workspace)) == ({"source", "planning"} if l3_profile() or _LOCAL_PLAN.get() is not None else {"source"}),
             "workspace_not_fresh")
     with ExitStack() as stack:
         _, manifest = source_context(stack, workspace)
@@ -551,7 +600,7 @@ def backup(workspace: int, approval: str, *, interrupt: bool = False,
            interrupt_publication: bool = False, interrupt_before: bool = False,
            stall: bool = False, source_change_test: bool = False) -> str:
     deadline = time.monotonic() + PHASE_SECONDS
-    require(set(os.listdir(workspace)) == ({"source", "planning"} if l3_profile() else {"source"}),
+    require(set(os.listdir(workspace)) == ({"source", "planning"} if l3_profile() or _LOCAL_PLAN.get() is not None else {"source"}),
             "workspace_not_fresh")
     with ExitStack() as stack:
         sources, manifest = source_context(stack, workspace)
@@ -1133,7 +1182,8 @@ def local_main(binding: dict) -> int:
     try:
         require(sys.platform == "linux" and os.getuid() == os.geteuid() != 0,
                 "non_elevated_linux_required")
-        require(set(binding) == {"root", "identity", "namespaces", "uid", "gid"},
+        keys = {"root", "identity", "namespaces", "uid", "gid"}
+        require(type(binding) is dict and set(binding) in (keys, keys | {"plan"}),
                 "local_controller_binding_invalid")
         root = Path(binding["root"])
         info = root.lstat()
@@ -1158,12 +1208,31 @@ def local_main(binding: dict) -> int:
                 "local_worker_privileges_unconfirmed")
         require(not any(name.startswith(("DOCREFACTOR_L", "GITHUB_", "RUNNER_"))
                         for name in os.environ), "local_hosted_profile_refused")
+        choice = binding.get("plan")
+        if "plan" in binding:
+            from docrefactor.generated_plan_binding import selection_preview
+
+            require(type(choice) is dict and set(choice) == {
+                "source", "target", "selection_digest", "revision_digest"},
+                "local_plan_binding_invalid")
+            require(selection_preview(choice["source"], choice["target"])["selection_digest"]
+                    == choice["selection_digest"], "local_plan_selection_changed")
+            command = sys.argv[1]
+            revision = choice["revision_digest"]
+            if command in {"prepare", "prepare-plan"}:
+                require(revision is None, "local_plan_revision_unexpected")
+            else:
+                require(type(revision) is str and len(revision) == 64
+                        and all(c in "0123456789abcdef" for c in revision),
+                        "local_plan_revision_required")
         token = _LOCAL_ROOT.set(root)
+        plan_token = _LOCAL_PLAN.set(choice)
         try:
             return main()
         finally:
+            _LOCAL_PLAN.reset(plan_token)
             _LOCAL_ROOT.reset(token)
-    except (OSError, ValueError, RuntimeError, TypeError, KeyError, AttributeError):
+    except (OSError, ValueError, RuntimeError, AuditError, TypeError, KeyError, AttributeError, IndexError):
         print("Local generated recovery binding refused", file=sys.stderr)
         return 1
 
@@ -1183,7 +1252,8 @@ def main() -> int:
         local_root = _LOCAL_ROOT.get()
         root = local_root if local_root is not None else Path(os.environ["RUNNER_TEMP"]).resolve()
         if local_root is not None:
-            require(workspace == root / "docrefactor-l2b-local" and command in LOCAL_PHASES,
+            allowed = LOCAL_PHASES | ({"prepare-plan"} if _LOCAL_PLAN.get() is not None else set())
+            require(workspace == root / "docrefactor-l2b-local" and command in allowed,
                     "local_recovery_phase_unsupported")
         require(workspace.parent == root and workspace.name.startswith("docrefactor-l2b-")
                 and workspace.name.startswith("docrefactor-l2b-l3-") == l3_profile(),
@@ -1201,6 +1271,10 @@ def main() -> int:
             require(owned_private_directory(fd), "workspace_not_private")
             if command == "prepare" and not args:
                 prepare(fd)
+            elif command == "prepare-plan" and not args:
+                require(_LOCAL_ROOT.get() is not None and _LOCAL_PLAN.get() is not None,
+                        "local_plan_profile_required")
+                print(prepare_local_plan(fd))
             elif command == "replica-plan" and not args:
                 prepare_replica_plan(fd)
             elif command == "replica-check" and len(args) == 2:
