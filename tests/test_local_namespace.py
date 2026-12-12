@@ -75,11 +75,46 @@ class LocalNamespaceTests(unittest.TestCase):
                 result = local_namespace.check()
             self.assertEqual(result["status"], "partial")
             self.assertEqual(probe.call_count, 2)
-            self.assertEqual(probe.call_args_list[1].kwargs, {"trace": True})
+            self.assertIs(probe.call_args_list[1].kwargs["trace"], True)
+            self.assertIs(probe.call_args_list[1].kwargs["diagnostics"], result["blockers"])
             self.assertIs(result["namespace_worker_trace_verified"], verified)
             self.assertIs(result["namespace_trace_calibrated"], verified)
             self.assertEqual("namespace_worker_trace_unconfirmed" in result["blockers"], not verified)
             self.assert_blocked_authority(result)
+
+    def test_probe_failure_reports_only_fixed_stages(self) -> None:
+        for trace in (False, True):
+            reasons = ["namespace_controller_launch_unconfirmed",
+                       "namespace_controller_checks_unconfirmed",
+                       "namespace_readonly_mount_unconfirmed"]
+            if trace:
+                reasons.append("namespace_trace_calibration_unconfirmed")
+            reasons.extend(("namespace_worker_checks_unconfirmed", "namespace_probe_exit_unconfirmed"))
+            lines = local_namespace._probe_transcript(trace)
+            self.assertEqual(len(reasons), len(lines) + 1)
+            for count, reason in enumerate(reasons):
+                with self.subTest(trace=trace, count=count):
+                    prefix = b"".join(line + b"\n" for line in lines[:count])
+                    self.assertEqual(local_namespace._probe_failure(prefix, trace=trace), reason)
+                    self.assertEqual(local_namespace._probe_failure(prefix + b"/private/path\n", trace=trace),
+                                     "namespace_probe_transcript_invalid")
+            self.assertEqual(local_namespace._probe_failure(lines[0], trace=trace),
+                             "namespace_probe_transcript_invalid")
+
+    def test_probe_diagnostic_never_grants_authority(self) -> None:
+        def fail(*, diagnostics, trace=False):
+            diagnostics.append("namespace_readonly_mount_unconfirmed")
+            return False
+
+        with patch.object(local_namespace.sys, "platform", "linux"), \
+                patch.object(local_namespace, "_trusted_tool", return_value=True), \
+                patch.object(local_namespace, "_unprivileged", return_value=True), \
+                patch.object(local_namespace, "_probe", side_effect=fail):
+            result = local_namespace.check()
+        self.assertIn("namespace_readonly_mount_unconfirmed", result["blockers"])
+        self.assertIn("namespace_witness_unconfirmed", result["blockers"])
+        self.assertFalse(result["namespace_witness_verified"])
+        self.assert_blocked_authority(result)
 
     def test_cli_no_paths_and_no_authority(self) -> None:
         with patch.object(local_namespace, "_probe") as probe, redirect_stderr(io.StringIO()):
