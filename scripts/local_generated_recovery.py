@@ -63,6 +63,16 @@ def require(ok: bool, code: str) -> None:
         raise RuntimeError(code)
 
 
+def _code_revision(info: os.stat_result, *, cross_api: bool = False) -> tuple:
+    # Windows 3.12 may report creation time for a path and change time for
+    # a handle in st_ctime. Compare explicit birth time across APIs only.
+    # Preserve ctime for successive observations using the same API.
+    birth = getattr(info, "st_birthtime_ns", None)
+    timestamp = birth if cross_api and sys.platform == "win32" and birth is not None else info.st_ctime_ns
+    return (info.st_dev, info.st_ino, info.st_mode, info.st_nlink, info.st_size,
+            info.st_mtime_ns, timestamp, birth)
+
+
 def _read_code(root: Path) -> dict[str, bytes]:
     result = {}
     total = 0
@@ -73,13 +83,14 @@ def _read_code(root: Path) -> dict[str, bytes]:
                 "local_code_file_invalid")
         with path.open("rb") as stream:
             opened = os.fstat(stream.fileno())
-            require(os.path.samestat(before, opened), "local_code_file_changed")
+            require(_code_revision(before, cross_api=True) == _code_revision(opened, cross_api=True),
+                    "local_code_file_changed")
             raw = stream.read(MAX_CODE_FILE + 1)
             after = os.fstat(stream.fileno())
         require(len(raw) == before.st_size == after.st_size
-                and before.st_mtime_ns == after.st_mtime_ns
-                and before.st_ctime_ns == after.st_ctime_ns
-                and os.path.samestat(path.lstat(), before), "local_code_file_changed")
+                and _code_revision(opened) == _code_revision(after)
+                and _code_revision(before) == _code_revision(path.lstat()),
+                "local_code_file_changed")
         total += len(raw)
         require(total <= MAX_CODE_TOTAL, "local_code_limit")
         result[name] = raw
