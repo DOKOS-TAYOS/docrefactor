@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .jobs import MAX_BATCH
 from .extraction_batch import MAX_ITEMS
@@ -99,12 +99,23 @@ class PlanPreviewRequest(BaseModel):
     root: int = Field(default=0, ge=0)
     expected_scope: str = Field(pattern=r"^[0-9a-f]{64}$")
     scan_id: str = Field(min_length=36, max_length=36)
-    revision_id: int = Field(ge=1, le=2**53 - 1)
+    revision_id: int | None = Field(ge=1, le=2**53 - 1)
     previous_id: int | None = Field(default=None, ge=1, le=2**53 - 1)
-    targets: list[Annotated[str, Field(min_length=3, max_length=545)]] = Field(min_length=1, max_length=16)
+    targets: list[Annotated[str, Field(min_length=3, max_length=545)]] = Field(max_length=16)
     excluded_item_ids: list[Annotated[str, Field(min_length=36, max_length=36)]] = Field(default_factory=list, max_length=128)
     renames: list[Annotated[str, Field(min_length=38, max_length=157)]] = Field(default_factory=list, max_length=128)
     destinations: list[Annotated[str, Field(min_length=38, max_length=549)]] = Field(default_factory=list, max_length=128)
+    manual_moves: list[Annotated[str, Field(min_length=38, max_length=549)]] | None = Field(
+        default=None, min_length=1, max_length=128)
+
+    @model_validator(mode="after")
+    def check_planning_mode(self) -> PlanPreviewRequest:
+        if self.manual_moves is None:
+            if self.revision_id is None or not self.targets:
+                raise ValueError("taxonomy_plan_requires_revision_and_targets")
+        elif self.revision_id is not None or self.targets or self.renames or self.destinations:
+            raise ValueError("mixed_placement_modes")
+        return self
 
 
 class PlanSaveRequest(PlanPreviewRequest):
