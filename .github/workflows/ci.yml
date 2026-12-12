@@ -254,6 +254,10 @@ jobs:
           set -euo pipefail
           zero="$(printf '%064d' 0)"
           test "$RUNNER_ENVIRONMENT" = github-hosted
+          # Refuse an invalid manual choice before the bulk native harness.
+          if test "$DOCREFACTOR_L3_OPERATOR_MANUAL" = 1; then
+            DOCREFACTOR_L3_REPLICA=1 DOCREFACTOR_L3_SELECTION=operator python -c 'from docrefactor.local_rehearsal import _hosted_selection; _hosted_selection()'
+          fi
           command -v strace >/dev/null
           python_bin="$(python -c 'import sys; print(sys.executable)')"
           recovery_script="$(pwd)/scripts/generated_recovery_roundtrip.py"
@@ -885,8 +889,12 @@ jobs:
             test "$result" = "L2b fixed recovery refused: replica_recovery_binding_changed"
             echo "L3 Linux different generated replica refused despite identical bytes"
           )
-          # Actual operation on a separate fixed generated replica only.
-          for scenario in complete interrupted alternate operator; do
+          # Actual operations only on fresh generated replicas.
+          scenarios=(complete interrupted alternate operator)
+          if test "$DOCREFACTOR_L3_OPERATOR_MANUAL" = 1; then
+            scenarios=(operator)
+          fi
+          for scenario in "${scenarios[@]}"; do
             (
               export DOCREFACTOR_L3_REPLICA=1
               export DOCREFACTOR_L3_SELECTION=fixed
