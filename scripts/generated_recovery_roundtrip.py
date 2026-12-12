@@ -1143,6 +1143,9 @@ def local_main(binding: dict) -> int:
                 and [info.st_dev, info.st_ino] == binding["identity"]
                 and binding["uid"] == os.getuid() and binding["gid"] == os.getgid() == os.getegid(),
                 "local_controller_binding_invalid")
+        require(Path(__file__).resolve() == root / "code/scripts/generated_recovery_roundtrip.py"
+                and bool(os.statvfs(root / "code").f_flag & os.ST_RDONLY),
+                "local_worker_code_capsule_required")
         require(set(binding["namespaces"]) == {"user", "mnt", "net"}
                 and all(os.stat("/proc/self/ns/" + key).st_ino != prior
                         for key, prior in binding["namespaces"].items()),
