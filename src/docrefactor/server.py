@@ -270,7 +270,9 @@ def create_app(config_path: Path, token: str, port: int = 8765) -> ASGIApp:
                                      excluded_item_ids=body.excluded_item_ids, renames=body.renames,
                                      destinations=body.destinations, manual_moves=body.manual_moves,
                                      version_retirement=(body.version_retirement.model_dump()
-                                                         if body.version_retirement is not None else None))
+                                                         if body.version_retirement is not None else None),
+                                     duplicate_keep_item_id=body.duplicate_keep_item_id,
+                                     confirm_duplicate_read=body.confirm_duplicate_read)
             return {**proposal, "session_binding": plan_binding(csrf, proposal["revision_digest"])}
 
     @app.post("/api/plans/save")
@@ -285,7 +287,9 @@ def create_app(config_path: Path, token: str, port: int = 8765) -> ASGIApp:
                               excluded_item_ids=body.excluded_item_ids, renames=body.renames,
                               destinations=body.destinations, manual_moves=body.manual_moves,
                                      version_retirement=(body.version_retirement.model_dump()
-                                                         if body.version_retirement is not None else None))
+                                                         if body.version_retirement is not None else None),
+                                     duplicate_keep_item_id=body.duplicate_keep_item_id,
+                                     confirm_duplicate_read=body.confirm_duplicate_read)
 
     @app.get("/api/plans/tree")
     def plan_tree(request: Request, revision_digest: str, root: int = 0,
