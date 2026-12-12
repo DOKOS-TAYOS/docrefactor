@@ -30,6 +30,7 @@ from .organization import preview_reentry, approve_reentry
 from .analytics import ask, taxonomy_confirm, taxonomy_preview
 from .structured_results import FORMATS, ask_structured
 from . import taxonomy, placement, plans, local_rehearsal, hybrid_gateway, enterprise, collections
+from . import local_namespace
 from .recovery import backup, verify, stage, rehearse
 from .retention import preview as retention_preview
 from .sources import preview as source_preview, create as source_create, status as source_status
@@ -53,6 +54,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     local.add_argument("--scenario-digest")
     local.add_argument("--confirm", action="store_true")
     local.add_argument("--recover", action="store_true", help="restore an interrupted generated scenario")
+    sub.add_parser("generated-local-check", help="probe disposable local Linux isolation; no execution")
     generated = sub.add_parser("generated-move-preview",
                                help="preview a move/inverse on the built-in fictional fixture only")
     generated.add_argument("--source", required=True, help="exact built-in fixture file")
@@ -388,6 +390,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 result = local_rehearsal.run(args.path, args.scenario_digest, confirmed=args.confirm)
             else:
                 result = local_rehearsal.preview(args.path)
+        elif args.command == "generated-local-check":
+            result = local_namespace.check()
         elif args.command == "generated-move-preview":
             result = local_rehearsal.preview_selection(args.source, args.target)
         elif args.command == "source-preview":
