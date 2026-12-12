@@ -305,6 +305,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     placement_parser.add_argument("--revision-id", type=int)
     placement_parser.add_argument("--target", action="append", required=True,
                                   metavar="CATEGORY=EXISTING_DIRECTORY")
+    manual_parser = sub.add_parser("manual-placement-preview",
+                                   help="preview selected historical file moves without taxonomy")
+    manual_parser.add_argument("path", type=Path)
+    manual_parser.add_argument("--root", type=int, default=0)
+    manual_parser.add_argument("--expected-scope", required=True)
+    manual_parser.add_argument("--scan-id")
+    manual_parser.add_argument("--move", action="append", required=True,
+                               metavar="ITEM_ID=TARGET_PATH")
     naming_parser = sub.add_parser("naming-assess")
     naming_parser.add_argument("path", type=Path)
     naming_parser.add_argument("--root", type=int, default=0)
@@ -480,6 +488,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                 result = placement.preview(config, args.target, root_index=args.root,
                                            expected_scope=args.expected_scope, scan_id=args.scan_id,
                                            revision_id=args.revision_id)
+            elif args.command == "manual-placement-preview":
+                result = placement.manual_preview(config, args.move, root_index=args.root,
+                                                  expected_scope=args.expected_scope,
+                                                  scan_id=args.scan_id)
             elif args.command == "naming-assess":
                 result = taxonomy.assess_naming(config, root_index=args.root,
                                                 scan_id=args.scan_id, revision_id=args.revision_id)
