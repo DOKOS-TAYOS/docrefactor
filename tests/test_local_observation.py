@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -40,6 +41,21 @@ class LocalObservationTests(unittest.TestCase):
                 self.assertFalse(observation.verify_trace(changed, argv))
         self.assertFalse(observation.verify_trace(raw, [*argv, "extra"]))
 
+    def test_exact_sigkill_is_a_separate_fault_witness(self) -> None:
+        argv = ["/usr/bin/python3", "-c", "pass"]
+        raw = trace(argv).replace(b"exited with 0", b"killed by SIGKILL")
+        self.assertTrue(observation.verify_trace(raw, argv, interrupted=True))
+        self.assertFalse(observation.verify_trace(raw, argv))
+        self.assertFalse(observation.verify_trace(trace(argv), argv, interrupted=True))
+        self.assertFalse(observation.verify_trace(raw, argv, calibration=True, interrupted=True))
+        for changed in (
+            raw[:-1], raw.replace(b"SIGKILL", b"SIGTERM"),
+            raw.replace(b"123 +++", b"124 +++"),
+            raw.replace(b"123 +++", b"123 socket(0x1, 0x1, 0) = 0x3\n123 +++"),
+        ):
+            self.assertFalse(observation.verify_trace(changed, argv, interrupted=True))
+        self.assertFalse(observation.verify_trace(raw, [*argv, "extra"], interrupted=True))
+
     def test_calibration_rejects_network_and_other_calls_in_worker(self) -> None:
         argv = ["/usr/bin/python3", "-c", observation.CONTROL]
         control = "123 socket(0x1, 0x80001, 0) = 0x3\n"
@@ -73,6 +89,26 @@ class LocalObservationTests(unittest.TestCase):
             os.replace(other, path)
             with self.assertRaises(ValueError):
                 observation.read_trace(path, expected)
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux strace only")
+    def test_native_sigkill_observation(self) -> None:
+        if not namespace._trusted_tool(namespace.STRACE) or not namespace._unprivileged():
+            self.skipTest("trusted strace or non-elevated caller unavailable")
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "trace"
+            path.touch(mode=0o600, exist_ok=False)
+            path.chmod(0o600)
+            expected = path.stat()
+            argv = [sys.executable, "-I", "-S", "-c",
+                    "import os,signal; os.kill(os.getpid(),signal.SIGKILL)"]
+            result = subprocess.run(
+                [namespace.STRACE, *observation.TRACE_FLAGS, "-o", str(path), *argv],
+                env=namespace.ENV, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, timeout=15)
+            self.assertEqual(result.returncode, -signal.SIGKILL)
+            raw = observation.read_trace(path, expected)
+            self.assertTrue(observation.verify_trace(raw, argv, interrupted=True))
+            self.assertFalse(observation.verify_trace(raw, argv))
 
     @unittest.skipUnless(sys.platform == "linux", "Linux strace only")
     def test_native_observer_calibration_and_negative_control(self) -> None:

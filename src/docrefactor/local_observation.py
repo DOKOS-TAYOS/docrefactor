@@ -36,8 +36,11 @@ def _number(value: str) -> int:
     return int(value, 16 if value.startswith("0x") else 10)
 
 
-def verify_trace(raw: bytes, argv: list[str], *, calibration: bool = False) -> bool:
-    """Fail closed on truncated, extra, malformed or incomplete evidence."""
+def verify_trace(raw: bytes, argv: list[str], *, calibration: bool = False,
+                 interrupted: bool = False) -> bool:
+    """Require the exact exit, or a separately selected SIGKILL fault witness."""
+    if calibration and interrupted:
+        return False
     if not raw or len(raw) > MAX_TRACE or not raw.endswith(b"\n") or not argv:
         return False
     try:
@@ -56,6 +59,8 @@ def verify_trace(raw: bytes, argv: list[str], *, calibration: bool = False) -> b
         actual = [_decode(arg) for arg in re.findall(STRING, match[2])]
         if _decode(match[1]) != expected[0] or actual != expected:
             return False
+        if interrupted:
+            return records[-1][2] == "+++ killed by SIGKILL +++"
         ended = EXIT.fullmatch(records[-1][2])
         if ended is None or ended[1] != "0":
             return False

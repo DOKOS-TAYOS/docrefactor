@@ -46,6 +46,7 @@ CHUNK = 64 * 1024
 _LOCAL_ROOT: ContextVar[Path | None] = ContextVar("local_generated_root", default=None)
 _LOCAL_PLAN: ContextVar[tuple[dict, str | None] | None] = ContextVar("local_generated_plan", default=None)
 _LOCAL_MOVE: ContextVar[bool] = ContextVar("local_move_profile", default=False)
+_LOCAL_INTERRUPT: ContextVar[str | None] = ContextVar("local_interrupt_point", default=None)
 LOCAL_MOVE_PHASES = frozenset({"move-review", "move-forward", "move-check-forward",
                                "move-inverse", "move-check-inverse"})
 LOCAL_PHASES = frozenset({"prepare", "preview", "backup", "verify-backup", "restore-preview",
@@ -1191,6 +1192,12 @@ def local_main(binding: dict) -> int:
                 "local_move_profile_invalid")
         if move:
             keys = keys - {"move_profile"}
+        interrupt = binding.get("interrupt_at")
+        require("interrupt_at" not in binding or
+                (move and interrupt in {"intent", "forward", "inverse"}),
+                "local_interrupt_selection_invalid")
+        if interrupt is not None:
+            keys = keys - {"interrupt_at"}
         require(keys in (base, base | {"plan_selection"}, base | {"plan_selection", "plan_revision"}),
                 "local_controller_binding_invalid")
         selected = None
@@ -1234,9 +1241,11 @@ def local_main(binding: dict) -> int:
         token = _LOCAL_ROOT.set(root)
         plan_token = _LOCAL_PLAN.set(selected)
         move_token = _LOCAL_MOVE.set(move)
+        interrupt_token = _LOCAL_INTERRUPT.set(interrupt)
         try:
             return main()
         finally:
+            _LOCAL_INTERRUPT.reset(interrupt_token)
             _LOCAL_MOVE.reset(move_token)
             _LOCAL_PLAN.reset(plan_token)
             _LOCAL_ROOT.reset(token)
@@ -1263,6 +1272,8 @@ def main() -> int:
             phases = LOCAL_PHASES | ({"prepare-plan"} if _LOCAL_PLAN.get() is not None else set())
             if _LOCAL_MOVE.get():
                 phases = phases | LOCAL_MOVE_PHASES
+                if _LOCAL_INTERRUPT.get() is not None:
+                    phases = phases | {"move-interrupt-" + _LOCAL_INTERRUPT.get()}
             require(workspace == root / "docrefactor-l2b-local" and command in phases,
                     "local_recovery_phase_unsupported")
         require(workspace.parent == root and workspace.name.startswith("docrefactor-l2b-")
@@ -1283,13 +1294,17 @@ def main() -> int:
                 prepare(fd)
             elif command == "prepare-plan" and not args and _LOCAL_PLAN.get() is not None:
                 prepare_local_plan(fd)
-            elif command in LOCAL_MOVE_PHASES and _LOCAL_MOVE.get():
+            elif (command in LOCAL_MOVE_PHASES or command.startswith("move-interrupt-")) and _LOCAL_MOVE.get():
                 import local_generated_move as move
 
                 if command == "move-review" and len(args) == 1:
                     print(move.review(fd, args[0]))
                 elif command in {"move-forward", "move-inverse"} and len(args) == 2:
                     move.operate(fd, *args, inverse=command == "move-inverse")
+                elif (len(args) == 2 and _LOCAL_INTERRUPT.get() is not None
+                      and command == "move-interrupt-" + _LOCAL_INTERRUPT.get()):
+                    move.operate(fd, *args, inverse=_LOCAL_INTERRUPT.get() == "inverse",
+                                 interrupt=_LOCAL_INTERRUPT.get())
                 elif command in {"move-check-forward", "move-check-inverse"} and len(args) == 2:
                     move.check(fd, *args, moved=command == "move-check-forward")
                 else:
