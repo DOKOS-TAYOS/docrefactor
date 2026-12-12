@@ -34,7 +34,7 @@ except ModuleNotFoundError as error:
 @unittest.skipIf(sync_playwright is None, "optional browser test dependencies not installed")
 class BrowserTests(unittest.TestCase):
     @contextmanager
-    def browser_case(self, *, active=True, two_roots=False, dismiss_confirmations=False, setup_mode=False, issue_fixture=False, map_fixture=False, dependency_fixture=False, manual_plan=False, retirement_plan=False):
+    def browser_case(self, *, active=True, two_roots=False, dismiss_confirmations=False, setup_mode=False, issue_fixture=False, map_fixture=False, dependency_fixture=False, manual_plan=False, retirement_plan=False, duplicate_plan=False):
         with tempfile.TemporaryDirectory() as temp:
             workspace = Path(temp).resolve() / "workspace"
             initialize(workspace, synthetic=True)
@@ -83,6 +83,18 @@ pattern=".secret"
                 step_job(config, job["scan_id"], batch_size=1)
             else:
                 scan_id = scan(config)["scan_id"]
+                if duplicate_plan:
+                    from docrefactor import plans
+                    from docrefactor.query import page
+
+                    ids = {x["relative_path"]: x["item_id"] for x in page(config, 0, term="report")["items"]}
+                    keep = ids["engineering/project-a/report.txt"]
+                    retire = ids["engineering/project-a/report-copy.txt"]
+                    binding = {"expected_scope": config.scope_digest, "scan_id": scan_id,
+                               "manual_moves": [retire + "=empty/report-copy.txt"],
+                               "duplicate_keep_item_id": keep, "confirm_duplicate_read": True}
+                    proposal = plans.preview(config, [], **binding)
+                    plans.save(config, [], proposal["revision_digest"], confirmed=True, **binding)
                 if retirement_plan:
                     from docrefactor import plans
                     from docrefactor.query import page
@@ -1156,6 +1168,27 @@ pattern=".secret"
             expect(page.locator("#plan-panel")).to_be_hidden()
             expect(choices).to_be_empty()
             expect(save).to_be_disabled()
+            self.assertEqual(outside, [])
+
+    def test_saved_duplicate_retirement_requires_explicit_read_again(self) -> None:
+        with self.browser_case(active=False, duplicate_plan=True) as (page, token, dialogs, outside, _):
+            self.login(page, token)
+            page.locator("#plan-load").click()
+            expect(page.locator("#plan-status")).to_have_text("Saved blocked draft")
+            expect(page.locator("#plan-categories")).to_contain_text("Duplicate archival draft")
+            expect(page.locator("#plan-categories")).to_contain_text("engineering/project-a/report.txt")
+            expect(page.locator("#plan-comparison")).to_contain_text("empty/report-copy.txt")
+            before = len(dialogs)
+            page.locator("#plan-preview").click()
+            expect(page.locator("#plan-save")).to_be_enabled()
+            self.assertEqual(len(dialogs), before + 1)
+            page.locator("#plan-save").click()
+            expect(page.locator("#plan-status")).to_have_text("Saved blocked draft")
+            self.assertEqual(len(dialogs), before + 3)
+            page.locator("#plan-load").click()
+            expect(page.locator("#plan-categories")).to_contain_text("Duplicate archival draft")
+            page.locator("#lang").select_option("es")
+            expect(page.locator("#plan-categories")).to_contain_text("Borrador de archivo de duplicados")
             self.assertEqual(outside, [])
 
     def test_saved_version_retirement_binding_is_preserved(self) -> None:
