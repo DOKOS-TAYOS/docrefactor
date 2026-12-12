@@ -268,7 +268,7 @@ def create_app(config_path: Path, token: str, port: int = 8765) -> ASGIApp:
                                      root_index=body.root, scan_id=body.scan_id,
                                      revision_id=body.revision_id, previous_id=body.previous_id,
                                      excluded_item_ids=body.excluded_item_ids, renames=body.renames,
-                                     destinations=body.destinations)
+                                     destinations=body.destinations, manual_moves=body.manual_moves)
             return {**proposal, "session_binding": plan_binding(csrf, proposal["revision_digest"])}
 
     @app.post("/api/plans/save")
@@ -281,7 +281,7 @@ def create_app(config_path: Path, token: str, port: int = 8765) -> ASGIApp:
                               root_index=body.root, scan_id=body.scan_id, revision_id=body.revision_id,
                               previous_id=body.previous_id, confirmed=body.confirmed,
                               excluded_item_ids=body.excluded_item_ids, renames=body.renames,
-                              destinations=body.destinations)
+                              destinations=body.destinations, manual_moves=body.manual_moves)
 
     @app.get("/api/plans/tree")
     def plan_tree(request: Request, revision_digest: str, root: int = 0,
