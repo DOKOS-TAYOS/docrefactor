@@ -1,0 +1,86 @@
+"""Local isolation feasibility never constitutes execution admission."""
+from __future__ import annotations
+
+import io
+import json
+import unittest
+from contextlib import redirect_stdout, redirect_stderr
+from unittest.mock import patch
+
+from docrefactor import local_namespace
+from docrefactor.cli import main
+
+
+class LocalNamespaceTests(unittest.TestCase):
+    def assert_blocked_authority(self, result: dict) -> None:
+        for field in ("execution_authorized", "existing_source_accepted", "source_writes",
+                      "egress_authorized", "recovery_verified",
+                      "independent_worker_observation_verified"):
+            self.assertIs(result[field], False)
+        self.assertIn("local_recovery_contract_unverified", result["blockers"])
+        self.assertIn("independent_worker_observation_unverified", result["blockers"])
+
+    def test_unsupported_platform_does_not_probe(self) -> None:
+        with patch.object(local_namespace.sys, "platform", "win32"), \
+                patch.object(local_namespace, "_probe") as probe:
+            result = local_namespace.check()
+        probe.assert_not_called()
+        self.assertEqual(result["status"], "blocked")
+        self.assertIn("local_native_profile_unsupported", result["blockers"])
+        self.assert_blocked_authority(result)
+
+    def test_privileged_process_and_missing_tools_do_not_probe(self) -> None:
+        with patch.object(local_namespace.sys, "platform", "linux"), \
+                patch.object(local_namespace, "_trusted_tool", return_value=True), \
+                patch.object(local_namespace, "_unprivileged", return_value=False), \
+                patch.object(local_namespace, "_probe") as probe:
+            result = local_namespace.check()
+        probe.assert_not_called()
+        self.assertIn("non_elevated_linux_required", result["blockers"])
+        self.assert_blocked_authority(result)
+        with patch.object(local_namespace.sys, "platform", "linux"), \
+                patch.object(local_namespace, "_trusted_tool", return_value=False), \
+                patch.object(local_namespace, "_unprivileged", return_value=True), \
+                patch.object(local_namespace, "_probe") as probe:
+            result = local_namespace.check()
+        probe.assert_not_called()
+        self.assertIn("namespace_tools_unavailable", result["blockers"])
+        self.assertIn("trace_tool_unavailable", result["blockers"])
+        self.assert_blocked_authority(result)
+
+    def test_namespace_success_is_partial_and_failure_is_blocked(self) -> None:
+        for observed in (False, True):
+            with self.subTest(observed=observed), \
+                    patch.object(local_namespace.sys, "platform", "linux"), \
+                    patch.object(local_namespace, "_trusted_tool",
+                                 side_effect=lambda path: path in local_namespace.TOOLS), \
+                    patch.object(local_namespace, "_unprivileged", return_value=True), \
+                    patch.object(local_namespace, "_probe", return_value=observed):
+                result = local_namespace.check()
+            self.assertEqual(result["status"], "partial" if observed else "blocked")
+            for field in ("namespace_witness_verified", "readonly_write_open_denied",
+                          "worker_capabilities_dropped", "worker_no_new_privileges",
+                          "network_namespace_separated"):
+                self.assertIs(result[field], observed)
+            self.assertIn("trace_tool_unavailable", result["blockers"])
+            self.assert_blocked_authority(result)
+
+    def test_cli_no_paths_and_no_authority(self) -> None:
+        with patch.object(local_namespace, "_probe") as probe, redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as error:
+                main(["generated-local-check", "existing-source"])
+        self.assertEqual(error.exception.code, 2)
+        probe.assert_not_called()
+        # Real feasibility is environment-dependent. A negative observation
+        # must not be interpreted as positive native isolation evidence.
+        output = io.StringIO()
+        with redirect_stdout(output):
+            self.assertEqual(main(["generated-local-check"]), 0)
+        result = json.loads(output.getvalue())
+        self.assertIn(result["status"], {"partial", "blocked"})
+        self.assertIs(result["namespace_witness_verified"], result["status"] == "partial")
+        self.assert_blocked_authority(result)
+
+
+if __name__ == "__main__":
+    unittest.main()
