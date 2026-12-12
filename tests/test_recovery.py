@@ -19,6 +19,7 @@ from docrefactor.jobs import job_status, start_job, step_job
 from docrefactor.organization import revise
 from docrefactor.policy import approve, preview
 from docrefactor.recovery import backup, rehearse, stage, verify
+from docrefactor.storage import SCHEMA_VERSION
 
 
 class RecoveryTests(unittest.TestCase):
@@ -179,7 +180,7 @@ class RecoveryTests(unittest.TestCase):
         original = target.read_bytes()
         result = rehearse(cfg, self.backup, self.staging, checked["manifest_sha256"], confirmed=True)
         self.assertEqual(result["from_schema"], 10)
-        self.assertEqual(result["schema_version"], 14)
+        self.assertEqual(result["schema_version"], SCHEMA_VERSION)
         self.assertEqual(result["preserved_table_counts"]["policy_revisions"], 1)
         self.assertEqual(result["preserved_table_counts"]["organization_revisions"], 1)
         self.assertGreater(result["preserved_table_counts"]["scan_queue"], 0)
@@ -190,7 +191,7 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual((cfg.state / "inventory.sqlite3").read_bytes(), active_before)
         with closing(sqlite3.connect(self.staging / "inventory.sqlite3")) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM scan_events").fetchone()[0], 0)
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 14)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], SCHEMA_VERSION)
 
     def test_rehearsal_detects_changed_rows_without_completion_marker(self) -> None:
         scan(self.cfg)
