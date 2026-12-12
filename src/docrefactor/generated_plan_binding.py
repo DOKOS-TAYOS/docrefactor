@@ -3,7 +3,8 @@
 Only the fixed local L2 fictional fixture is supported. This module reads
 historical planning state, not source files. It cannot establish native
 identity, isolation, recovery success, operation rights or execution authority.
-No CLI/API dispatch or recovery worker consumes the bound manifest yet.
+Only the separate developer-only local generated recovery profile consumes
+this bridge; no product CLI/API dispatch or move authority.
 """
 from __future__ import annotations
 
@@ -18,7 +19,7 @@ from .generated_recovery import (
     check_manifest_binding,
 )
 from .generated_recovery_record import digest, generated_fixture_files
-from .inventory import source_id
+from .inventory import item_id, scan, source_id
 from .storage import database
 
 PROFILE = "local-generated-manual-plan-v1"
@@ -61,6 +62,27 @@ def selection_preview(source: str, target: str) -> dict:
              "synthetic_only": True, "plan_approved": False, "execution_authorized": False,
              "source_writes": False, "native_identity_verified": False}
     return {**value, "selection_digest": digest(value)}
+
+
+def prepare_manual_plan(config: Config, *, source: str, target: str,
+                        selection_digest: str) -> str:
+    """Save one explicitly selected blocked draft in fresh planning state.
+
+    The caller owns a private generated fixture and must separately establish
+    its origin, isolation and read-only mount. No source mutation occurs.
+    """
+    choice = selection_preview(source, target)
+    _require(choice["selection_digest"] == selection_digest, "local_selection_changed")
+    _require(len(config.roots) == 1 and config.state.is_dir()
+             and not any(config.state.iterdir()), "local_plan_state_not_fresh")
+    snapshot = scan(config)
+    _require(snapshot["status"] == "completed", "local_plan_scan_incomplete")
+    inputs = {"expected_scope": config.scope_digest, "scan_id": snapshot["scan_id"],
+              "manual_moves": [item_id(source_id(config.roots[0]), source) + "=" + target]}
+    proposal = plans.preview(config, [], **inputs)
+    saved = plans.save(config, [], proposal["revision_digest"], confirmed=True, **inputs)
+    _require(plans.current(config)["revision"] == saved, "local_plan_revision_changed")
+    return saved["revision_digest"]
 
 
 @dataclass(frozen=True, repr=False)
@@ -144,6 +166,28 @@ def bind_current_manual_plan(config: Config, manifest: GeneratedManifest, *,
         return PlanRecoveryBinding(selection_digest, saved["scope_digest"], saved["scan_id"],
                                    revision_digest, candidate["item_id"],
                                    candidate["observed_revision_digest"], manifest_digest, bound, link)
+
+
+def recheck_bound_manifest(config: Config, manifest: GeneratedManifest, *,
+                           source: str, target: str, selection_digest: str,
+                           revision_digest: str) -> bool:
+    """Check a linked manifest against the same historical draft offline.
+
+    The backup record's completion anchor is independently verified by the
+    caller; this function is not a replacement for that anchor.
+    """
+    if not check_manifest_binding(manifest, getattr(manifest, "digest", None)):
+        return False
+    try:
+        original = build_manifest(manifest.entries,
+                                  {**dict(manifest.bindings), "predecessor": BASE_PREDECESSOR})
+        rebuilt = bind_current_manual_plan(
+            config, original, source=source, target=target,
+            selection_digest=selection_digest, revision_digest=revision_digest,
+            manifest_digest=original.digest)
+        return rebuilt.manifest == manifest
+    except (AuditError, ValueError, TypeError, AttributeError):
+        return False
 
 
 def recheck_binding(config: Config, binding: PlanRecoveryBinding, *,
