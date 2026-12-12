@@ -115,6 +115,8 @@ class PlanPreviewRequest(BaseModel):
     manual_moves: list[Annotated[str, Field(min_length=38, max_length=549)]] | None = Field(
         default=None, min_length=1, max_length=128)
     version_retirement: VersionRetirementBinding | None = None
+    duplicate_keep_item_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$")
+    confirm_duplicate_read: bool = False
 
     @model_validator(mode="after")
     def check_planning_mode(self) -> PlanPreviewRequest:
@@ -125,6 +127,12 @@ class PlanPreviewRequest(BaseModel):
             raise ValueError("mixed_placement_modes")
         if self.version_retirement is not None and (self.manual_moves is None or self.excluded_item_ids):
             raise ValueError("invalid_version_retirement_binding")
+        if self.duplicate_keep_item_id is not None:
+            if (self.manual_moves is None or self.excluded_item_ids or self.version_retirement is not None
+                    or not self.confirm_duplicate_read):
+                raise ValueError("invalid_duplicate_retirement_binding")
+        elif self.confirm_duplicate_read:
+            raise ValueError("invalid_duplicate_retirement_binding")
         return self
 
 
