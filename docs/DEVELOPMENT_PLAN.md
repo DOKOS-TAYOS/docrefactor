@@ -1,4 +1,4 @@
-# DocRefactor development plan, revision 2.90
+# DocRefactor development plan, revision 2.91
 
 **Date:** 2026-12-12. Active engineering delivery plan; not release, deployment or new capability authorization.
 
@@ -65,9 +65,9 @@ The goal is a usable local document reorganizer, not a stand-alone semantic clas
 
 ### M1 active increment and next executable gate
 
-PR #122 integrated at `3e437fe7a444050dfeff1be6b85a3f35f17c8e25`; exact-head CI 49019590555 and main CI 49021788732 passed (13/13 each). Independent local WSL validation of that exact commit reached the recovery worker but correctly rejected two AF_UNIX socket/connect pairs triggered by Python 3.14.4 ctypes/sysconfig user-base initialization with HOME absent (NSS lookup). Both native suites failed at local_trace_01-prepare. A disposable candidate adding only fixed nonpersonal HOME=/nonexistent completed all eleven plan-bound phases with the original verifier, and both native suites passed (4/4 and 9/9). This is positive candidate evidence supplied by the local operator, not yet acceptance of the integrated correction. Apply that minimal environment correction, preserve strict no-network trace verification and add a fixed-environment regression and traced ctypes import control. Exact-head CI and independent native repeat pending; details in DEVELOPMENT_STATUS.
+PR #123 original head `e0c0673936f5ee0884ccbb34c13a9ddaa6323d72` passed CI 49029627979 (13/13) and research 49029628013 (6/6). Independent non-elevated WSL2 repeat on that clean exact commit verified all eleven plan-bound recovery phases, exact code/fixture/selection binding, independent worker trace and offline restoration; both native roundtrip suites passed (4/4 and 9/9), local observation 4/4. The sole remaining local test failure was the namespace CLI test's incorrect expectation of exit 0 for status partial (actual CLI contract returns 3). Correct the test and exercise both statuses deterministically without changing the runtime or capsule bytes. Record the evidence and require current-head CI and exact runtime capsule equality before integrating. The fixed generated-only Linux plan-bound recovery engineering gate now has positive actual native evidence, not product approval, Windows coverage or general FR-16/17 acceptance.
 
-Next repeat the confirmed generated-only recovery and both native suites on the clean corrected commit, with fresh scenario confirmation and no instrumentation. Require positive actual trace, plan binding and offline restoration, with all authority flags false. Only then proceed to separate move/inverse/restart acceptance and bounded multi-operation execution. No new hosted-only experiments without a concrete defect; no real-source write or release authority.
+Next deliver the separate fixed generated-only single-operation move/inverse/restart increment under the applicable approval, identity/rights, dependency, journal and verified-recovery constraints. Retain the current read-only recovery profile unchanged; no real-source write or release authority. Obtain actual native forward/inverse/interruption evidence before bounded multi-operation execution. No new hosted-only experiments without a concrete defect; independent human acceptance remains separate.
 
 ### Deferred research
 
