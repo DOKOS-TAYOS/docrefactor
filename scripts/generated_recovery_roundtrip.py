@@ -45,6 +45,9 @@ MAX_RECORD = MAX_RECORD_BYTES
 CHUNK = 64 * 1024
 _LOCAL_ROOT: ContextVar[Path | None] = ContextVar("local_generated_root", default=None)
 _LOCAL_PLAN: ContextVar[tuple[dict, str | None] | None] = ContextVar("local_generated_plan", default=None)
+_LOCAL_MOVE: ContextVar[bool] = ContextVar("local_move_profile", default=False)
+LOCAL_MOVE_PHASES = frozenset({"move-review", "move-forward", "move-check-forward",
+                               "move-inverse", "move-check-inverse"})
 LOCAL_PHASES = frozenset({"prepare", "preview", "backup", "verify-backup", "restore-preview",
                           "restore", "check-restored", "check-offline-source"})
 
@@ -1183,6 +1186,11 @@ def local_main(binding: dict) -> int:
                 "non_elevated_linux_required")
         base = {"root", "identity", "namespaces", "uid", "gid"}
         keys = set(binding)
+        move = binding.get("move_profile", False)
+        require("move_profile" not in binding or (move is True and "plan_selection" in binding),
+                "local_move_profile_invalid")
+        if move:
+            keys = keys - {"move_profile"}
         require(keys in (base, base | {"plan_selection"}, base | {"plan_selection", "plan_revision"}),
                 "local_controller_binding_invalid")
         selected = None
@@ -1198,6 +1206,8 @@ def local_main(binding: dict) -> int:
             require((revision is None) == (sys.argv[1] in {"prepare", "prepare-plan"}),
                     "local_plan_phase_revision_mismatch")
             selected = (selection, revision)
+            require(not move or (selection["source_path"], selection["target_path"]) ==
+                    ("fictional.txt", "nested/fictional.txt"), "local_move_selection_invalid")
         root = Path(binding["root"])
         info = root.lstat()
         require(root.parent == Path("/tmp") and root.name.startswith("docrefactor-local-recovery-")
@@ -1223,9 +1233,11 @@ def local_main(binding: dict) -> int:
                         for name in os.environ), "local_hosted_profile_refused")
         token = _LOCAL_ROOT.set(root)
         plan_token = _LOCAL_PLAN.set(selected)
+        move_token = _LOCAL_MOVE.set(move)
         try:
             return main()
         finally:
+            _LOCAL_MOVE.reset(move_token)
             _LOCAL_PLAN.reset(plan_token)
             _LOCAL_ROOT.reset(token)
     except (OSError, ValueError, RuntimeError, AuditError, TypeError, KeyError, AttributeError, IndexError):
@@ -1249,6 +1261,8 @@ def main() -> int:
         root = local_root if local_root is not None else Path(os.environ["RUNNER_TEMP"]).resolve()
         if local_root is not None:
             phases = LOCAL_PHASES | ({"prepare-plan"} if _LOCAL_PLAN.get() is not None else set())
+            if _LOCAL_MOVE.get():
+                phases = phases | LOCAL_MOVE_PHASES
             require(workspace == root / "docrefactor-l2b-local" and command in phases,
                     "local_recovery_phase_unsupported")
         require(workspace.parent == root and workspace.name.startswith("docrefactor-l2b-")
@@ -1269,6 +1283,17 @@ def main() -> int:
                 prepare(fd)
             elif command == "prepare-plan" and not args and _LOCAL_PLAN.get() is not None:
                 prepare_local_plan(fd)
+            elif command in LOCAL_MOVE_PHASES and _LOCAL_MOVE.get():
+                import local_generated_move as move
+
+                if command == "move-review" and len(args) == 1:
+                    print(move.review(fd, args[0]))
+                elif command in {"move-forward", "move-inverse"} and len(args) == 2:
+                    move.operate(fd, *args, inverse=command == "move-inverse")
+                elif command in {"move-check-forward", "move-check-inverse"} and len(args) == 2:
+                    move.check(fd, *args, moved=command == "move-check-forward")
+                else:
+                    raise RuntimeError("local_move_invocation_invalid")
             elif command == "replica-plan" and not args:
                 prepare_replica_plan(fd)
             elif command == "replica-check" and len(args) == 2:

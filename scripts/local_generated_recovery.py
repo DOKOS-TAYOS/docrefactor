@@ -2,7 +2,8 @@
 
 Run from a trusted checkout. This controller creates its own fictional fixture,
 uses a separate local L2 metadata profile, and traces each fixed worker phase.
-It never selects a placement plan, performs a move, or grants product authority.
+An explicit separate generated-only move profile operates on the restored copy.
+No external source or product authority is accepted.
 """
 from __future__ import annotations
 
@@ -67,6 +68,8 @@ PLAN_CODE_FILES = CODE_FILES + ("scripts/local_generated_plan.py", *(
     )
 ))
 PLAN_PROFILE = "local-linux-l2-manual-plan-v1"
+MOVE_PROFILE = "local-linux-restored-copy-move-v1"
+MOVE_CODE_FILES = PLAN_CODE_FILES + ("scripts/local_generated_move.py",)
 
 
 def _selection(source: str | None, target: str | None) -> dict | None:
@@ -82,8 +85,8 @@ def _selection(source: str | None, target: str | None) -> dict | None:
         raise RuntimeError("local_plan_selection_invalid") from exc
 
 
-def _code_files(selection: dict | None) -> tuple[str, ...]:
-    return PLAN_CODE_FILES if selection is not None else CODE_FILES
+def _code_files(selection: dict | None, move: bool = False) -> tuple[str, ...]:
+    return MOVE_CODE_FILES if move else PLAN_CODE_FILES if selection is not None else CODE_FILES
 
 
 def require(ok: bool, code: str) -> None:
@@ -164,22 +167,28 @@ def _stage_code(root: Path, expected_digest: str,
     return target
 
 
-def preview(*, source: str | None = None, target: str | None = None) -> dict:
+def preview(*, source: str | None = None, target: str | None = None, move: bool = False) -> dict:
     selection = _selection(source, target)
-    value = {"profile": PLAN_PROFILE if selection is not None else PROFILE, "fixture_digest": digest({
+    require(type(move) is bool and (not move or (source, target) ==
+            ("fictional.txt", "nested/fictional.txt")), "local_move_selection_invalid")
+    value = {"profile": MOVE_PROFILE if move else PLAN_PROFILE if selection is not None else PROFILE, "fixture_digest": digest({
         name: hashlib.sha256(data).hexdigest()
         for name, data in generated_fixture_files(DATA).items()}),
-        "code_digest": _code_digest(_read_code(REPO, _code_files(selection))), "synthetic_only": True, "source_writes": False,
+        "code_digest": _code_digest(_read_code(REPO, _code_files(selection, move))), "synthetic_only": True, "source_writes": False,
         "execution_authorized": False, "existing_source_accepted": False,
         "egress_authorized": False, "plan_bound": False, "move_verified": False}
     if selection is not None:
         value["selection"] = selection
+    if move:
+        value["generated_restored_copy_move"] = True
+        value["inverse_verified"] = False
     return {**value, "scenario_digest": digest(value), "status": "preview"}
 
 
 def _sequence(phase: Callable[..., str], readonly: Callable[[], None],
               offline: Callable[[], None], *,
-              prepare_plan: Callable[[], None] | None = None) -> None:
+              prepare_plan: Callable[[], None] | None = None,
+              after_recovery: Callable[[str], None] | None = None) -> None:
     """Advance only after the previous exact traced phase has succeeded."""
     phase("prepare")
     readonly()
@@ -195,6 +204,18 @@ def _sequence(phase: Callable[..., str], readonly: Callable[[], None],
     phase("check-restored", anchor, restore_approval)
     phase("check-offline-source")
     phase("verify-backup", anchor)
+    if after_recovery is not None:
+        after_recovery(anchor)
+
+
+def _move_sequence(phase: Callable[..., str], anchor: str) -> None:
+    approval = phase("move-review", anchor)
+    phase("move-forward", anchor, approval)
+    phase("move-check-forward", anchor, approval)
+    phase("move-inverse", anchor, approval)
+    phase("move-check-inverse", anchor, approval)
+    phase("move-inverse", anchor, approval)
+    phase("move-check-inverse", anchor, approval)
 
 
 def _observe(root: Path, label: str, argv: list[str], *, calibration: bool = False) -> str:
@@ -243,12 +264,13 @@ def _controller(root: Path, binding: dict, expected_digest: str) -> None:
         fields = dict(line.split(":", 1) for line in stream if ":" in line)
     require(fields["NoNewPrivs"].strip() == "1", "local_controller_privileges_unconfirmed")
     selection = binding.get("plan_selection")
-    scenario = preview(**({"source": selection["source_path"], "target": selection["target_path"]}
-                         if selection is not None else {}))
+    move = binding.get("move_profile", False)
+    scenario = preview(move=move, **({"source": selection["source_path"], "target": selection["target_path"]}
+                                    if selection is not None else {}))
     require(scenario.get("selection") == selection and "plan_revision" not in binding,
             "local_plan_scenario_changed")
     require(scenario["scenario_digest"] == expected_digest, "local_scenario_changed")
-    code_files = _code_files(selection)
+    code_files = _code_files(selection, move)
     require(_capsule_digest(REPO, code_files) == scenario["code_digest"], "local_code_capsule_changed")
     resource.setrlimit(resource.RLIMIT_FSIZE, (LIMIT, LIMIT))
     workspace = root / WORKSPACE
@@ -267,7 +289,7 @@ def _controller(root: Path, binding: dict, expected_digest: str) -> None:
                          python + [WORKER, str(REPO), json.dumps(binding, sort_keys=True),
                                    command, str(workspace), *args])
         require(_capsule_digest(REPO, code_files) == scenario["code_digest"], "local_code_capsule_changed")
-        if command in {"prepare-plan", "preview", "backup", "restore-preview"}:
+        if command in {"prepare-plan", "preview", "backup", "restore-preview", "move-review"}:
             require(DIGEST.fullmatch(value.rstrip("\n")) is not None
                     and value.count("\n") == 1 and value.endswith("\n"),
                     "local_phase_digest_invalid")
@@ -277,6 +299,8 @@ def _controller(root: Path, binding: dict, expected_digest: str) -> None:
             "restore": "L2b Linux multi-file fixture restored: independent bytes and native metadata matched\n",
             "check-restored": "L2b Linux independent restored record, exact tree and native metadata verified\n",
             "check-offline-source": "",
+            "move-forward": "", "move-check-forward": "",
+            "move-inverse": "", "move-check-inverse": "",
         }
         require(value == expected[command], "local_phase_output_invalid")
         return ""
@@ -329,8 +353,9 @@ def _controller(root: Path, binding: dict, expected_digest: str) -> None:
     try:
         require(mount(None, capsule_name, None, 4096 | 32 | 15, None) == 0
                 and bool(os.statvfs(REPO).f_flag & os.ST_RDONLY), "local_code_readonly_failed")
-        _sequence(phase, readonly, offline, prepare_plan=prepare_plan if selection is not None else None)
-        require(count == (11 if selection is not None else 10) and not source.exists(),
+        _sequence(phase, readonly, offline, prepare_plan=prepare_plan if selection is not None else None,
+                  after_recovery=(lambda anchor: _move_sequence(phase, anchor)) if move else None)
+        require(count == (18 if move else 11 if selection is not None else 10) and not source.exists(),
                 "local_recovery_sequence_incomplete")
     finally:
         try:
@@ -350,14 +375,15 @@ def _child(root: str, binding: str, expected_digest: str) -> None:
             code = "local_native_phase_unconfirmed"
         print(code, flush=True)
         raise SystemExit(1) from None
-    print("local-recovery-verified", flush=True)
+    print("local-move-inverse-verified" if json.loads(binding).get("move_profile") else
+          "local-recovery-verified", flush=True)
 
 
 def execute(expected_digest: str, *, confirmed: bool = False,
-            source: str | None = None, target: str | None = None) -> dict:
-    result = preview(source=source, target=target)
+            source: str | None = None, target: str | None = None, move: bool = False) -> dict:
+    result = preview(source=source, target=target, move=move)
     selection = result.get("selection")
-    code_files = _code_files(selection)
+    code_files = _code_files(selection, move)
     require(confirmed is True and expected_digest == result["scenario_digest"],
             "local_exact_scenario_confirmation_required")
     result.update(status="blocked", recovery_verified=False,
@@ -382,6 +408,8 @@ def execute(expected_digest: str, *, confirmed: bool = False,
                        "uid": os.getuid(), "gid": os.getgid()}
             if selection is not None:
                 binding["plan_selection"] = selection
+            if move:
+                binding["move_profile"] = True
             command = [namespace.TOOLS[0], "--no-new-privs", namespace.TOOLS[1],
                        "--user", "--map-user=" + str(os.getuid()), "--map-group=" + str(os.getgid()),
                        "--keep-caps", "--mount", "--net", "--propagation", "private",
@@ -397,7 +425,8 @@ def execute(expected_digest: str, *, confirmed: bool = False,
                     os.killpg(process.pid, signal.SIGKILL)
                     process.communicate()
                     raise RuntimeError("local_recovery_timeout") from None
-                if process.returncode != 0 or output != b"local-recovery-verified\n":
+                expected_output = b"local-move-inverse-verified\n" if move else b"local-recovery-verified\n"
+                if process.returncode != 0 or output != expected_output:
                     try:
                         os.killpg(process.pid, signal.SIGKILL)
                     except ProcessLookupError:
@@ -406,6 +435,12 @@ def execute(expected_digest: str, *, confirmed: bool = False,
                     require(False, code if re.fullmatch(r"local_[a-z0-9_-]{1,100}", code)
                             else "local_native_recovery_unconfirmed")
             require(_capsule_digest(capsule, code_files) == result["code_digest"], "local_code_capsule_changed")
+        if move:
+            return {**result, "status": "verified_generated_move_inverse", "recovery_verified": True,
+                    "independent_recovery_worker_observation_verified": True,
+                    "source_offline_restoration_verified": True, "plan_bound": True,
+                    "move_verified": True, "inverse_verified": True,
+                    "blockers": ["local_abrupt_interruption_unverified"]}
         return {**result, "status": "verified_generated_recovery", "recovery_verified": True,
                 "independent_recovery_worker_observation_verified": True,
                 "source_offline_restoration_verified": True,
@@ -422,13 +457,15 @@ def main() -> int:
     parser.add_argument("--confirm", action="store_true")
     parser.add_argument("--plan-source", help="Fixed generated fixture relative source only")
     parser.add_argument("--plan-target", help="Generated existing directory and new relative filename")
+    parser.add_argument("--move-restored-copy", action="store_true",
+                        help="Separate fixed generated-only move and inverse on restored copy")
     args = parser.parse_args()
     try:
         if args.confirm or args.scenario_digest is not None:
             result = execute(args.scenario_digest, confirmed=args.confirm,
-                             source=args.plan_source, target=args.plan_target)
+                             source=args.plan_source, target=args.plan_target, move=args.move_restored_copy)
         else:
-            result = preview(source=args.plan_source, target=args.plan_target)
+            result = preview(source=args.plan_source, target=args.plan_target, move=args.move_restored_copy)
         print(json.dumps(result, sort_keys=True))
         return 1 if result["status"] == "blocked" else 0
     except (OSError, ValueError, RuntimeError):

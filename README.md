@@ -871,3 +871,13 @@ python scripts/local_generated_recovery.py --plan-source fictional.txt --plan-ta
 ```
 
 To run the fixed synthetic experiment, repeat both selection arguments with `--scenario-digest` set to the exact returned digest and `--confirm`. The selection only accepts a known fixture file and a new same-suffix name in an existing generated directory. The private generated inventory and saved blocked draft are created after the source read-only bind. The controller carries the exact draft revision through native backup and offline restoration; no existing source path, move, product approval, cloud transfer or persistent user backup is accepted. A blocked or skipped native trace is not recovery acceptance. The original developer-only profile remains available without the selection arguments. Both profiles use a fixed minimal worker environment with nonpersonal `HOME=/nonexistent` to avoid implicit NSS user lookup during Python initialization. Do not inherit the caller's home or relax the trace verifier. Repreview and reconfirm after code changes. Independent WSL2 validation on PR #123 confirmed both native roundtrips and all eleven plan-bound phases with the fixed environment. This is limited to the generated Linux fixture, not move or execution approval.
+
+### Developer-only generated restored-copy move and inverse
+
+A separate Linux-only experiment accepts exactly the fictional selection below, never a path to existing data:
+
+```bash
+python scripts/local_generated_recovery.py --plan-source fictional.txt --plan-target nested/fictional.txt --move-restored-copy
+```
+
+Repeat with the exact returned scenario digest and `--confirm`. The eleven existing traced recovery phases must pass before any movement. A separate traced review binds the actual plan, backup anchor, restored identity/metadata and original offline fixture. The worker records exclusive durable intent and performs a native no-replace rename **only in the generated restored copy**; separate workers verify forward state, inverse and repeated inverse. The offline source and verified backup are rechecked throughout. No real-source operations or product plan approval; the previous recovery-only command does not move files. A positive `verified_generated_move_inverse` result is limited to this fixture and still reports `local_abrupt_interruption_unverified`. This profile awaits actual native validation. As before, scratch is discarded; it is not a persistent recovery service or proof of power-loss durability.
