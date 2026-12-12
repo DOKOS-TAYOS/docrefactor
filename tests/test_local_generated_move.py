@@ -109,7 +109,7 @@ class LocalGeneratedMoveTests(unittest.TestCase):
                          [[OLD, NEW], ["empty.txt", "nested/empty.txt"]])
         self.assertFalse(batch["batch_verified"])
         self.assertFalse(batch["partial_batch_rollback_verified"])
-        for options in ({"batch": True}, {"batch": True, "move": True, "interrupt": "inverse"}):
+        for options in ({"batch": True}, {"batch": True, "move": True, "interrupt": "unknown"}):
             with self.assertRaisesRegex(RuntimeError, "local_batch_selection_invalid"):
                 controller.preview(source=OLD, target=NEW, **options)
         with patch.object(controller.namespace, "check") as witness:
@@ -117,16 +117,85 @@ class LocalGeneratedMoveTests(unittest.TestCase):
                 controller.execute(normal["scenario_digest"], confirmed=True, source=OLD,
                                    target=NEW, move=True, batch=True)
             witness.assert_not_called()
-        calls = []
+        scenarios = {normal["scenario_digest"], batch["scenario_digest"]}
+        for point in controller.BATCH_INTERRUPT_POINTS:
+            selected = controller.preview(source=OLD, target=NEW, move=True,
+                                          batch=True, interrupt=point)
+            scenarios.add(selected["scenario_digest"])
+            expected = ["move-review"]
+            if point in {"inverse", "inverse-last"}:
+                expected += ["move-forward", "move-check-forward"]
+            expected += ["move-interrupt-" + point, {
+                "intent": "move-check-inverse", "forward": "move-check-prefix",
+                "forward-last": "move-check-forward", "inverse": "move-check-prefix",
+                "inverse-last": "move-check-inverse",
+            }[point]]
+            if point != "inverse-last":
+                expected += ["move-inverse", "move-check-inverse"]
+            expected += ["move-inverse", "move-check-inverse"]
+            for stop in range(len(expected) + 1):
+                calls = []
 
-        def phase(command, *args):
-            calls.append(command)
-            return "b" * 64 if command == "move-review" else ""
+                def phase(command, *args):
+                    self.assertEqual(args, ("a" * 64,) if not calls else ("a" * 64, "b" * 64))
+                    calls.append(command)
+                    if len(calls) == stop:
+                        raise RuntimeError("trace_unconfirmed")
+                    return "b" * 64 if command == "move-review" else ""
 
-        controller._interrupt_sequence(phase, "a" * 64, "forward", batch=True)
-        self.assertEqual(calls, ["move-review", "move-interrupt-forward", "move-check-prefix",
-                                 "move-inverse", "move-check-inverse", "move-inverse",
-                                 "move-check-inverse"])
+                if stop:
+                    with self.assertRaisesRegex(RuntimeError, "trace_unconfirmed"):
+                        controller._interrupt_sequence(phase, "a" * 64, point, batch=True)
+                    self.assertEqual(calls, expected[:stop])
+                else:
+                    controller._interrupt_sequence(phase, "a" * 64, point, batch=True)
+                    self.assertEqual(calls, expected)
+        self.assertEqual(len(scenarios), 7)
+        for point in ("forward-last", "inverse-last"):
+            with self.assertRaisesRegex(RuntimeError, "local_interrupt_selection_invalid"):
+                controller.preview(source=OLD, target=NEW, move=True, interrupt=point)
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux descriptor-relative namespace checks only")
+    def test_batch_prefix_refuses_ambiguous_names_and_nonprefix_without_mutation(self) -> None:
+        import local_generated_move as move
+
+        moves = [[OLD, NEW], ["empty.txt", "nested/empty.txt"]]
+        with tempfile.TemporaryDirectory() as temp, ExitStack() as stack:
+            root = Path(temp)
+            nested = root / "nested"
+            nested.mkdir(mode=0o700)
+            left = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+            stack.callback(os.close, left)
+            right = os.open(nested, os.O_RDONLY | os.O_DIRECTORY)
+            stack.callback(os.close, right)
+            parents = [(left, right)] * 2
+            original = {OLD: b"fictional bytes", "empty.txt": b""}
+            for first, second, expected in (
+                ("old", "old", 0), ("new", "old", 1), ("new", "new", 2),
+                ("old", "new", "prefix_conflict"),
+                ("both", "old", "name_conflict"), ("new", "both", "name_conflict"),
+                ("missing", "new", "name_conflict"), ("new", "missing", "name_conflict"),
+            ):
+                with self.subTest(first=first, second=second):
+                    for path in (root / OLD, root / NEW, root / "empty.txt", nested / "empty.txt"):
+                        if path.exists():
+                            path.unlink()
+                    for (old, new), state in zip(moves, (first, second), strict=True):
+                        if state in {"old", "both"}:
+                            (root / old).write_bytes(original[old])
+                        if state in {"new", "both"}:
+                            (root / new).write_bytes(b"intervening" if state == "both" else original[old])
+                    def snapshot():
+                        return {str(path.relative_to(root)): (
+                            path.read_bytes(), path.stat().st_ino, path.stat().st_mtime_ns,
+                            path.stat().st_ctime_ns) for path in root.rglob("*") if path.is_file()}
+                    before = snapshot()
+                    if isinstance(expected, int):
+                        self.assertEqual(move._observed_prefix(moves, parents), expected)
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, "local_move_" + expected):
+                            move._observed_prefix(moves, parents)
+                    self.assertEqual(snapshot(), before)
 
     @unittest.skipUnless(sys.platform == "linux", "Linux exclusive rename only")
     def test_native_rename_never_overwrites_and_retains_inode(self) -> None:
@@ -238,7 +307,7 @@ class LocalGeneratedMoveTests(unittest.TestCase):
                 and witness["namespace_worker_trace_verified"]):
             self.skipTest("local traced namespace unavailable; blockers: " +
                           ",".join(witness["blockers"]))
-        for point in (None, "forward"):
+        for point in (None, *controller.BATCH_INTERRUPT_POINTS):
             with self.subTest(point=point):
                 selected = controller.preview(source=OLD, target=NEW, move=True,
                                               batch=True, interrupt=point)
@@ -247,10 +316,12 @@ class LocalGeneratedMoveTests(unittest.TestCase):
                                             batch=True, interrupt=point)
                 self.assertEqual(result["status"], "verified_generated_batch_rollback" if point
                                  else "verified_generated_batch_inverse", result)
-                self.assertIs(result["batch_verified"], point is None)
-                self.assertIs(result["partial_batch_rollback_verified"], point is not None)
-                self.assertIs(result["move_verified"], point is None)
-                for flag in ("inverse_verified", "recovery_verified", "plan_bound",
+                full = point not in {"intent", "forward"}
+                self.assertIs(result["batch_verified"], full)
+                self.assertIs(result["partial_batch_rollback_verified"], point in {"forward", "inverse"})
+                self.assertIs(result["move_verified"], full)
+                self.assertIs(result["inverse_verified"], point != "intent")
+                for flag in ("recovery_verified", "plan_bound",
                              "independent_recovery_worker_observation_verified",
                              "source_offline_restoration_verified"):
                     self.assertTrue(result[flag])

@@ -1194,7 +1194,7 @@ def local_main(binding: dict) -> int:
             keys = keys - {"move_profile"}
         interrupt = binding.get("interrupt_at")
         require("interrupt_at" not in binding or
-                (move and interrupt in {"intent", "forward", "inverse"}),
+                (move and interrupt in {"intent", "forward", "forward-last", "inverse", "inverse-last"}),
                 "local_interrupt_selection_invalid")
         if interrupt is not None:
             keys = keys - {"interrupt_at"}
@@ -1213,7 +1213,8 @@ def local_main(binding: dict) -> int:
             require((revision is None) == (sys.argv[1] in {"prepare", "prepare-plan"}),
                     "local_plan_phase_revision_mismatch")
             selected = (selection, revision)
-            require("moves" not in selection or (move and interrupt in {None, "forward"}),
+            require("moves" not in selection or move, "local_batch_selection_invalid")
+            require("moves" in selection or interrupt not in {"forward-last", "inverse-last"},
                     "local_batch_selection_invalid")
             require(not move or (selection["source_path"], selection["target_path"]) ==
                     ("fictional.txt", "nested/fictional.txt"), "local_move_selection_invalid")
@@ -1308,7 +1309,7 @@ def main() -> int:
                     move.operate(fd, *args, inverse=command == "move-inverse")
                 elif (len(args) == 2 and _LOCAL_INTERRUPT.get() is not None
                       and command == "move-interrupt-" + _LOCAL_INTERRUPT.get()):
-                    move.operate(fd, *args, inverse=_LOCAL_INTERRUPT.get() == "inverse",
+                    move.operate(fd, *args, inverse=_LOCAL_INTERRUPT.get() in {"inverse", "inverse-last"},
                                  interrupt=_LOCAL_INTERRUPT.get())
                 elif command in {"move-check-forward", "move-check-inverse", "move-check-prefix"} and len(args) == 2:
                     move.check(fd, *args, moved=command != "move-check-inverse",

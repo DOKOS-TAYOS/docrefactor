@@ -1,6 +1,6 @@
-# DocRefactor development plan, revision 2.94
+# DocRefactor development plan, revision 2.95
 
-**Date:** 2026-12-12. Active engineering delivery plan; not release, deployment or new capability authorization.
+**Date:** 2026-12-13. Active engineering delivery plan; not release, deployment or new capability authorization.
 
 ## 1. Authority and current baseline
 
@@ -65,11 +65,11 @@ The goal is a usable local document reorganizer, not a stand-alone semantic clas
 
 ### M1 active increment and next executable gate
 
-PR #125 integrated at `4d1db0820359ef1806cd5f37c1ceb5c95954239b`; exact-head CI 49037971605 (13/13), research 49037971486 (6/6) passed. Independent clean WSL2 validation on exact head 0f3de8c153c28d691eb8cd757e6139d7ec53737c confirmed all three worker SIGKILL fault scenarios (intent, forward, inverse), exact state observation and restart reconciliation. All 35 focused tests passed. Positive fixed generated Linux single-operation worker-crash evidence, not controller/host crash, power-loss, Windows local or general product execution acceptance.
+PR #126 integrated at `1eec2b5bcb0ff8a00151039c9be7387c80648ad6`; exact-head CI 49039840401 (13/13), research 49039840393 (6/6) passed. Independent clean WSL2 validation on head 34b5cb0903de9b6b73e98053e7aa2dac8747a423 confirmed the full fixed two-move batch and first-rename interruption with inverse-only partial rollback; all 42 focused tests passed. Positive generated Linux two-operation evidence, not product approval or general execution acceptance.
 
-Deliver a distinct explicitly confirmed two-operation restored-copy profile, with one actual immutable blocked draft binding exactly fictional.txt -> nested/fictional.txt and empty.txt -> nested/empty.txt in that order. Reuse the same plan-linked recovery, native observations, exclusive intent, and no-replace descriptor-relative rename. The only admitted namespace states are the exact initial tree, the first completed move, and both completed moves. Check every transition and anchor; inverse in reverse order, never resume forward after interruption. Separate confirmed full-batch and SIGKILL-after-first-rename scenarios; no generic batch input, overwrite, real-source write or new authority. Implementation and regression tests pending exact-head CI and actual native WSL2 validation.
+Complete the fixed batch's remaining worker fault points: after durable intent, after the second forward rename, after the first inverse rename and after the last inverse rename (all rename faults before parent flush). Retain separate confirmation, exact trace and process exit requirements, verify actual prefix and immutable recovery binding, reverse only and reflush even when already restored. Add actual descriptor-relative name-state negative controls (nonprefix, both names, neither name) with unchanged file observations; do not infer complete executor conflict or hostile-filesystem coverage from these controls. Native repeat and current-head CI pending. No new arbitrary selections, real-source write or privileges.
 
-Next require native evidence for full two-operation forward/inverse and partial-prefix rollback, unchanged one-operation/recovery regressions and explicit negative conflict/state checks. Then close remaining bounded multi-operation cases and review the smallest supported local reorganizer integration against the actual product approval, scope, isolation and recovery contracts. Do not equate developer scratch tests with product operation authority. No new hosted-only experiments without a concrete defect; independent human acceptance and Windows local equivalent remain separate.
+Next verify all five batch worker interruption points and unchanged normal/single-operation profiles. Close this fixed worker-crash test matrix without further synthetic expansion absent a concrete blocking defect. Review the smallest user-built synthetic plan/copy integration against the actual approval, scope, isolation, recovery and dependency contracts, identify indispensable authorization or native platform gaps, and deliver the next vertical slice within existing permissions. Do not equate developer scratch tests with product authority. Windows local equivalent, independent human acceptance, controller/host crash and power-loss boundaries remain separate.
 
 ### Deferred research
 
