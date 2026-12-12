@@ -211,6 +211,7 @@ def _controller(root: Path, binding: dict, expected_digest: str) -> None:
     def phase(command: str, *args: str) -> str:
         nonlocal count
         count += 1
+        require(bool(os.statvfs(REPO).f_flag & os.ST_RDONLY), "local_code_not_readonly")
         require(_capsule_digest(REPO) == scenario["code_digest"], "local_code_capsule_changed")
         value = _observe(root, f"{count:02d}-{command}",
                          python + [WORKER, str(REPO), raw_binding, command, str(workspace), *args])
@@ -266,12 +267,19 @@ def _controller(root: Path, binding: dict, expected_digest: str) -> None:
         source.rename(offline_source)
         require(not source.exists() and offline_source.is_dir(), "local_offline_state_invalid")
 
+    capsule_name = os.fsencode(REPO)
+    require(mount(capsule_name, capsule_name, None, 4096, None) == 0, "local_code_bind_failed")
     try:
+        require(mount(None, capsule_name, None, 4096 | 32 | 15, None) == 0
+                and bool(os.statvfs(REPO).f_flag & os.ST_RDONLY), "local_code_readonly_failed")
         _sequence(phase, readonly, offline)
         require(count == 10 and not source.exists(), "local_recovery_sequence_incomplete")
     finally:
-        if mounted:
-            require(umount(name, 0) == 0, "local_source_unmount_failed")
+        try:
+            if mounted:
+                require(umount(name, 0) == 0, "local_source_unmount_failed")
+        finally:
+            require(umount(capsule_name, 0) == 0, "local_code_unmount_failed")
 
 
 def _child(root: str, binding: str, expected_digest: str) -> None:
@@ -297,7 +305,8 @@ def execute(expected_digest: str, *, confirmed: bool = False) -> dict:
     witness = namespace.check()
     if not (witness["namespace_witness_verified"] and witness["namespace_trace_calibrated"]
             and witness["namespace_worker_trace_verified"]):
-        return {**result, "blockers": ["local_namespace_trace_prerequisite_unconfirmed"]}
+        return {**result, "blockers": ["local_namespace_trace_prerequisite_unconfirmed"],
+                "namespace_blockers": witness.get("blockers", [])}
     try:
         info = Path("/tmp").lstat()
         require(stat.S_ISDIR(info.st_mode) and info.st_uid == 0 and info.st_mode & stat.S_ISVTX,
