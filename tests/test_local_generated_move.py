@@ -57,6 +57,47 @@ class LocalGeneratedMoveTests(unittest.TestCase):
                 controller._move_sequence(phase, anchor)
                 self.assertEqual(calls, expected)
 
+    def test_interruption_confirmation_and_sequence(self) -> None:
+        normal = controller.preview(source=OLD, target=NEW, move=True)
+        scenarios = [normal["scenario_digest"]]
+        for point in controller.INTERRUPT_POINTS:
+            selected = controller.preview(source=OLD, target=NEW, move=True, interrupt=point)
+            scenarios.append(selected["scenario_digest"])
+            self.assertFalse(selected["abrupt_interruption_verified"])
+            self.assertFalse(selected["restart_reconciliation_verified"])
+            with patch.object(controller.namespace, "check") as witness:
+                with self.assertRaisesRegex(RuntimeError, "local_exact_scenario_confirmation_required"):
+                    controller.execute(normal["scenario_digest"], confirmed=True, source=OLD,
+                                       target=NEW, move=True, interrupt=point)
+                witness.assert_not_called()
+            initial_check = "move-check-inverse" if point == "intent" else "move-check-forward"
+            expected = (["move-review", "move-forward", "move-check-forward",
+                         "move-interrupt-inverse", "move-check-inverse"]
+                        if point == "inverse" else
+                        ["move-review", "move-interrupt-" + point, initial_check,
+                         "move-inverse", "move-check-inverse"])
+            expected += ["move-inverse", "move-check-inverse"]
+            for stop in range(len(expected) + 1):
+                calls = []
+
+                def phase(command, *args):
+                    self.assertEqual(args, ("a" * 64,) if not calls else ("a" * 64, "b" * 64))
+                    calls.append(command)
+                    if len(calls) == stop:
+                        raise RuntimeError("trace_unconfirmed")
+                    return "b" * 64 if command == "move-review" else ""
+
+                if stop:
+                    with self.assertRaisesRegex(RuntimeError, "trace_unconfirmed"):
+                        controller._interrupt_sequence(phase, "a" * 64, point)
+                    self.assertEqual(calls, expected[:stop])
+                else:
+                    controller._interrupt_sequence(phase, "a" * 64, point)
+                    self.assertEqual(calls, expected)
+        self.assertEqual(len(set(scenarios)), 4)
+        with self.assertRaisesRegex(RuntimeError, "local_interrupt_selection_invalid"):
+            controller.preview(source=OLD, target=NEW, interrupt="forward")
+
     @unittest.skipUnless(sys.platform == "linux", "Linux exclusive rename only")
     def test_native_rename_never_overwrites_and_retains_inode(self) -> None:
         import local_generated_move as move
@@ -133,6 +174,32 @@ class LocalGeneratedMoveTests(unittest.TestCase):
                      "existing_source_accepted"):
             self.assertFalse(result[flag])
         self.assertEqual(result["blockers"], ["local_abrupt_interruption_unverified"])
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux local native interruption only")
+    def test_native_interruptions_when_traced_namespace_available(self) -> None:
+        witness = local_namespace.check()
+        if not (witness["namespace_witness_verified"] and witness["namespace_trace_calibrated"]
+                and witness["namespace_worker_trace_verified"]):
+            self.skipTest("local traced namespace unavailable; blockers: " +
+                          ",".join(witness["blockers"]))
+        for point in controller.INTERRUPT_POINTS:
+            with self.subTest(point=point):
+                selected = controller.preview(source=OLD, target=NEW, move=True, interrupt=point)
+                result = controller.execute(selected["scenario_digest"], confirmed=True,
+                                            source=OLD, target=NEW, move=True, interrupt=point)
+                self.assertEqual(result["status"], "verified_generated_interruption", result)
+                for flag in ("abrupt_interruption_verified", "restart_reconciliation_verified",
+                             "recovery_verified", "plan_bound",
+                             "independent_recovery_worker_observation_verified",
+                             "source_offline_restoration_verified"):
+                    self.assertTrue(result[flag])
+                for flag in ("execution_authorized", "egress_authorized", "source_writes",
+                             "existing_source_accepted"):
+                    self.assertFalse(result[flag])
+                self.assertIs(result["move_verified"], point != "intent")
+                self.assertIs(result["inverse_verified"], point != "intent")
+                self.assertEqual(result["blockers"], ["local_other_interruption_cases_unverified",
+                                                      "local_multi_operation_unverified"])
 
 
 if __name__ == "__main__":

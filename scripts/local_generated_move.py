@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ctypes as c
 import os
+import signal
 from contextlib import ExitStack
 from pathlib import PurePosixPath
 
@@ -136,7 +137,7 @@ def _intent(stack: ExitStack, workspace: int, binding: dict, approval: str, *, c
     _require(recovery.exact_read(current, len(raw)) == raw, "intent_changed")
 
 
-def _rename(source: int, old: str, target: int, new: str) -> None:
+def _rename(source: int, old: str, target: int, new: str, *, interrupt: bool = False) -> None:
     # Descriptor-relative exclusive native rename, never overwrite or fallback.
     rename = getattr(c.CDLL(None, use_errno=True), "renameat2", None)
     _require(rename is not None, "exclusive_rename_unsupported")
@@ -144,6 +145,9 @@ def _rename(source: int, old: str, target: int, new: str) -> None:
     rename.restype = c.c_int
     if rename(source, old.encode("ascii"), target, new.encode("ascii"), 1):
         raise OSError(c.get_errno(), "local_move_exclusive_rename_failed")
+    if interrupt:
+        os.kill(os.getpid(), signal.SIGKILL)
+        raise RuntimeError("local_move_interrupt_not_observed")
     os.fsync(source)
     os.fsync(target)
 
@@ -155,7 +159,12 @@ def check(workspace: int, anchor: str, approval: str, *, moved: bool) -> None:
         _require(observed == moved, "postcondition_changed")
 
 
-def operate(workspace: int, anchor: str, approval: str, *, inverse: bool) -> None:
+def operate(workspace: int, anchor: str, approval: str, *, inverse: bool,
+            interrupt: str | None = None) -> None:
+    _require(interrupt is None or
+             (interrupt in {"intent", "forward", "inverse"} and
+              interrupt == recovery._LOCAL_INTERRUPT.get() and
+              inverse == (interrupt == "inverse")), "interrupt_invalid")
     with ExitStack() as stack:
         binding, moved, _, _ = _observe(stack, workspace, anchor)
         _require(inverse or not moved, "forward_replay_refused")
@@ -163,9 +172,19 @@ def operate(workspace: int, anchor: str, approval: str, *, inverse: bool) -> Non
         # Re-observe after durable intent and use the exact pinned parents.
         current, state, old_parent, new_parent = _observe(stack, workspace, anchor)
         _require(current == binding and state == moved, "precondition_changed")
+        if interrupt == "intent":
+            os.kill(os.getpid(), signal.SIGKILL)
+            raise RuntimeError("local_move_interrupt_not_observed")
         if inverse:
+            _require(interrupt is None or moved, "interrupt_state_invalid")
             if moved:
-                _rename(new_parent, PurePosixPath(NEW).name, old_parent, OLD)
+                _rename(new_parent, PurePosixPath(NEW).name, old_parent, OLD,
+                        interrupt=interrupt == "inverse")
+            else:
+                # A prior inverse may have died before flushing either parent.
+                os.fsync(old_parent)
+                os.fsync(new_parent)
         else:
-            _rename(old_parent, OLD, new_parent, PurePosixPath(NEW).name)
+            _rename(old_parent, OLD, new_parent, PurePosixPath(NEW).name,
+                    interrupt=interrupt == "forward")
     check(workspace, anchor, approval, moved=not inverse)

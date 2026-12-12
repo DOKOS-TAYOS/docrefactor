@@ -69,6 +69,8 @@ PLAN_CODE_FILES = CODE_FILES + ("scripts/local_generated_plan.py", *(
 ))
 PLAN_PROFILE = "local-linux-l2-manual-plan-v1"
 MOVE_PROFILE = "local-linux-restored-copy-move-v1"
+INTERRUPT_PROFILE = "local-linux-restored-copy-interruption-v1"
+INTERRUPT_POINTS = ("intent", "forward", "inverse")
 MOVE_CODE_FILES = PLAN_CODE_FILES + ("scripts/local_generated_move.py",)
 
 
@@ -167,11 +169,15 @@ def _stage_code(root: Path, expected_digest: str,
     return target
 
 
-def preview(*, source: str | None = None, target: str | None = None, move: bool = False) -> dict:
+def preview(*, source: str | None = None, target: str | None = None, move: bool = False,
+            interrupt: str | None = None) -> dict:
     selection = _selection(source, target)
     require(type(move) is bool and (not move or (source, target) ==
             ("fictional.txt", "nested/fictional.txt")), "local_move_selection_invalid")
-    value = {"profile": MOVE_PROFILE if move else PLAN_PROFILE if selection is not None else PROFILE, "fixture_digest": digest({
+    require(interrupt is None or (move and interrupt in INTERRUPT_POINTS),
+            "local_interrupt_selection_invalid")
+    value = {"profile": INTERRUPT_PROFILE if interrupt else MOVE_PROFILE if move else
+             PLAN_PROFILE if selection is not None else PROFILE, "fixture_digest": digest({
         name: hashlib.sha256(data).hexdigest()
         for name, data in generated_fixture_files(DATA).items()}),
         "code_digest": _code_digest(_read_code(REPO, _code_files(selection, move))), "synthetic_only": True, "source_writes": False,
@@ -182,6 +188,9 @@ def preview(*, source: str | None = None, target: str | None = None, move: bool 
     if move:
         value["generated_restored_copy_move"] = True
         value["inverse_verified"] = False
+    if interrupt is not None:
+        value.update(interrupt_at=interrupt, abrupt_interruption_verified=False,
+                     restart_reconciliation_verified=False)
     return {**value, "scenario_digest": digest(value), "status": "preview"}
 
 
@@ -218,7 +227,25 @@ def _move_sequence(phase: Callable[..., str], anchor: str) -> None:
     phase("move-check-inverse", anchor, approval)
 
 
-def _observe(root: Path, label: str, argv: list[str], *, calibration: bool = False) -> str:
+def _interrupt_sequence(phase: Callable[..., str], anchor: str, point: str) -> None:
+    require(point in INTERRUPT_POINTS, "local_interrupt_selection_invalid")
+    approval = phase("move-review", anchor)
+    if point == "inverse":
+        phase("move-forward", anchor, approval)
+        phase("move-check-forward", anchor, approval)
+        phase("move-interrupt-inverse", anchor, approval)
+        phase("move-check-inverse", anchor, approval)
+    else:
+        phase("move-interrupt-" + point, anchor, approval)
+        phase("move-check-inverse" if point == "intent" else "move-check-forward", anchor, approval)
+        phase("move-inverse", anchor, approval)
+        phase("move-check-inverse", anchor, approval)
+    phase("move-inverse", anchor, approval)
+    phase("move-check-inverse", anchor, approval)
+
+
+def _observe(root: Path, label: str, argv: list[str], *, calibration: bool = False,
+             interrupted: bool = False) -> str:
     """Run one exact non-elevated worker and verify its own private trace."""
     trace = root / (label + ".trace")
     fd = os.open(trace, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
@@ -234,9 +261,9 @@ def _observe(root: Path, label: str, argv: list[str], *, calibration: bool = Fal
             env=namespace.ENV, cwd="/", stdin=subprocess.DEVNULL, stdout=out,
             stderr=subprocess.DEVNULL, timeout=PHASE_TIMEOUT,
         )
-        require(result.returncode == 0, "local_phase_" + label)
+        require(result.returncode == (-signal.SIGKILL if interrupted else 0), "local_phase_" + label)
     require(observation.verify_trace(observation.read_trace(trace, expected), argv,
-                                     calibration=calibration), "local_trace_" + label)
+                                     calibration=calibration, interrupted=interrupted), "local_trace_" + label)
     with (root / (label + ".out")).open("rb") as out:
         raw = out.read(4097)
     require(len(raw) <= 4096, "local_worker_output_limit")
@@ -265,7 +292,8 @@ def _controller(root: Path, binding: dict, expected_digest: str) -> None:
     require(fields["NoNewPrivs"].strip() == "1", "local_controller_privileges_unconfirmed")
     selection = binding.get("plan_selection")
     move = binding.get("move_profile", False)
-    scenario = preview(move=move, **({"source": selection["source_path"], "target": selection["target_path"]}
+    interrupt = binding.get("interrupt_at")
+    scenario = preview(move=move, interrupt=interrupt, **({"source": selection["source_path"], "target": selection["target_path"]}
                                     if selection is not None else {}))
     require(scenario.get("selection") == selection and "plan_revision" not in binding,
             "local_plan_scenario_changed")
@@ -287,7 +315,8 @@ def _controller(root: Path, binding: dict, expected_digest: str) -> None:
         require(_capsule_digest(REPO, code_files) == scenario["code_digest"], "local_code_capsule_changed")
         value = _observe(root, f"{count:02d}-{command}",
                          python + [WORKER, str(REPO), json.dumps(binding, sort_keys=True),
-                                   command, str(workspace), *args])
+                                   command, str(workspace), *args],
+                         interrupted=interrupt is not None and command == "move-interrupt-" + interrupt)
         require(_capsule_digest(REPO, code_files) == scenario["code_digest"], "local_code_capsule_changed")
         if command in {"prepare-plan", "preview", "backup", "restore-preview", "move-review"}:
             require(DIGEST.fullmatch(value.rstrip("\n")) is not None
@@ -302,6 +331,8 @@ def _controller(root: Path, binding: dict, expected_digest: str) -> None:
             "move-forward": "", "move-check-forward": "",
             "move-inverse": "", "move-check-inverse": "",
         }
+        if interrupt is not None:
+            expected["move-interrupt-" + interrupt] = ""
         require(value == expected[command], "local_phase_output_invalid")
         return ""
 
@@ -354,7 +385,8 @@ def _controller(root: Path, binding: dict, expected_digest: str) -> None:
         require(mount(None, capsule_name, None, 4096 | 32 | 15, None) == 0
                 and bool(os.statvfs(REPO).f_flag & os.ST_RDONLY), "local_code_readonly_failed")
         _sequence(phase, readonly, offline, prepare_plan=prepare_plan if selection is not None else None,
-                  after_recovery=(lambda anchor: _move_sequence(phase, anchor)) if move else None)
+                  after_recovery=(lambda anchor: _interrupt_sequence(phase, anchor, interrupt))
+                  if interrupt else (lambda anchor: _move_sequence(phase, anchor)) if move else None)
         require(count == (18 if move else 11 if selection is not None else 10) and not source.exists(),
                 "local_recovery_sequence_incomplete")
     finally:
@@ -375,13 +407,16 @@ def _child(root: str, binding: str, expected_digest: str) -> None:
             code = "local_native_phase_unconfirmed"
         print(code, flush=True)
         raise SystemExit(1) from None
-    print("local-move-inverse-verified" if json.loads(binding).get("move_profile") else
+    settings = json.loads(binding)
+    print("local-interruption-verified" if settings.get("interrupt_at") else
+          "local-move-inverse-verified" if settings.get("move_profile") else
           "local-recovery-verified", flush=True)
 
 
 def execute(expected_digest: str, *, confirmed: bool = False,
-            source: str | None = None, target: str | None = None, move: bool = False) -> dict:
-    result = preview(source=source, target=target, move=move)
+            source: str | None = None, target: str | None = None, move: bool = False,
+            interrupt: str | None = None) -> dict:
+    result = preview(source=source, target=target, move=move, interrupt=interrupt)
     selection = result.get("selection")
     code_files = _code_files(selection, move)
     require(confirmed is True and expected_digest == result["scenario_digest"],
@@ -410,6 +445,8 @@ def execute(expected_digest: str, *, confirmed: bool = False,
                 binding["plan_selection"] = selection
             if move:
                 binding["move_profile"] = True
+            if interrupt is not None:
+                binding["interrupt_at"] = interrupt
             command = [namespace.TOOLS[0], "--no-new-privs", namespace.TOOLS[1],
                        "--user", "--map-user=" + str(os.getuid()), "--map-group=" + str(os.getgid()),
                        "--keep-caps", "--mount", "--net", "--propagation", "private",
@@ -425,7 +462,8 @@ def execute(expected_digest: str, *, confirmed: bool = False,
                     os.killpg(process.pid, signal.SIGKILL)
                     process.communicate()
                     raise RuntimeError("local_recovery_timeout") from None
-                expected_output = b"local-move-inverse-verified\n" if move else b"local-recovery-verified\n"
+                expected_output = (b"local-interruption-verified\n" if interrupt else
+                                   b"local-move-inverse-verified\n" if move else b"local-recovery-verified\n")
                 if process.returncode != 0 or output != expected_output:
                     try:
                         os.killpg(process.pid, signal.SIGKILL)
@@ -435,6 +473,14 @@ def execute(expected_digest: str, *, confirmed: bool = False,
                     require(False, code if re.fullmatch(r"local_[a-z0-9_-]{1,100}", code)
                             else "local_native_recovery_unconfirmed")
             require(_capsule_digest(capsule, code_files) == result["code_digest"], "local_code_capsule_changed")
+        if interrupt is not None:
+            return {**result, "status": "verified_generated_interruption", "recovery_verified": True,
+                    "independent_recovery_worker_observation_verified": True,
+                    "source_offline_restoration_verified": True, "plan_bound": True,
+                    "move_verified": interrupt != "intent", "inverse_verified": interrupt != "intent",
+                    "abrupt_interruption_verified": True, "restart_reconciliation_verified": True,
+                    "blockers": ["local_other_interruption_cases_unverified",
+                                 "local_multi_operation_unverified"]}
         if move:
             return {**result, "status": "verified_generated_move_inverse", "recovery_verified": True,
                     "independent_recovery_worker_observation_verified": True,
@@ -459,13 +505,17 @@ def main() -> int:
     parser.add_argument("--plan-target", help="Generated existing directory and new relative filename")
     parser.add_argument("--move-restored-copy", action="store_true",
                         help="Separate fixed generated-only move and inverse on restored copy")
+    parser.add_argument("--interrupt-at", choices=INTERRUPT_POINTS,
+                        help="Separate generated-only worker SIGKILL and inverse reconciliation")
     args = parser.parse_args()
     try:
         if args.confirm or args.scenario_digest is not None:
             result = execute(args.scenario_digest, confirmed=args.confirm,
-                             source=args.plan_source, target=args.plan_target, move=args.move_restored_copy)
+                             source=args.plan_source, target=args.plan_target, move=args.move_restored_copy,
+                             interrupt=args.interrupt_at)
         else:
-            result = preview(source=args.plan_source, target=args.plan_target, move=args.move_restored_copy)
+            result = preview(source=args.plan_source, target=args.plan_target, move=args.move_restored_copy,
+                             interrupt=args.interrupt_at)
         print(json.dumps(result, sort_keys=True))
         return 1 if result["status"] == "blocked" else 0
     except (OSError, ValueError, RuntimeError):

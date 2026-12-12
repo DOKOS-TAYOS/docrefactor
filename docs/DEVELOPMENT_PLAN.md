@@ -1,4 +1,4 @@
-# DocRefactor development plan, revision 2.92
+# DocRefactor development plan, revision 2.93
 
 **Date:** 2026-12-12. Active engineering delivery plan; not release, deployment or new capability authorization.
 
@@ -65,11 +65,11 @@ The goal is a usable local document reorganizer, not a stand-alone semantic clas
 
 ### M1 active increment and next executable gate
 
-PR #123 integrated at `db4e751af522ccdad204dcf45a4dc9e27c8d4312`; original head CI 49029627979 (13/13), research 49029628013 (6/6), final head CI 49031361705 (13/13 after one failed-job retry) and research 49031361706 (6/6) passed. Independent clean WSL2 validation confirmed the original runtime capsule and all eleven plan-bound recovery phases. Final head changed only tests and docs; no runtime difference. The fixed generated Linux recovery engineering gate has positive evidence, not general acceptance.
+PR #124 integrated at `3b41bbe457d06d94bd4dc11383bcacce97688b9f`; exact-head CI 49034271595 passed 13/13. Independent clean WSL2 validation on head f4cd21f22b4321f9c632deaf4dde3387db446f8a confirmed all eighteen phases, actual plan-bound recovery, restored-copy move/inverse and repeated inverse; all 31 focused tests passed. Original offline fixture and backup remained intact. The fixed generated Linux single-operation engineering gate has positive actual native evidence, not product approval, Windows local coverage or general FR-16/17 acceptance.
 
-Implement a distinct confirmed local restored-copy move/inverse profile for only fictional.txt -> nested/fictional.txt, after the complete existing plan-bound recovery sequence. Bind the exact saved draft, externally anchored backup and restore record, original offline fixture, restored file/directory identity, metadata, native rights and the known complete fictional dependency closure. Keep the offline original and backup unchanged. Separate traced review, durable exclusive intent, native descriptor-relative no-replace rename, independent forward check, inverse and independent repeated inverse check. No external source, real-source write, product plan approval, new dependency or release authority. Implementation and regression tests pending exact-head CI and actual native WSL2 repetition. The original recovery-only profile still has no move dispatch; shared code bytes change so repreview and reconfirm.
+Extend that same bounded restored-copy profile with three separately confirmed worker interruption scenarios: after exclusive intent, after forward rename before parent flush, and after inverse rename before parent flush. In each, require the exact single-process SIGKILL trace and termination status for only the selected injected phase; ordinary phases retain the strict successful-exit verifier. Observe the actual namespace state in a new traced worker, reverify the recovery and exact intent, reconcile only the inverse and flush both parents even if already restored, then repeat inverse. No forward replay, external source, new privilege or persistent journal service. Each run verifies only its selected point, not the other cases or power-loss durability. Native tests and exact-head CI pending.
 
-Next require positive actual native forward/inverse evidence on the new profile and unchanged recovery-only regressions. Then implement and independently verify abrupt interruption and restart rollback, conflict refusal and durable reconciliation; process-crash evidence is not power-loss durability. Only then proceed to bounded multi-operation execution. No new hosted-only experiments without a concrete defect; independent human acceptance remains separate.
+Next obtain actual native evidence for all three selected interruption scenarios and unchanged normal move/recovery profiles; retain negative target-conflict and intent checks. Then review remaining conflict/restart cases and proceed to bounded multi-operation execution once the single-operation process-crash gate is satisfied. No new hosted-only experiments without a concrete defect; independent human acceptance and Windows local equivalent remain separate.
 
 ### Deferred research
 
