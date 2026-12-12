@@ -16,6 +16,7 @@ import local_generated_recovery as controller
 import generated_recovery_roundtrip as worker
 
 from docrefactor import local_namespace
+from docrefactor.core import AuditError
 
 
 class LocalGeneratedRecoveryTests(unittest.TestCase):
@@ -95,6 +96,126 @@ class LocalGeneratedRecoveryTests(unittest.TestCase):
                                     capture_output=True, timeout=15)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(controller._capsule_digest(capsule), expected)
+
+    def test_plan_profile_confirmation_and_fixed_selection(self) -> None:
+        source, target = "fictional.txt", "nested/fictional.txt"
+        proposal = controller.preview(source=source, target=target)
+        self.assertEqual(proposal["profile"], controller.PLAN_PROFILE)
+        self.assertEqual(proposal, controller.preview(source=source, target=target))
+        self.assertNotEqual(proposal["scenario_digest"], controller.preview()["scenario_digest"])
+        self.assertNotEqual(proposal["code_digest"], controller.preview()["code_digest"])
+        self.assertNotEqual(proposal["scenario_digest"],
+                            controller.preview(source=source, target="nested/renamed.txt")["scenario_digest"])
+        for flag in ("plan_bound", "move_verified", "execution_authorized", "source_writes"):
+            self.assertFalse(proposal[flag])
+        with patch.object(controller.namespace, "check") as check:
+            with self.assertRaisesRegex(RuntimeError, "local_exact_scenario_confirmation_required"):
+                controller.execute(proposal["scenario_digest"], confirmed=True)
+            with self.assertRaises(AuditError):
+                controller.preview(source=source)
+            with self.assertRaises(AuditError):
+                controller.preview(source="/real/source.txt", target=target)
+            check.assert_not_called()
+        with patch.object(controller.namespace, "check", return_value={
+            "namespace_witness_verified": False, "namespace_trace_calibrated": False,
+            "namespace_worker_trace_verified": False, "blockers": ["namespace_controller_launch_unconfirmed"],
+        }), patch.object(controller.tempfile, "TemporaryDirectory") as scratch:
+            refused = controller.execute(proposal["scenario_digest"], confirmed=True,
+                                         source=source, target=target)
+        scratch.assert_not_called()
+        self.assertEqual(refused["status"], "blocked")
+        self.assertFalse(refused["plan_bound"])
+        self.assertNotIn("plan_revision_digest", refused)
+
+    def test_plan_sequence_prepares_only_after_readonly_and_aborts(self) -> None:
+        events = []
+
+        def phase(command, *args):
+            events.append(command)
+            if command == "prepare-plan":
+                raise RuntimeError("local_plan_unconfirmed")
+            return ""
+
+        with self.assertRaisesRegex(RuntimeError, "local_plan_unconfirmed"):
+            controller._sequence(phase, lambda: events.append("readonly"),
+                                 lambda: events.append("offline"), planned=True)
+        self.assertEqual(events, ["prepare", "readonly", "prepare-plan"])
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux isolated source closure only")
+    def test_plan_capsule_runs_real_planning_and_offline_recheck(self) -> None:
+        source, target = "fictional.txt", "nested/fictional.txt"
+        expected = controller.preview(source=source, target=target)["code_digest"]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            capsule = controller._stage_code(root, expected, planned=True)
+            self.assertEqual(controller._capsule_digest(capsule, planned=True), expected)
+            with self.assertRaisesRegex(RuntimeError, "local_code_extra_entry"):
+                controller._capsule_digest(capsule)
+            code = """
+import hashlib, sys
+from pathlib import Path
+p, root = map(Path, sys.argv[1:3])
+sys.path[:0] = [str(p/'src'), str(p/'scripts')]
+import generated_recovery_roundtrip as worker
+import local_generated_recovery as controller
+from docrefactor import generated_plan_binding as bridge
+from docrefactor.core import Config
+from docrefactor.generated_recovery import BINDINGS, GeneratedEntry, build_manifest, source_revision_digest
+from docrefactor.generated_recovery_record import digest
+source, target = 'fictional.txt', 'nested/fictional.txt'
+choice = bridge.selection_preview(source, target)
+files = bridge._fixture()
+fixture, planning = root/'source', root/'planning'
+fixture.mkdir()
+planning.mkdir(mode=0o700)
+for name, data in files.items():
+    path = fixture/name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+config = Config((fixture,), planning, 8, 64)
+args = dict(source=source, target=target, selection_digest=choice['selection_digest'])
+revision = bridge.prepare_manual_plan(config, **args)
+manifest = build_manifest(tuple(GeneratedEntry(name, len(data), hashlib.sha256(data).hexdigest(),
+    source_revision_digest((fixture/name).stat())) for name, data in files.items()),
+    {key: digest([bridge.BASE_PROFILE, key]) for key in BINDINGS})
+link = bridge.bind_current_manual_plan(config, manifest, **args,
+    revision_digest=revision, manifest_digest=manifest.digest)
+fixture.rename(root/'offline')
+assert bridge.recheck_bound_manifest(config, link.manifest, **args, revision_digest=revision)
+assert not bridge.recheck_bound_manifest(config, manifest, **args, revision_digest=revision)
+assert not bridge.recheck_bound_manifest(config, link.manifest, **args, revision_digest='0'*64)
+assert controller._capsule_digest(p, planned=True) == sys.argv[3]
+assert all(str(p) in str(module.__file__) for name,module in sys.modules.items()
+           if name=='docrefactor' or name.startswith('docrefactor.'))
+"""
+            result = subprocess.run([sys.executable, "-I", "-S", "-B", "-c", code,
+                                     str(capsule), temp, expected],
+                                    cwd=temp, env=local_namespace.ENV,
+                                    capture_output=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(controller._capsule_digest(capsule, planned=True), expected)
+            self.assertFalse((root / "source").exists())
+            self.assertFalse((root / "offline" / target).exists())
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux local native recovery only")
+    def test_native_plan_roundtrip_when_traced_namespace_available(self) -> None:
+        witness = local_namespace.check()
+        if not (witness["namespace_witness_verified"] and witness["namespace_trace_calibrated"]
+                and witness["namespace_worker_trace_verified"]):
+            self.skipTest("local traced namespace unavailable; blockers: " +
+                          ",".join(witness["blockers"]))
+        source, target = "fictional.txt", "nested/fictional.txt"
+        preview = controller.preview(source=source, target=target)
+        result = controller.execute(preview["scenario_digest"], confirmed=True,
+                                    source=source, target=target)
+        self.assertEqual(result["status"], "verified_generated_recovery", result)
+        self.assertTrue(result["plan_bound"])
+        self.assertRegex(result["plan_revision_digest"], r"^[0-9a-f]{64}$")
+        self.assertTrue(result["recovery_verified"])
+        self.assertTrue(result["source_offline_restoration_verified"])
+        self.assertTrue(result["independent_recovery_worker_observation_verified"])
+        self.assertFalse(result["execution_authorized"])
+        self.assertFalse(result["move_verified"])
 
     def test_missing_trace_refuses_before_creating_recovery_scratch(self) -> None:
         preview = controller.preview()
