@@ -16,7 +16,7 @@ import time
 from collections import Counter
 from pathlib import PurePosixPath
 
-from . import placement, versions
+from . import duplicate_retirement, placement, versions
 from .core import AuditError, Config, is_link
 from .duplicates import fingerprint, matches, verified_path
 from .permissions import matches_entry, windows_dacl_access
@@ -115,7 +115,9 @@ def _proposal(db: sqlite3.Connection, config: Config, targets: list[str], *,
               renames: list[str] | None = None,
               destinations: list[str] | None = None,
               manual_moves: list[str] | None = None,
-              version_retirement: dict | None = None) -> dict:
+              version_retirement: dict | None = None,
+              duplicate_keep_item_id: str | None = None,
+              confirm_duplicate_read: bool = False) -> dict:
     source = _source(config, root_index)
     if expected_scope != config.scope_digest:
         raise AuditError("stale_placement_scope")
@@ -130,15 +132,24 @@ def _proposal(db: sqlite3.Connection, config: Config, targets: list[str], *,
                                           destinations=destinations, manual_moves=manual_moves)
     if placement_result["status"] != "completed":
         raise AuditError("placement_preview_abstained")
+    if (type(confirm_duplicate_read) is not bool
+            or (duplicate_keep_item_id is None and confirm_duplicate_read)
+            or (duplicate_keep_item_id is not None and version_retirement is not None)):
+        raise AuditError("invalid_duplicate_retirement_binding")
+    duplicate = None
+    if duplicate_keep_item_id is not None:
+        duplicate = duplicate_retirement.binding(
+            db, config, source, root_index, placement_result, excluded_item_ids,
+            duplicate_keep_item_id, confirmed_read=confirm_duplicate_read)
     retirement = _version_binding(db, config, source, root_index, placement_result,
                                   excluded_item_ids, version_retirement)
     return _assemble(config, source, root_index, previous_id, placement_result,
-                     _context_digest(db, config, source), excluded_item_ids, retirement)
+                     _context_digest(db, config, source), excluded_item_ids, retirement, duplicate)
 
 
 def _assemble(config: Config, source: str, root_index: int, previous_id: int | None,
               placement_result: dict, context: str, excluded_item_ids: list[str] | None,
-              version_retirement: dict | None = None) -> dict:
+              version_retirement: dict | None = None, duplicate: dict | None = None) -> dict:
     excluded = [] if excluded_item_ids is None else excluded_item_ids
     candidates = placement_result["candidates"]
     ids = {candidate["item_id"] for candidate in candidates}
@@ -174,6 +185,8 @@ def _assemble(config: Config, source: str, root_index: int, previous_id: int | N
     }
     if version_retirement is not None:
         proposal["version_retirement"] = version_retirement
+    if duplicate is not None:
+        proposal["duplicate_retirement"] = duplicate
     encoded = _json(proposal)
     if len(encoded.encode("ascii")) > MAX_PAYLOAD_BYTES:
         raise AuditError("plan_payload_limit")
@@ -188,13 +201,17 @@ def preview(config: Config, targets: list[str], *, expected_scope: str,
             renames: list[str] | None = None,
             destinations: list[str] | None = None,
             manual_moves: list[str] | None = None,
-            version_retirement: dict | None = None) -> dict:
+            version_retirement: dict | None = None,
+            duplicate_keep_item_id: str | None = None,
+            confirm_duplicate_read: bool = False) -> dict:
     with database(config.state, create=False, config=config) as db:
         return {**_proposal(db, config, targets, root_index=root_index, expected_scope=expected_scope,
                             scan_id=scan_id, revision_id=revision_id, previous_id=previous_id,
                             excluded_item_ids=excluded_item_ids, renames=renames,
                             destinations=destinations, manual_moves=manual_moves,
-                            version_retirement=version_retirement),
+                            version_retirement=version_retirement,
+                            duplicate_keep_item_id=duplicate_keep_item_id,
+                            confirm_duplicate_read=confirm_duplicate_read),
                 "plan_persisted": False}
 
 
@@ -205,7 +222,9 @@ def save(config: Config, targets: list[str], expected_digest: str, *, expected_s
          renames: list[str] | None = None,
          destinations: list[str] | None = None,
          manual_moves: list[str] | None = None,
-         version_retirement: dict | None = None) -> dict:
+         version_retirement: dict | None = None,
+         duplicate_keep_item_id: str | None = None,
+         confirm_duplicate_read: bool = False) -> dict:
     if confirmed is not True:
         raise AuditError("explicit_plan_draft_confirmation_required")
     if type(expected_digest) is not str or DIGEST.fullmatch(expected_digest) is None:
@@ -222,7 +241,9 @@ def save(config: Config, targets: list[str], expected_digest: str, *, expected_s
                              scan_id=scan_id, revision_id=revision_id, previous_id=previous_id,
                              excluded_item_ids=excluded_item_ids, renames=renames,
                              destinations=destinations, manual_moves=manual_moves,
-                             version_retirement=version_retirement)
+                             version_retirement=version_retirement,
+                             duplicate_keep_item_id=duplicate_keep_item_id,
+                             confirm_duplicate_read=confirm_duplicate_read)
         if proposal["revision_digest"] != expected_digest:
             raise AuditError("stale_plan_revision_preview")
         count = db.execute("SELECT COUNT(*) FROM plan_revisions WHERE scope_digest=? AND source_id=?",
@@ -293,8 +314,18 @@ def _current(db: sqlite3.Connection, config: Config, source: str, root_index: in
             retirement = _version_binding(
                 db, config, source, root_index, fresh, stored["excluded_item_ids"],
                 {key: binding[key] for key in ("keep_item_id", "designation_id", "family_digest")})
+        duplicate = None
+        if "duplicate_retirement" in stored:
+            if retirement is not None:
+                raise ValueError
+            binding = stored["duplicate_retirement"]
+            if type(binding) is not dict:
+                raise ValueError
+            duplicate = duplicate_retirement.binding(
+                db, config, source, root_index, fresh, stored["excluded_item_ids"],
+                binding["keep_item_id"], historical_digest=binding["comparison_digest"])
         expected = _assemble(config, source, root_index, latest["previous_id"], fresh,
-                             latest["context_digest"], stored["excluded_item_ids"], retirement)
+                             latest["context_digest"], stored["excluded_item_ids"], retirement, duplicate)
         # Compare the entire saved envelope, including placement and flags.
         if (expected["revision_digest"] != latest["revision_digest"]
                 or _json(expected) != _json(stored)):
