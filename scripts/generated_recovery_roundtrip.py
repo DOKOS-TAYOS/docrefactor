@@ -12,11 +12,13 @@ import os
 import select
 import signal
 import stat
+import struct
 import subprocess
 import sys
 import time
 from collections.abc import Callable
 from contextlib import ExitStack
+from contextvars import ContextVar
 from pathlib import Path
 from unittest.mock import patch
 
@@ -38,16 +40,20 @@ from docrefactor.generated_recovery_record import (
 )
 from docrefactor.generated_recovery_scope import _mount_id, minimum_copy_space
 from generated_recovery_probe import (
-    DATA, NAME, expected_metadata, open_dir, owned_private_directory,
+    DATA, NAME, MTIME, expected_metadata, open_dir, owned_private_directory,
     require,
 )
 
 MAX_RECORD = MAX_RECORD_BYTES
 CHUNK = 64 * 1024
+_LOCAL_ROOT: ContextVar[Path | None] = ContextVar("local_generated_root", default=None)
+LOCAL_PHASES = frozenset({"prepare", "preview", "backup", "verify-backup", "restore-preview",
+                          "restore", "check-restored", "check-offline-source"})
 
 
 def l3_profile() -> bool:
     selected = os.environ.get("DOCREFACTOR_L3_REPLICA", "0")
+    require(_LOCAL_ROOT.get() is None or selected == "0", "local_replica_unsupported")
     require(selected in {"0", "1"}, "invalid_replica_profile")
     if selected == "1":
         require(os.environ.get("GITHUB_ACTIONS") == "true"
@@ -57,8 +63,30 @@ def l3_profile() -> bool:
     return selected == "1"
 
 
+def local_metadata() -> LinuxRecoveryMetadata:
+    # Single-ID rootless namespaces cannot reconstruct the hosted fixture's
+    # different named UID. Use a mapped named group, never cross-UID coverage.
+    undefined = 0xFFFFFFFF
+    acl = struct.pack("<I", 2) + b"".join(
+        struct.pack("<HHI", *entry)
+        for entry in ((1, 6, undefined), (4, 0, undefined), (8, 4, os.getegid()),
+                      (16, 4, undefined), (32, 0, undefined))
+    )
+    return LinuxRecoveryMetadata(os.geteuid(), os.getegid(), 0o640, MTIME, acl)
+
+
+def record_profile() -> str:
+    return ("fixed-linux-local-generated-only" if _LOCAL_ROOT.get() is not None
+            else "fixed-linux-generated-only")
+
+
+def binding_profile() -> str:
+    return ("fixed-generated-local-linux-v1" if _LOCAL_ROOT.get() is not None
+            else "fixed-generated-runner-v2")
+
+
 def fixture() -> dict[str, tuple[bytes, LinuxRecoveryMetadata]]:
-    named = expected_metadata()
+    named = local_metadata() if _LOCAL_ROOT.get() is not None else expected_metadata()
     plain = LinuxRecoveryMetadata(named.uid, named.gid, 0o600, named.mtime_ns + 101, None)
     if l3_profile():
         return {path: (value.encode("utf-8"), plain) for path, value in FIXTURE.items()}
@@ -354,7 +382,7 @@ def source_context(stack: ExitStack, workspace: int, *,
         handles[path] = fd
         entries.append(entry)
     parent = identity(workspace)
-    bindings = {key: digest(["fixed-generated-runner-v2", key]) for key in BINDINGS}
+    bindings = {key: digest([binding_profile(), key]) for key in BINDINGS}
     bindings.update(
         source_root=identity(source), backup_parent=parent, restore_parent=parent,
         principal=principal(),
@@ -383,6 +411,9 @@ def restore_manifest(record: dict[str, object], workspace: int) -> GeneratedMani
             and bindings["principal"] == principal()
             and bindings["metadata"] == digest({p: m.digest for p, (_, m) in expected.items()}),
             "manifest_workspace_changed")
+    if _LOCAL_ROOT.get() is not None:
+        require(bindings["predecessor"] == digest([binding_profile(), "predecessor"]),
+                "local_recovery_profile_changed")
     if l3_profile():
         _, revision = replica_plan_binding(workspace)
         require(bindings["predecessor"] == digest(["fixed-l3-replica-plan-v1", revision]),
@@ -565,7 +596,7 @@ def backup(workspace: int, approval: str, *, interrupt: bool = False,
         # Recheck the whole source before publication, not just the last file.
         _, current = source_context(stack, workspace)
         require(current == manifest, "source_manifest_changed")
-        record = {"version": 2, "profile": "fixed-linux-generated-only",
+        record = {"version": 2, "profile": record_profile(),
                   "manifest": manifest_payload(manifest), "workspace": identity(workspace),
                   "backup": identity(target), "files": records,
                   "reservation_revision": source_revision_digest(os.fstat(reservation)),
@@ -610,7 +641,7 @@ def verified_backup(stack: ExitStack, workspace: int, anchor: str
                       "revision": source_revision_digest(os.fstat(data)),
                       "metadata": metadata_record(meta)})
         handles[entry.relative_path] = (data, metadata_from_record(record["files"][i]["metadata"], meta))
-    expected_record = {"version": 2, "profile": "fixed-linux-generated-only",
+    expected_record = {"version": 2, "profile": record_profile(),
                        "manifest": manifest_payload(manifest), "workspace": identity(workspace),
                        "backup": identity(target), "files": files,
                        "reservation_revision": source_revision_digest(os.fstat(reservation)),
@@ -1083,6 +1114,47 @@ def prove_watchdog(command: str, workspace: Path, args: list[str]) -> None:
     print("L2b Linux external watchdog killed and reaped " + mode)
 
 
+def local_main(binding: dict) -> int:
+    """Internal entry used only by the generated local controller.
+
+    Explicitly separate local L2 from hosted L3. A binding is not authority
+    for arbitrary paths: main still validates the fixed workspace and fixture.
+    """
+    try:
+        require(sys.platform == "linux" and os.getuid() == os.geteuid() != 0,
+                "non_elevated_linux_required")
+        require(set(binding) == {"root", "identity", "namespaces", "uid", "gid"},
+                "local_controller_binding_invalid")
+        root = Path(binding["root"])
+        info = root.lstat()
+        require(root.parent == Path("/tmp") and root.name.startswith("docrefactor-local-recovery-")
+                and stat.S_ISDIR(info.st_mode) and info.st_uid == os.geteuid()
+                and stat.S_IMODE(info.st_mode) == 0o700
+                and [info.st_dev, info.st_ino] == binding["identity"]
+                and binding["uid"] == os.getuid() and binding["gid"] == os.getgid() == os.getegid(),
+                "local_controller_binding_invalid")
+        require(set(binding["namespaces"]) == {"user", "mnt", "net"}
+                and all(os.stat("/proc/self/ns/" + key).st_ino != prior
+                        for key, prior in binding["namespaces"].items()),
+                "local_controller_namespace_unconfirmed")
+        with open("/proc/self/status", encoding="ascii") as stream:
+            fields = dict(line.split(":", 1) for line in stream if ":" in line)
+        require(fields["NoNewPrivs"].strip() == "1"
+                and all(int(fields[key], 16) == 0 for key in
+                        ("CapEff", "CapPrm", "CapBnd", "CapInh", "CapAmb")),
+                "local_worker_privileges_unconfirmed")
+        require(not any(name.startswith(("DOCREFACTOR_L", "GITHUB_", "RUNNER_"))
+                        for name in os.environ), "local_hosted_profile_refused")
+        token = _LOCAL_ROOT.set(root)
+        try:
+            return main()
+        finally:
+            _LOCAL_ROOT.reset(token)
+    except (OSError, ValueError, RuntimeError, TypeError, KeyError, AttributeError):
+        print("Local generated recovery binding refused", file=sys.stderr)
+        return 1
+
+
 def main() -> int:
     try:
         require(sys.platform == "linux" and os.getuid() == os.geteuid() != 0,
@@ -1095,7 +1167,11 @@ def main() -> int:
         require(3 <= len(sys.argv) <= 5, "invalid_invocation")
         command, path, *args = sys.argv[1:]
         workspace = Path(path)
-        root = Path(os.environ["RUNNER_TEMP"]).resolve()
+        local_root = _LOCAL_ROOT.get()
+        root = local_root if local_root is not None else Path(os.environ["RUNNER_TEMP"]).resolve()
+        if local_root is not None:
+            require(workspace == root / "docrefactor-l2b-local" and command in LOCAL_PHASES,
+                    "local_recovery_phase_unsupported")
         require(workspace.parent == root and workspace.name.startswith("docrefactor-l2b-")
                 and workspace.name.startswith("docrefactor-l2b-l3-") == l3_profile(),
                 "generated_runner_workspace_required")
