@@ -455,6 +455,39 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(json.loads(self.request("/api/plans/current")[2])["revision"], saved)
         self.assertFalse((self.workspace / "copy/empty/notes.md").exists())
 
+    def test_duplicate_retirement_api_requires_read_consent_and_exact_binding(self) -> None:
+        from docrefactor.query import page
+
+        self.login()
+        scan_id = json.loads(self.request("/api/scan", "POST", {})[2])["scan_id"]
+        cfg = load_config(self.workspace / "docrefactor.toml")
+        ids = {x["relative_path"]: x["item_id"] for x in page(cfg, 0, term="report")["items"]}
+        keep = ids["engineering/project-a/report.txt"]
+        retire = ids["engineering/project-a/report-copy.txt"]
+        body = {"expected_scope": cfg.scope_digest, "scan_id": scan_id, "revision_id": None,
+                "targets": [], "manual_moves": [retire + "=empty/report-copy.txt"],
+                "duplicate_keep_item_id": keep, "confirm_duplicate_read": True}
+        route = "/api/plans/preview"
+        self.assertEqual(self.request(route, "POST", body, csrf=False)[0], 403)
+        self.assertEqual(self.request(route, "POST", {**body, "confirm_duplicate_read": False})[0], 422)
+        self.assertEqual(self.request(route, "POST", {**body, "comparison_digest": "0" * 64})[0], 422)
+        status, _, raw = self.request(route, "POST", body)
+        self.assertEqual(status, 200, raw)
+        proposal = json.loads(raw)
+        approval = {**body, "revision_digest": proposal["revision_digest"],
+                    "session_binding": proposal["session_binding"], "confirmed": True}
+        self.assertEqual(self.request("/api/plans/save", "POST",
+                                      {**approval, "confirm_duplicate_read": False})[0], 422)
+        self.assertEqual(self.request("/api/plans/save", "POST",
+                                      {**approval, "duplicate_keep_item_id": None,
+                                       "confirm_duplicate_read": False})[0], 409)
+        status, _, raw = self.request("/api/plans/save", "POST", approval)
+        self.assertEqual(status, 200, raw)
+        saved = json.loads(raw)
+        self.assertEqual(saved["duplicate_retirement"]["keep_item_id"], keep)
+        self.assertFalse(saved["duplicate_retirement"]["archive_authorized"])
+        self.assertEqual(json.loads(self.request("/api/plans/current")[2])["revision"], saved)
+
     def test_version_retirement_api_binding(self) -> None:
         from docrefactor.versions import candidates, designate
         from docrefactor.query import page
