@@ -124,6 +124,32 @@ class LocalPlanBindingTests(unittest.TestCase):
         scan(self.cfg)
         self.assertFalse(bridge.recheck_binding(self.cfg, current, source=self.old, target=self.new))
 
+    def test_fixed_batch_binds_one_exact_two_candidate_draft(self) -> None:
+        extra = item_id(source_id(self.source), "empty.txt") + "=nested/empty.txt"
+        self.saved = self.save(self.old, self.new, previous_id=self.saved["id"], extra=(extra,))
+        selection = bridge.selection_preview(self.old, self.new, batch=True)
+        self.assertEqual(selection["moves"], [list(pair) for pair in bridge.BATCH_MOVES])
+        self.assertFalse(selection["execution_authorized"])
+        self.assertNotEqual(selection["selection_digest"],
+                            bridge.selection_preview(self.old, self.new)["selection_digest"])
+        inputs = {"selection_digest": selection["selection_digest"], "batch": True}
+        result = self.bind(**inputs)
+        self.assertEqual(result.revision_digest, self.saved["revision_digest"])
+        self.assertTrue(bridge.recheck_binding(self.cfg, result, source=self.old,
+                                               target=self.new, batch=True))
+        self.assertFalse(bridge.recheck_binding(self.cfg, result, source=self.old, target=self.new))
+        with self.assertRaisesRegex(AuditError, "local_manual_plan_required"):
+            self.bind()
+        with self.assertRaises(AuditError):
+            bridge.selection_preview(self.old, "nested/renamed.txt", batch=True)
+        # One exact revision, not two separately approved plans.
+        self.saved = self.save(self.old, self.new, previous_id=self.saved["id"],
+                               extra=(item_id(source_id(self.source), "empty.txt") + "=nested/other.txt",))
+        self.assertFalse(bridge.recheck_binding(self.cfg, result, source=self.old,
+                                                target=self.new, batch=True))
+        with self.assertRaisesRegex(AuditError, "local_plan_selection_changed"):
+            self.bind(**inputs)
+
     def test_multiple_candidates_and_unexpected_inventory_refused(self) -> None:
         extra = item_id(source_id(self.source), "empty.txt") + "=nested/empty.txt"
         self.saved = self.save(self.old, self.new, previous_id=self.saved["id"], extra=(extra,))

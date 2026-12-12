@@ -74,7 +74,7 @@ INTERRUPT_POINTS = ("intent", "forward", "inverse")
 MOVE_CODE_FILES = PLAN_CODE_FILES + ("scripts/local_generated_move.py",)
 
 
-def _selection(source: str | None, target: str | None) -> dict | None:
+def _selection(source: str | None, target: str | None, *, batch: bool = False) -> dict | None:
     if source is None and target is None:
         return None
     require(source is not None and target is not None, "local_plan_selection_required")
@@ -82,7 +82,7 @@ def _selection(source: str | None, target: str | None) -> dict | None:
     from docrefactor.generated_plan_binding import selection_preview
 
     try:
-        return selection_preview(source, target)
+        return selection_preview(source, target, batch=batch)
     except AuditError as exc:
         raise RuntimeError("local_plan_selection_invalid") from exc
 
@@ -170,13 +170,16 @@ def _stage_code(root: Path, expected_digest: str,
 
 
 def preview(*, source: str | None = None, target: str | None = None, move: bool = False,
-            interrupt: str | None = None) -> dict:
-    selection = _selection(source, target)
+            interrupt: str | None = None, batch: bool = False) -> dict:
+    require(type(batch) is bool and (not batch or (move and interrupt in {None, "forward"})),
+            "local_batch_selection_invalid")
+    selection = _selection(source, target, batch=batch)
     require(type(move) is bool and (not move or (source, target) ==
             ("fictional.txt", "nested/fictional.txt")), "local_move_selection_invalid")
     require(interrupt is None or (move and interrupt in INTERRUPT_POINTS),
             "local_interrupt_selection_invalid")
-    value = {"profile": INTERRUPT_PROFILE if interrupt else MOVE_PROFILE if move else
+    value = {"profile": "local-linux-restored-copy-batch-v1" if batch else
+             INTERRUPT_PROFILE if interrupt else MOVE_PROFILE if move else
              PLAN_PROFILE if selection is not None else PROFILE, "fixture_digest": digest({
         name: hashlib.sha256(data).hexdigest()
         for name, data in generated_fixture_files(DATA).items()}),
@@ -188,6 +191,8 @@ def preview(*, source: str | None = None, target: str | None = None, move: bool 
     if move:
         value["generated_restored_copy_move"] = True
         value["inverse_verified"] = False
+    if batch:
+        value.update(batch_verified=False, partial_batch_rollback_verified=False)
     if interrupt is not None:
         value.update(interrupt_at=interrupt, abrupt_interruption_verified=False,
                      restart_reconciliation_verified=False)
@@ -227,7 +232,8 @@ def _move_sequence(phase: Callable[..., str], anchor: str) -> None:
     phase("move-check-inverse", anchor, approval)
 
 
-def _interrupt_sequence(phase: Callable[..., str], anchor: str, point: str) -> None:
+def _interrupt_sequence(phase: Callable[..., str], anchor: str, point: str,
+                        *, batch: bool = False) -> None:
     require(point in INTERRUPT_POINTS, "local_interrupt_selection_invalid")
     approval = phase("move-review", anchor)
     if point == "inverse":
@@ -237,7 +243,8 @@ def _interrupt_sequence(phase: Callable[..., str], anchor: str, point: str) -> N
         phase("move-check-inverse", anchor, approval)
     else:
         phase("move-interrupt-" + point, anchor, approval)
-        phase("move-check-inverse" if point == "intent" else "move-check-forward", anchor, approval)
+        phase("move-check-prefix" if batch else "move-check-inverse" if point == "intent"
+              else "move-check-forward", anchor, approval)
         phase("move-inverse", anchor, approval)
         phase("move-check-inverse", anchor, approval)
     phase("move-inverse", anchor, approval)
@@ -293,7 +300,8 @@ def _controller(root: Path, binding: dict, expected_digest: str) -> None:
     selection = binding.get("plan_selection")
     move = binding.get("move_profile", False)
     interrupt = binding.get("interrupt_at")
-    scenario = preview(move=move, interrupt=interrupt, **({"source": selection["source_path"], "target": selection["target_path"]}
+    batch = selection is not None and "moves" in selection
+    scenario = preview(move=move, interrupt=interrupt, batch=batch, **({"source": selection["source_path"], "target": selection["target_path"]}
                                     if selection is not None else {}))
     require(scenario.get("selection") == selection and "plan_revision" not in binding,
             "local_plan_scenario_changed")
@@ -329,7 +337,7 @@ def _controller(root: Path, binding: dict, expected_digest: str) -> None:
             "check-restored": "L2b Linux independent restored record, exact tree and native metadata verified\n",
             "check-offline-source": "",
             "move-forward": "", "move-check-forward": "",
-            "move-inverse": "", "move-check-inverse": "",
+            "move-inverse": "", "move-check-inverse": "", "move-check-prefix": "",
         }
         if interrupt is not None:
             expected["move-interrupt-" + interrupt] = ""
@@ -385,7 +393,7 @@ def _controller(root: Path, binding: dict, expected_digest: str) -> None:
         require(mount(None, capsule_name, None, 4096 | 32 | 15, None) == 0
                 and bool(os.statvfs(REPO).f_flag & os.ST_RDONLY), "local_code_readonly_failed")
         _sequence(phase, readonly, offline, prepare_plan=prepare_plan if selection is not None else None,
-                  after_recovery=(lambda anchor: _interrupt_sequence(phase, anchor, interrupt))
+                  after_recovery=(lambda anchor: _interrupt_sequence(phase, anchor, interrupt, batch=batch))
                   if interrupt else (lambda anchor: _move_sequence(phase, anchor)) if move else None)
         require(count == (18 if move else 11 if selection is not None else 10) and not source.exists(),
                 "local_recovery_sequence_incomplete")
@@ -415,8 +423,8 @@ def _child(root: str, binding: str, expected_digest: str) -> None:
 
 def execute(expected_digest: str, *, confirmed: bool = False,
             source: str | None = None, target: str | None = None, move: bool = False,
-            interrupt: str | None = None) -> dict:
-    result = preview(source=source, target=target, move=move, interrupt=interrupt)
+            interrupt: str | None = None, batch: bool = False) -> dict:
+    result = preview(source=source, target=target, move=move, interrupt=interrupt, batch=batch)
     selection = result.get("selection")
     code_files = _code_files(selection, move)
     require(confirmed is True and expected_digest == result["scenario_digest"],
@@ -473,6 +481,17 @@ def execute(expected_digest: str, *, confirmed: bool = False,
                     require(False, code if re.fullmatch(r"local_[a-z0-9_-]{1,100}", code)
                             else "local_native_recovery_unconfirmed")
             require(_capsule_digest(capsule, code_files) == result["code_digest"], "local_code_capsule_changed")
+        if batch:
+            return {**result, "status": "verified_generated_batch_rollback" if interrupt else
+                    "verified_generated_batch_inverse", "recovery_verified": True,
+                    "independent_recovery_worker_observation_verified": True,
+                    "source_offline_restoration_verified": True, "plan_bound": True,
+                    "move_verified": not interrupt, "inverse_verified": True,
+                    "batch_verified": not interrupt, "partial_batch_rollback_verified": bool(interrupt),
+                    **({"abrupt_interruption_verified": True,
+                        "restart_reconciliation_verified": True} if interrupt else {}),
+                    "blockers": ["local_batch_other_cases_unverified",
+                                 "local_general_execution_unverified"]}
         if interrupt is not None:
             return {**result, "status": "verified_generated_interruption", "recovery_verified": True,
                     "independent_recovery_worker_observation_verified": True,
@@ -507,15 +526,17 @@ def main() -> int:
                         help="Separate fixed generated-only move and inverse on restored copy")
     parser.add_argument("--interrupt-at", choices=INTERRUPT_POINTS,
                         help="Separate generated-only worker SIGKILL and inverse reconciliation")
+    parser.add_argument("--batch-restored-copy", action="store_true",
+                        help="Fixed two-move generated plan; requires --move-restored-copy")
     args = parser.parse_args()
     try:
         if args.confirm or args.scenario_digest is not None:
             result = execute(args.scenario_digest, confirmed=args.confirm,
                              source=args.plan_source, target=args.plan_target, move=args.move_restored_copy,
-                             interrupt=args.interrupt_at)
+                             interrupt=args.interrupt_at, batch=args.batch_restored_copy)
         else:
             result = preview(source=args.plan_source, target=args.plan_target, move=args.move_restored_copy,
-                             interrupt=args.interrupt_at)
+                             interrupt=args.interrupt_at, batch=args.batch_restored_copy)
         print(json.dumps(result, sort_keys=True))
         return 1 if result["status"] == "blocked" else 0
     except (OSError, ValueError, RuntimeError):
