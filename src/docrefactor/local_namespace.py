@@ -68,6 +68,7 @@ print("namespace-probe-ok")
 CONTROLLER = r'''
 import ctypes, json, os, resource, subprocess, sys
 
+print("namespace-controller-started", flush=True)
 path, raw, worker, trace_config = sys.argv[1:]
 trace = json.loads(trace_config)
 expected = json.loads(raw)
@@ -83,6 +84,7 @@ source = os.path.dirname(path)
 info = os.lstat(source)
 if [info.st_dev, info.st_ino] != expected["directory"]:
     raise RuntimeError("fixture_directory_changed")
+print("namespace-controller-checked", flush=True)
 mount = ctypes.CDLL(None, use_errno=True).mount
 mount.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p,
                   ctypes.c_ulong, ctypes.c_void_p]
@@ -92,6 +94,7 @@ name = os.fsencode(source)
 # Mount propagation is private and the namespace is destroyed when the child exits.
 if mount(name, name, None, 4096, None) or mount(None, name, None, 4096 | 32 | 15, None):
     raise OSError(ctypes.get_errno(), "fixture_bind_mount_failed")
+print("namespace-mount-checked", flush=True)
 drop = ["/usr/bin/setpriv", "--bounding-set=-all", "--inh-caps=-all",
         "--ambient-caps=-all", "--no-new-privs"]
 argv = [sys.executable, "-I", "-S", "-c", worker, path, raw]
@@ -104,6 +107,7 @@ else:
     prefix = drop + ["/usr/bin/strace", *trace["flags"], "-o"]
     subprocess.run(prefix + [trace["control_file"], sys.executable,
                    "-I", "-S", "-c", trace["control"]], check=True, timeout=8)
+    print("namespace-calibration-completed", flush=True)
     subprocess.run(prefix + [trace["worker_file"], *argv], check=True, timeout=8)
 '''
 
@@ -132,13 +136,39 @@ def _unprivileged() -> bool:
         return False
 
 
-def _probe(*, trace: bool = False) -> bool:
+def _probe_transcript(trace: bool) -> tuple[bytes, ...]:
+    return (b"namespace-controller-started", b"namespace-controller-checked",
+            b"namespace-mount-checked",
+            *((b"namespace-calibration-completed",) if trace else ()),
+            b"namespace-probe-ok")
+
+
+def _probe_failure(output: bytes, *, trace: bool) -> str:
+    """Classify only the exact fixed transcript prefix, never external stderr."""
+    lines = tuple(output.splitlines())
+    expected = _probe_transcript(trace)
+    if output != b"".join(line + b"\n" for line in lines) or lines != expected[:len(lines)]:
+        return "namespace_probe_transcript_invalid"
+    reasons = ["namespace_controller_launch_unconfirmed", "namespace_controller_checks_unconfirmed",
+               "namespace_readonly_mount_unconfirmed"]
+    if trace:
+        reasons.append("namespace_trace_calibration_unconfirmed")
+    reasons.extend(("namespace_worker_checks_unconfirmed", "namespace_probe_exit_unconfirmed"))
+    return reasons[len(lines)]
+
+
+def _probe(*, trace: bool = False, diagnostics: list[str] | None = None) -> bool:
     """Observe a real disposable namespace, not a configurable worker."""
+    def failed(code: str) -> bool:
+        if diagnostics is not None:
+            diagnostics.append(code)
+        return False
+
     parent = Path("/tmp")
     try:
         info = parent.lstat()
         if not (stat.S_ISDIR(info.st_mode) and info.st_uid == 0 and info.st_mode & stat.S_ISVTX):
-            return False
+            return failed("namespace_scratch_parent_invalid")
         with tempfile.TemporaryDirectory(prefix="docrefactor-local-probe-", dir=parent) as scratch:
             source = Path(scratch) / "source"
             source.mkdir(mode=0o700)
@@ -184,22 +214,26 @@ def _probe(*, trace: bool = False) -> bool:
                     except ProcessLookupError:
                         pass
                     process.communicate()
-                    return False
-            if not (process.returncode == 0 and output == b"namespace-probe-ok\n"
-                    and os.path.samestat(path.stat(), file_info) and path.read_bytes() == DATA
+                    return failed("namespace_probe_timeout")
+            expected_output = b"".join(line + b"\n" for line in _probe_transcript(trace))
+            if process.returncode != 0 or output != expected_output:
+                return failed(_probe_failure(output, trace=trace))
+            if not (os.path.samestat(path.stat(), file_info) and path.read_bytes() == DATA
                     and not (os.statvfs(source).f_flag & os.ST_RDONLY)):
-                return False
+                return failed("namespace_parent_fixture_unconfirmed")
             if trace:
                 prefix = [sys.executable, "-I", "-S", "-c"]
-                return (local_observation.verify_trace(
+                verified = (local_observation.verify_trace(
                     local_observation.read_trace(*traces["control"]),
                     prefix + [local_observation.CONTROL], calibration=True)
                     and local_observation.verify_trace(
                         local_observation.read_trace(*traces["worker"]),
                         prefix + [WORKER, str(path), raw]))
+                if not verified:
+                    return failed("namespace_trace_evidence_unconfirmed")
             return True
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
-        return False
+        return failed("namespace_probe_io_unconfirmed")
 
 
 def check() -> dict[str, object]:
@@ -224,7 +258,7 @@ def check() -> dict[str, object]:
             blockers.append("non_elevated_linux_required")
         elif not all(_trusted_tool(path) for path in TOOLS):
             blockers.append("namespace_tools_unavailable")
-        elif not _probe():
+        elif not _probe(diagnostics=blockers):
             blockers.append("namespace_witness_unconfirmed")
         else:
             for field in ("namespace_witness_verified", "readonly_write_open_denied",
@@ -233,7 +267,7 @@ def check() -> dict[str, object]:
                 result[field] = True
             result["status"] = "partial"
             if result["trace_tool_available"]:
-                if _probe(trace=True):
+                if _probe(trace=True, diagnostics=blockers):
                     result["namespace_worker_trace_verified"] = True
                     result["namespace_trace_calibrated"] = True
                 else:
