@@ -141,6 +141,23 @@ class LocalGeneratedRecoveryTests(unittest.TestCase):
                                  lambda: events.append("offline"), planned=True)
         self.assertEqual(events, ["prepare", "readonly", "prepare-plan"])
 
+        events.clear()
+
+        def completed(command, *args):
+            events.append((command, *args))
+            return {"prepare-plan": "d" * 64, "preview": "a" * 64,
+                    "backup": "b" * 64, "restore-preview": "c" * 64}.get(command, "")
+
+        controller._sequence(completed, lambda: events.append(("readonly",)),
+                             lambda: events.append(("offline",)), planned=True)
+        self.assertEqual(events, [
+            ("prepare",), ("readonly",), ("prepare-plan",), ("preview",),
+            ("backup", "a" * 64), ("verify-backup", "b" * 64), ("offline",),
+            ("verify-backup", "b" * 64), ("restore-preview", "b" * 64),
+            ("restore", "b" * 64, "c" * 64), ("check-restored", "b" * 64, "c" * 64),
+            ("check-offline-source",), ("verify-backup", "b" * 64),
+        ])
+
     @unittest.skipUnless(sys.platform == "linux", "Linux isolated source closure only")
     def test_plan_capsule_runs_real_planning_and_offline_recheck(self) -> None:
         source, target = "fictional.txt", "nested/fictional.txt"
