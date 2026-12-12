@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
@@ -30,6 +31,24 @@ class LocalGeneratedRecoveryTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "local_exact_scenario_confirmation_required"):
                     controller.execute(expected, confirmed=confirmed)
             check.assert_not_called()
+
+    def test_code_revision_windows_cross_api_birthtime(self) -> None:
+        fields = dict(st_dev=1, st_ino=2, st_mode=0o100644, st_nlink=1,
+                      st_size=3, st_mtime_ns=4, st_birthtime_ns=5)
+        path = SimpleNamespace(**fields, st_ctime_ns=5)
+        handle = SimpleNamespace(**fields, st_ctime_ns=6)
+        changed = SimpleNamespace(**fields, st_ctime_ns=7)
+        with patch.object(controller.sys, "platform", "win32"):
+            self.assertEqual(controller._code_revision(path, cross_api=True),
+                             controller._code_revision(handle, cross_api=True))
+            self.assertNotEqual(controller._code_revision(handle), controller._code_revision(changed))
+            self.assertNotEqual(controller._code_revision(path), controller._code_revision(handle))
+            replacement = SimpleNamespace(**{**fields, "st_ino": 8}, st_ctime_ns=6)
+            self.assertNotEqual(controller._code_revision(path, cross_api=True),
+                                controller._code_revision(replacement, cross_api=True))
+        with patch.object(controller.sys, "platform", "linux"):
+            self.assertNotEqual(controller._code_revision(path, cross_api=True),
+                                controller._code_revision(handle, cross_api=True))
 
     def test_exact_capsule_rejects_extra_cached_or_changed_code(self) -> None:
         expected = controller.preview()["code_digest"]
