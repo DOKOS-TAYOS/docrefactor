@@ -72,6 +72,63 @@ class VersionTests(unittest.TestCase):
         self.assertGreater(updated["designation"]["id"], approved["designation"]["id"])
         self.assertEqual(self.old.read_text(), "approved old version")
 
+    def test_blocked_version_retirement_revision_and_staleness(self) -> None:
+        from docrefactor import plans
+
+        family = candidates(self.cfg, self.first)
+        approved = designate(self.cfg, self.first, self.first, family["approval_digest"], confirmed=True)
+        binding = {"keep_item_id": self.first, "designation_id": approved["designation"]["id"],
+                   "family_digest": approved["family_digest"]}
+        inputs = {"expected_scope": self.cfg.scope_digest, "scan_id": self.scan_id,
+                  "manual_moves": [self.second + "=empty/design_v2_final.txt"]}
+        with patch("docrefactor.versions.verified_open") as reader:
+            ordinary = plans.preview(self.cfg, [], **inputs)
+            proposal = plans.preview(self.cfg, [], **inputs, version_retirement=binding)
+            self.assertNotEqual(proposal["revision_digest"], ordinary["revision_digest"])
+            self.assertNotIn("version_retirement", ordinary)
+            self.assertEqual(proposal["version_retirement"]["keep_path"], "engineering/project-a/design_v1.txt")
+            for flag in ("archive_authorized", "lineage_verified", "content_verified"):
+                self.assertIs(proposal["version_retirement"][flag], False)
+            self.assertFalse(proposal["execution_authorized"])
+            with self.assertRaisesRegex(AuditError, "stale_plan_revision_preview"):
+                plans.save(self.cfg, [], proposal["revision_digest"], confirmed=True, **inputs)
+            with self.assertRaisesRegex(AuditError, "explicit_plan_draft_confirmation_required"):
+                plans.save(self.cfg, [], proposal["revision_digest"], **inputs, version_retirement=binding)
+            saved = plans.save(self.cfg, [], proposal["revision_digest"], confirmed=True,
+                               **inputs, version_retirement=binding)
+            self.assertEqual(plans.current(self.cfg)["revision"], saved)
+            reader.assert_not_called()
+        self.assertEqual(self.old.read_text(), "approved old version")
+        self.assertEqual(self.new.read_text(), "new draft")
+        self.assertFalse((self.workspace / "copy/empty/design_v2_final.txt").exists())
+        designate(self.cfg, self.first, self.second, approved["approval_digest"], confirmed=True)
+        current = plans.current(self.cfg)
+        self.assertEqual(current["status"], "stale")
+        self.assertIsNone(current["revision"])
+        with self.assertRaisesRegex(AuditError, "stale_plan_revision"):
+            plans.tree(self.cfg, saved["revision_digest"])
+
+    def test_retirement_rejects_nonmembers_keep_and_same_parent(self) -> None:
+        from docrefactor import plans
+
+        family = candidates(self.cfg, self.first)
+        approved = designate(self.cfg, self.first, self.first, family["approval_digest"], confirmed=True)
+        binding = {"keep_item_id": self.first, "designation_id": approved["designation"]["id"],
+                   "family_digest": approved["family_digest"]}
+        inputs = {"expected_scope": self.cfg.scope_digest, "scan_id": self.scan_id}
+        for move in (self.first + "=empty/design_v1.txt",
+                     self.find("design 2026.txt") + "=empty/design 2026.txt",
+                     self.second + "=engineering/project-a/design_v3.txt"):
+            with self.subTest(move=move), self.assertRaisesRegex(AuditError, "invalid_version_retirement_selection"):
+                plans.preview(self.cfg, [], **inputs, manual_moves=[move], version_retirement=binding)
+        with self.assertRaisesRegex(AuditError, "invalid_version_retirement_binding"):
+            plans.preview(self.cfg, [], **inputs, manual_moves=[self.second + "=empty/design_v2_final.txt"],
+                          excluded_item_ids=[self.second], version_retirement=binding)
+        with self.assertRaisesRegex(AuditError, "stale_version_retirement_designation"):
+            plans.preview(self.cfg, [], **inputs, manual_moves=[self.second + "=empty/design_v2_final.txt"],
+                          version_retirement={**binding, "family_digest": "0" * 64})
+        self.assertEqual(plans.current(self.cfg)["status"], "not_configured")
+
     def test_outside_selection_and_changed_metadata_block(self) -> None:
         result = candidates(self.cfg, self.first)
         with self.assertRaisesRegex(AuditError, "selection_outside"):
