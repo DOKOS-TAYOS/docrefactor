@@ -44,6 +44,29 @@ class LocalRehearsalTests(unittest.TestCase):
         self.assertEqual(events[-1]["phase"], "restored")
         return [event["phase"] for event in events]
 
+    def test_generated_selection_is_bound_to_saved_draft(self):
+        from docrefactor.demo import initialize
+        from docrefactor import plans
+
+        initialize(self.workspace, synthetic=True)
+        config = load_config(self.workspace / "docrefactor.toml")
+        pair = ("engineering/project-a/report-copy.txt", "administration/reviewed-copy.txt")
+        saved = rehearsal._save_selected_fixture_plan(config, pair)
+        self.assertEqual(rehearsal._selected_fixture_plan(config, pair), saved)
+        self.assertEqual(len(plans._selected(saved)), 1)
+        self.assertTrue(saved["excluded_item_ids"])
+        self.assertFalse(saved["execution_authorized"])
+        self.assertEqual(plans._selected(saved)[0]["target_path"], pair[1])
+        with self.assertRaisesRegex(AuditError, "replica_plan_changed"):
+            rehearsal._selected_fixture_plan(config, (rehearsal.OLD, rehearsal.NEW))
+        for bad in ((pair[0], "../escape.txt"), (pair[0], "administration/registro.txt"),
+                    ("unknown.txt", pair[1]), (pair[0], "missing/file.txt"),
+                    (pair[0], "administration/record.md")):
+            with self.subTest(bad=bad):
+                with self.assertRaisesRegex(AuditError, "invalid_generated_selection"):
+                    rehearsal._validate_fixture_selection(bad)
+        self.assertFalse((self.workspace / "copy" / pair[1]).exists())
+
     def test_exact_preview_and_full_move_rollback(self):
         preview = rehearsal.preview(self.workspace)
         self.assertFalse(self.workspace.exists())

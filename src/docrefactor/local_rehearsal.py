@@ -20,7 +20,7 @@ from .demo import CONFIG, FIXTURE, initialize
 from .duplicates import fingerprint
 from .permissions import native_observation
 from .inventory import scan
-from .placement import _digest
+from .placement import BASE_BLOCKERS, _digest, _key, _portable
 
 OLD = "engineering/project-a/notes.md"
 NEW = "empty/notes.md"
@@ -167,13 +167,15 @@ def _directory_identities(root: Path) -> dict[str, tuple]:
     return {path: _directory_identity(root / path) for path in _fixture_directories()}
 
 
-def _tree(root: Path, *, moved: bool = False, both: bool = False) -> dict[str, tuple]:
+def _tree(root: Path, *, moved: bool = False, both: bool = False,
+          selection: tuple[str, str] = (OLD, NEW)) -> dict[str, tuple]:
     """Verify exact generated tree, including the transitional two-name state."""
+    old_path, new_path = _validate_fixture_selection(selection)
     files = {path: value.encode("utf-8") for path, value in FIXTURE.items()}
     if both:
-        files[NEW] = files[OLD]
+        files[new_path] = files[old_path]
     elif moved:
-        files[NEW] = files.pop(OLD)
+        files[new_path] = files.pop(old_path)
     directories = _fixture_directories()
     for directory in directories:
         parent = root / directory
@@ -182,7 +184,7 @@ def _tree(root: Path, *, moved: bool = False, both: bool = False) -> dict[str, t
                     if Path(path).parent.as_posix() == directory}
         if {child.name for child in parent.iterdir()} != children:
             raise AuditError("rehearsal_tree_conflict")
-    return {path: _identity(_file(root / path, data, links=2 if both and path in {OLD, NEW} else 1))
+    return {path: _identity(_file(root / path, data, links=2 if both and path in {old_path, new_path} else 1))
             for path, data in files.items()}
 
 
@@ -224,33 +226,33 @@ def _require_security(original: Path, target: Path, expected: dict[str, str]) ->
 
 
 def _link(source: Path, destination: Path, identity: tuple, *,
-          original: Path, target: Path, security: dict[str, str]) -> None:
+          original: Path, target: Path, security: dict[str, str], data: bytes = DATA) -> None:
     _require_security(original, target, security)
-    _file(source, DATA, identity)
+    _file(source, data, identity)
     if _exists(destination):
         raise AuditError("rehearsal_target_exists")
     # Same-volume hard link creates a name without replacing an existing
     # destination. The source name is removed only after both are verified.
     os.link(source, destination, follow_symlinks=False)
-    _file(source, DATA, identity, links=2)
-    _file(destination, DATA, identity, links=2)
+    _file(source, data, identity, links=2)
+    _file(destination, data, identity, links=2)
     _require_security(original, target, security)
 
 
 def _remove_alias(removed: Path, retained: Path, identity: tuple, *,
-                  original: Path, target: Path, security: dict[str, str]) -> None:
+                  original: Path, target: Path, security: dict[str, str], data: bytes = DATA) -> None:
     _require_security(original, target, security)
-    _file(removed, DATA, identity, links=2)
-    _file(retained, DATA, identity, links=2)
+    _file(removed, data, identity, links=2)
+    _file(retained, data, identity, links=2)
     removed.unlink()
-    _file(retained, DATA, identity)
+    _file(retained, data, identity)
     if _exists(removed):
         raise AuditError("rehearsal_name_conflict")
     _require_security(original, target, security)
 
 
 def _restore(original: Path, target: Path, identity: tuple, journal: TextIO,
-             security: dict[str, str]) -> None:
+             security: dict[str, str], data: bytes = DATA) -> None:
     # Reconcile the actual pair before retrying. Unknown or changed files
     # are never overwritten, deleted, or replaced from backup.
     old, new = _exists(original), _exists(target)
@@ -258,26 +260,103 @@ def _restore(original: Path, target: Path, identity: tuple, journal: TextIO,
     if not count:
         raise AuditError("rehearsal_recovery_conflict")
     if old:
-        _file(original, DATA, identity, links=count)
+        _file(original, data, identity, links=count)
     if new:
-        _file(target, DATA, identity, links=count)
+        _file(target, data, identity, links=count)
     _require_security(original, target, security)
     _event(journal, "rollback_intent", original_exists=old, target_exists=new)
     _checkpoint("rollback_intent")
     if not old:
-        _link(target, original, identity, original=original, target=target, security=security)
+        _link(target, original, identity, original=original, target=target, security=security, data=data)
         _checkpoint("rollback_linked_unrecorded")
         _event(journal, "rollback_linked")
         _checkpoint("rollback_linked")
     if new:
-        _remove_alias(target, original, identity, original=original, target=target, security=security)
+        _remove_alias(target, original, identity, original=original, target=target, security=security, data=data)
         _checkpoint("rollback_target_removed_unrecorded")
         _event(journal, "rollback_target_removed")
         _checkpoint("rollback_target_removed")
-    _file(original, DATA, identity)
+    _file(original, data, identity)
     if _exists(target):
         raise AuditError("rehearsal_recovery_conflict")
     _require_security(original, target, security)
+
+
+def _validate_fixture_selection(selection: tuple[str, str]) -> tuple[str, str]:
+    """Only exact generated files and existing, non-root fixture directories."""
+    if type(selection) is not tuple or len(selection) != 2:
+        raise AuditError("invalid_generated_selection")
+    source, target = selection
+    if (type(source) is not str or source not in FIXTURE
+            or type(target) is not str or not _portable(target, 8)
+            or Path(target).parent.as_posix() not in _fixture_directories() - {"."}
+            or Path(source).suffix != Path(target).suffix
+            or _key(target) in {_key(path) for path in (*FIXTURE, *_fixture_directories())}):
+        raise AuditError("invalid_generated_selection")
+    return source, target
+
+
+def _hosted_selection() -> tuple[str, str]:
+    """Controller-only test choice; workers additionally bind the saved plan."""
+    profile = os.environ.get("DOCREFACTOR_L3_SELECTION", "fixed")
+    if profile == "fixed":
+        return OLD, NEW
+    if profile == "alternate":
+        return "engineering/project-a/report-copy.txt", "administration/reviewed-copy.txt"
+    raise AuditError("invalid_generated_selection_profile")
+
+
+def _selected_fixture_plan(config: Config, expected: tuple[str, str]) -> dict:
+    """Reconstruct the current immutable draft; never trust caller/journal paths."""
+    source, target = _validate_fixture_selection(expected)
+    current = plans.current(config)
+    saved = current.get("revision")
+    if (current.get("status") != "current_blocked" or type(saved) is not dict
+            or saved.get("execution_authorized") is not False
+            or saved.get("plan_approved") is not False
+            or saved.get("source_writes") is not False
+            or saved["validation"]["actionable_count"] != 0
+            or saved["validation"]["selected_count"] != 1):
+        raise AuditError("replica_plan_changed")
+    selected = plans._selected(saved)
+    if (len(selected) != 1
+            or (selected[0]["source_path"], selected[0]["target_path"]) != (source, target)
+            or selected[0]["status"] != "blocked"
+            or set(selected[0]["blockers"]) != set(BASE_BLOCKERS)):
+        raise AuditError("replica_plan_changed")
+    return saved
+
+
+def _save_selected_fixture_plan(config: Config, selection: tuple[str, str]) -> dict:
+    """Build and save the exact one-file draft on a freshly generated replica."""
+    source, target = _validate_fixture_selection(selection)
+    if selection == (OLD, NEW):
+        return _save_fixed_plan(config)
+    scan_id = scan(config)["scan_id"]
+    rules = [Path(source).suffix.casefold() + "=notes"]
+    tax = taxonomy.preview_revision(config, rules, [])
+    approved = taxonomy.approve_revision(config, rules, [], tax["approval_digest"],
+                                         confirmed=True)["revision"]
+    targets = ["notes=empty"]
+    binding = {"expected_scope": config.scope_digest, "scan_id": scan_id,
+               "revision_id": approved["id"]}
+    initial = plans.preview(config, targets, **binding)
+    candidates = initial["placement"]["candidates"]
+    selected = [item for item in candidates if item["source_path"] == source]
+    if len(selected) != 1:
+        raise AuditError("replica_plan_changed")
+    item = selected[0]["item_id"]
+    excluded = [candidate["item_id"] for candidate in candidates if candidate["item_id"] != item]
+    folder, name = Path(target).parent.as_posix(), Path(target).name
+    edits = {"excluded_item_ids": excluded,
+             "destinations": [item + "=" + folder] if folder != "empty" else [],
+             "renames": [item + "=" + name] if name != Path(source).name else []}
+    proposal = plans.preview(config, targets, **binding, **edits)
+    saved = plans.save(config, targets, proposal["revision_digest"], confirmed=True,
+                       **binding, **edits)
+    if _selected_fixture_plan(config, selection) != saved:
+        raise AuditError("replica_plan_changed")
+    return saved
 
 
 def _save_fixed_plan(config: Config) -> dict:

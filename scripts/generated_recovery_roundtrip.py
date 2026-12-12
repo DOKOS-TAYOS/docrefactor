@@ -23,7 +23,7 @@ from unittest.mock import patch
 from docrefactor import local_rehearsal as rehearsal, plans
 from docrefactor.core import AuditError, Config
 from docrefactor.demo import FIXTURE
-from docrefactor.local_rehearsal import OLD, NEW, _save_fixed_plan
+from docrefactor.local_rehearsal import _hosted_selection, _save_selected_fixture_plan
 from docrefactor.generated_recovery import (
     BINDINGS, PHASE_SECONDS, GeneratedEntry, GeneratedManifest, build_manifest,
     check_manifest_binding, directory_identity_digest, observe_source_handle,
@@ -294,20 +294,20 @@ def replica_config(workspace: int) -> Config:
     return Config((root / "source",), root / "planning", 8, 64)
 
 
-def replica_plan_binding(workspace: int) -> tuple[str, str]:
+def replica_plan(workspace: int) -> tuple[str, str, tuple[str, str]]:
     config = replica_config(workspace)
-    current = plans.current(config)
-    saved = current.get("revision")
-    require(current.get("status") == "current_blocked" and type(saved) is dict
-            and saved.get("execution_authorized") is False
-            and saved["validation"]["actionable_count"] == 0
-            and not saved["excluded_item_ids"]
-            and len(saved["placement"]["candidates"]) == 1,
-            "replica_plan_changed")
-    candidate = saved["placement"]["candidates"][0]
-    require(candidate["source_path"] == OLD and candidate["target_path"] == NEW,
-            "replica_plan_changed")
-    return config.scope_digest, saved["revision_digest"]
+    saved = rehearsal._selected_fixture_plan(config, _hosted_selection())
+    item = plans._selected(saved)[0]
+    return config.scope_digest, saved["revision_digest"], (item["source_path"], item["target_path"])
+
+
+def replica_plan_binding(workspace: int) -> tuple[str, str]:
+    scope, revision, _ = replica_plan(workspace)
+    return scope, revision
+
+
+def replica_selection(workspace: int) -> tuple[str, str]:
+    return replica_plan(workspace)[2]
 
 
 def prepare_replica_plan(workspace: int) -> None:
@@ -320,10 +320,10 @@ def prepare_replica_plan(workspace: int) -> None:
         for path, (data, meta) in fixture().items():
             assert_native(handles[path], data, meta)
         private_dir(stack, workspace, "planning", create=True)
-    saved = _save_fixed_plan(replica_config(workspace))
+    saved = _save_selected_fixture_plan(replica_config(workspace), _hosted_selection())
     require(replica_plan_binding(workspace)[1] == saved["revision_digest"],
             "replica_plan_changed")
-    print("L3 Linux fixed blocked plan saved for exact read-only generated replica")
+    print("L3 Linux blocked plan saved for exact read-only generated replica")
 
 
 def source_context(stack: ExitStack, workspace: int, *,
@@ -749,7 +749,7 @@ def operation_binding(workspace: int, anchor: str, *, readonly: bool = False,
     require(l3_profile(), "replica_profile_required")
     root = Path(os.readlink(f"/proc/self/fd/{workspace}"))
     config = replica_config(workspace)
-    scope, revision = replica_plan_binding(workspace)
+    scope, revision, (old_path, new_path) = replica_plan(workspace)
     require(set(os.listdir(workspace)) <= {"source", "planning", "backup", "restore",
                                            OPERATION_JOURNAL}, "replica_workspace_changed")
     with ExitStack() as stack:
@@ -768,13 +768,14 @@ def operation_binding(workspace: int, anchor: str, *, readonly: bool = False,
             _, current = source_context(stack, workspace)
             require(current == manifest, "replica_recovery_binding_changed")
         replica = config.roots[0]
-        old, new = rehearsal._exists(replica / OLD), rehearsal._exists(replica / NEW)
+        old, new = rehearsal._exists(replica / old_path), rehearsal._exists(replica / new_path)
         require((old or new) and (not initial or (old and not new)), "operation_name_conflict")
-        baseline = rehearsal._tree(replica, moved=not old, both=old and new)
+        baseline = rehearsal._tree(replica, moved=not old, both=old and new,
+                                   selection=(old_path, new_path))
         if new:
-            moved = baseline.pop(NEW)
-            require(not old or baseline[OLD] == moved, "operation_alias_conflict")
-            baseline[OLD] = moved
+            moved = baseline.pop(new_path)
+            require(not old or baseline[old_path] == moved, "operation_alias_conflict")
+            baseline[old_path] = moved
         dirs = {}
         for relative in sorted(rehearsal._fixture_directories()):
             fd = source if relative == "." else walk_parent(stack, source, relative + "/_fixed_leaf")
@@ -788,14 +789,14 @@ def operation_binding(workspace: int, anchor: str, *, readonly: bool = False,
         require(set(entries) == set(FIXTURE), "operation_fixture_selection_changed")
         restored_root = private_dir(stack, workspace, "restore")
         for path, (data, meta) in fixture().items():
-            live = NEW if path == OLD and not old else path
+            live = new_path if path == old_path and not old else path
             parent = walk_parent(stack, source, live)
             name = live.split("/")[-1]
             fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC,
                          dir_fd=parent)
             stack.callback(os.close, fd)
             info = os.fstat(fd)
-            links = 2 if path == OLD and old and new else 1
+            links = 2 if path == old_path and old and new else 1
             require(stat.S_ISREG(info.st_mode) and info.st_nlink == links
                     and rehearsal._identity(info) == baseline[path]
                     and _mount_id(fd) == _mount_id(source)
@@ -805,7 +806,7 @@ def operation_binding(workspace: int, anchor: str, *, readonly: bool = False,
                     and not (_file_flags(fd) & ~_EXTENTS)
                     and not os.listxattr(fd) and meta.access_acl is None
                     and matches_data(fd, data), "operation_native_file_changed")
-            if initial or path != OLD:
+            if initial or path != old_path:
                 require(source_revision_digest(info) == entries[path].source_revision,
                         "operation_source_revision_changed")
             restored = pinned_file(stack, walk_parent(stack, restored_root, path), path.split("/")[-1])
@@ -814,28 +815,29 @@ def operation_binding(workspace: int, anchor: str, *, readonly: bool = False,
                     "operation_recovery_alias")
             require(rehearsal._identity(os.fstat(fd)) == baseline[path],
                     "operation_native_file_changed")
-        for path in (OLD, NEW):
+        for path in (old_path, new_path):
             parent = walk_parent(stack, source, path)
             # Effective create/remove/traverse observations for both directions;
             # private owned directories, no sticky/ACL/immutable/append flags.
             if not readonly:
                 require(os.access(".", os.W_OK | os.X_OK, dir_fd=parent, effective_ids=True),
                         "operation_parent_rights_unconfirmed")
-            if (path == OLD and old) or (path == NEW and new):
+            if (path == old_path and old) or (path == new_path and new):
                 require(os.access(path.split("/")[-1], os.R_OK, dir_fd=parent,
                                   effective_ids=True, follow_symlinks=False),
                         "operation_read_rights_unconfirmed")
-        security = rehearsal._security_state(replica / OLD, replica / NEW)
-        require(rehearsal._tree(replica, moved=not old, both=old and new)
-                == ({**baseline, NEW: baseline[OLD]} if old and new else
-                    ({p: value for p, value in {**baseline, NEW: baseline[OLD]}.items()
-                      if p != OLD} if new else baseline)), "operation_tree_changed")
+        security = rehearsal._security_state(replica / old_path, replica / new_path)
+        require(rehearsal._tree(replica, moved=not old, both=old and new,
+                                   selection=(old_path, new_path))
+                == ({**baseline, new_path: baseline[old_path]} if old and new else
+                    ({p: value for p, value in {**baseline, new_path: baseline[old_path]}.items()
+                      if p != old_path} if new else baseline)), "operation_tree_changed")
         return {
             "version": 1, "profile": "fixed-linux-replica-move-inverse",
             "workspace": identity(workspace), "principal": principal(),
             "scope": scope, "plan_revision": revision, "manifest": manifest.digest,
             "backup_anchor": anchor, "restore_approval": approved_restore,
-            "source": OLD, "target": NEW, "fixture": digest(FIXTURE),
+            "source": old_path, "target": new_path, "fixture": digest(FIXTURE),
             "baseline": {path: list(value) for path, value in baseline.items()},
             "directories": dirs, "security": security,
         }, (old, new)
@@ -863,7 +865,9 @@ def replica_operation(workspace: int, anchor: str, approval: str, *,
             and (interrupt != "inverse-linked" or recover), "operation_interrupt_invalid")
     root = Path(os.readlink(f"/proc/self/fd/{workspace}"))
     journal_path = root / OPERATION_JOURNAL
-    original, target = root / "source" / OLD, root / "source" / NEW
+    old_path, new_path = replica_selection(workspace)
+    data = FIXTURE[old_path].encode("utf-8")
+    original, target = root / "source" / old_path, root / "source" / new_path
 
     def stop_after_link(phase: str) -> None:
         if interrupt == "inverse-linked" and phase == "rollback_linked_unrecorded":
@@ -890,14 +894,14 @@ def replica_operation(workspace: int, anchor: str, approval: str, *,
             binding, _ = require_operation_state(workspace, anchor, approval, (True, False), initial=True)
             rehearsal._event(journal, "intent", binding=binding, intent_digest=approval)
             os.fsync(workspace)
-        inode = tuple(binding["baseline"][OLD])
+        inode = tuple(binding["baseline"][old_path])
         security = binding["security"]
         if not recover:
             require_operation_state(workspace, anchor, approval, (True, False), initial=True)
-            rehearsal._link(original, target, inode, original=original, target=target, security=security)
+            rehearsal._link(original, target, inode, original=original, target=target, security=security, data=data)
             require_operation_state(workspace, anchor, approval, (True, True))
             rehearsal._event(journal, "destination_linked")
-            rehearsal._remove_alias(original, target, inode, original=original, target=target, security=security)
+            rehearsal._remove_alias(original, target, inode, original=original, target=target, security=security, data=data)
             if interrupt == "source-removed":
                 os.kill(os.getpid(), signal.SIGKILL)
             require_operation_state(workspace, anchor, approval, (False, True))
@@ -908,7 +912,7 @@ def replica_operation(workspace: int, anchor: str, approval: str, *,
         # Reuse the existing inverse and journal checkpoints. A conflict or
         # abrupt exit retains both the recovery copy and journal; no forward replay.
         with patch.object(rehearsal, "_checkpoint", side_effect=stop_after_link):
-            rehearsal._restore(original, target, inode, journal, security)
+            rehearsal._restore(original, target, inode, journal, security, data=data)
         require_operation_state(workspace, anchor, approval, (True, False))
         rehearsal._event(journal, "restored", interrupted=recover, move_verified=not recover)
     print("L3 Linux exact replica inverse and native recovery independently reverified")
