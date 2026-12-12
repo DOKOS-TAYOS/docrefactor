@@ -81,11 +81,12 @@ class LocalGeneratedRecoveryTests(unittest.TestCase):
         preview = controller.preview()
         with patch.object(controller.namespace, "check", return_value={
             "namespace_witness_verified": True, "namespace_trace_calibrated": False,
-            "namespace_worker_trace_verified": False,
+            "namespace_worker_trace_verified": False, "blockers": ["trace_tool_unavailable"],
         }), patch.object(controller.tempfile, "TemporaryDirectory") as scratch:
             result = controller.execute(preview["scenario_digest"], confirmed=True)
         scratch.assert_not_called()
         self.assertEqual(result["status"], "blocked")
+        self.assertEqual(result["namespace_blockers"], ["trace_tool_unavailable"])
         self.assertFalse(result["recovery_verified"])
         self.assertFalse(result["execution_authorized"])
         self.assertFalse(result["synthetic_fixture_writes"])
