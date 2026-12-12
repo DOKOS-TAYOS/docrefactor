@@ -23,7 +23,8 @@ from typing import Callable
 # Fixed trusted checkout, not a configurable plugin/import path.
 REPO = Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "scripts" / "local_generated_recovery.py"
-sys.path.insert(0, str(REPO / "src"))
+if __name__ in {"__main__", "local_generated_controller"}:
+    sys.path.insert(0, str(REPO / "src"))
 from docrefactor import local_namespace as namespace, local_observation as observation
 from docrefactor.generated_recovery_record import digest, generated_fixture_files
 
