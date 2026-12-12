@@ -455,6 +455,42 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(json.loads(self.request("/api/plans/current")[2])["revision"], saved)
         self.assertFalse((self.workspace / "copy/empty/notes.md").exists())
 
+    def test_version_retirement_api_binding(self) -> None:
+        from docrefactor.versions import candidates, designate
+        from docrefactor.query import page
+
+        folder = self.workspace / "copy/engineering/project-a"
+        (folder / "revision_v1.txt").write_text("fictional approved version", encoding="utf-8")
+        (folder / "revision_v2.txt").write_text("fictional later draft", encoding="utf-8")
+        self.login()
+        scan_id = json.loads(self.request("/api/scan", "POST", {})[2])["scan_id"]
+        cfg = load_config(self.workspace / "docrefactor.toml")
+        ids = {x["relative_path"]: x["item_id"] for x in page(cfg, 0, term="revision_v")["items"]}
+        keep, retire = (ids["engineering/project-a/revision_v" + n + ".txt"] for n in ("1", "2"))
+        family = candidates(cfg, keep)
+        family = designate(cfg, keep, keep, family["approval_digest"], confirmed=True)
+        binding = {"keep_item_id": keep, "designation_id": family["designation"]["id"],
+                   "family_digest": family["family_digest"]}
+        body = {"expected_scope": cfg.scope_digest, "scan_id": scan_id, "revision_id": None,
+                "targets": [], "manual_moves": [retire + "=empty/revision_v2.txt"],
+                "version_retirement": binding}
+        route = "/api/plans/preview"
+        self.assertEqual(self.request(route, "POST", {**body, "version_retirement": {
+            **binding, "archive_authorized": True}})[0], 422)
+        status, _, raw = self.request(route, "POST", body)
+        self.assertEqual(status, 200, raw)
+        proposal = json.loads(raw)
+        approval = {**body, "revision_digest": proposal["revision_digest"],
+                    "session_binding": proposal["session_binding"], "confirmed": True}
+        self.assertEqual(self.request("/api/plans/save", "POST",
+                                      {**approval, "version_retirement": None})[0], 409)
+        status, _, raw = self.request("/api/plans/save", "POST", approval)
+        self.assertEqual(status, 200, raw)
+        saved = json.loads(raw)
+        self.assertEqual(saved["version_retirement"]["keep_path"], "engineering/project-a/revision_v1.txt")
+        self.assertFalse(saved["version_retirement"]["archive_authorized"])
+        self.assertEqual(json.loads(self.request("/api/plans/current")[2])["revision"], saved)
+
     def test_blocked_plan_api_and_session_binding(self) -> None:
         route = "/api/plans/preview"
         save = "/api/plans/save"
