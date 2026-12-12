@@ -1,4 +1,4 @@
-# DocRefactor development plan, revision 2.77
+# DocRefactor development plan, revision 2.78
 
 **Date:** 2026-12-12. Active engineering delivery plan; not release, deployment or new capability authorization.
 
@@ -65,9 +65,9 @@ The goal is a usable local document reorganizer, not a stand-alone semantic clas
 
 ### M1 active increment and next executable gate
 
-PR #109 integrated at `54bf0553dc49f382c58f6212699b6fd5e69acdad` after exact-head CI 48991328277 (13/13) and research 48991328241 (6/6). Windows and Linux logs confirm the new manual historical preview regressions. Hosted generated-copy milestone remains closed; no local executor or real-source writes.
+PR #110 integrated at `16369b67ceb9d9efae8196fe12f43d367d5536c5` after exact-head CI 48995998481 (13/13) and research 48995998575 (6/6). Both platforms preserved the actual v14 two-draft chain in v15 migration rehearsal and passed manual CLI/API and browser display. No local executor or real-source writes.
 
-M1 manual planning increment: schema v15 makes only the plan taxonomy reference nullable; preserve historical v14 plan IDs, rows, predecessor links and digests, and retain v10–14 backup readability. Use the existing immutable plan revision chain, exact preview/save confirmation, scoped current reconstruction, tree projection and blocked preflight for explicit manual moves through CLI/API. Browser can display and inspect saved manual drafts with editing disabled until the dedicated manual editor arrives. Exact-head CI, including actual v14-to-v15 migration rehearsal and cross-platform browser evidence, is required. Next implement a graphical file selection and target editor for manual plans. The critical-path actual local generated-copy executor remains blocked by local native isolation/recovery feasibility; resolve this with a suitable environment rather than removing hosted admission checks. No new source-write, model, provider or release authorization. No more hosted-only variations without a concrete defect. Then bounded multi-operation execution on authorized copies and duplicate/version keep/retire choices under the same contracts.
+M1 graphical manual editor: use scoped paged historical file search, an existing-folder picker, exact filename, and explicit add/update/remove selection; no taxonomy or manual item-ID entry required. Reload saved manual drafts, preserve prior revision and session/digest binding, invalidate review on changes and clear scope-specific state. Compare saved trees and inspect blocked preflight through the existing API. Both languages; no new dependencies, source writes or capability authority. Exact-head browser and regression CI required. After validation, return to the critical-path local generated-copy executor: establish a supported local isolation and recovery environment and implement the preview/confirm/execute/recover flow without removing native admission requirements. If the connected environment cannot provide positive native evidence, document the concrete environmental blocker and continue only independent bounded planning work (explicit duplicate/version keep/retire choices) without mistaking it for execution progress. Then bounded multi-operation execution on authorized copies. No more hosted-only variations without a concrete defect; no production write, model, provider or release authorization.
 
 ### Deferred research
 

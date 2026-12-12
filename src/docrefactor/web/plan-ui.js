@@ -4,6 +4,10 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
   let treeData=null,inspection=null,treeMode="list",selection=null;
   const outlineBranches={before:new Map(),after:new Map()},OUTLINE_LIMIT=400,OUTLINE_DEPTH=32;
   let folderPage=null,folderEpoch=0,folderBusy=false;
+  let manualChoices=new Map(),filePage=null,fileEpoch=0,fileBusy=false;
+  const manualMode=()=>$("plan-mode").value==="manual";
+  const manualValues=()=>[...manualChoices].map(([id,choice])=>id+"="+choice.target).sort();
+  const storedManualValues=placement=>Object.entries(placement.manual_moves||{}).map(([id,path])=>id+"="+path).sort();
   const root=()=>Number($("root").value);
   const renameValues=()=>[...renames].map(([id,name])=>id+"="+name).sort();
   const storedRenames=placement=>new Map(Object.entries(placement.renames||{}));
@@ -24,7 +28,85 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
     folderEpoch++;folderPage=null;folderBusy=false;
     $("target-category").replaceChildren();$("target-folder").replaceChildren();
     $("target-editor-message").textContent="";
-    $("plan-targets").value="";render();
+    $("plan-targets").value="";
+    $("plan-mode").value="taxonomy";manualChoices=new Map();clearFilePicker();render();
+  }
+  function clearFilePicker(){
+    fileEpoch++;filePage=null;fileBusy=false;
+    $("manual-file-query").value="";$("manual-filename").value="";
+    $("manual-file").replaceChildren();$("manual-file-message").textContent="";
+  }
+  function renderManualPicker(){
+    const select=$("manual-file"),previous=select.value;
+    const placeholder=make("option",t("planManualChoose"));placeholder.value="";
+    select.replaceChildren(placeholder,...(filePage?.items||[]).map(item=>{
+      const option=make("option",item.relative_path);option.value=item.item_id;return option;
+    }));
+    if(filePage?.items.some(item=>item.item_id===previous))select.value=previous;
+    const out=$("manual-moves");out.replaceChildren();
+    for(const [id,choice] of manualChoices){
+      const row=make("div","","guided-pair");
+      const edit=make("button",t("planManualEdit"),"secondary"),remove=make("button",t("workflowRemove"),"secondary");
+      edit.type=remove.type="button";
+      edit.disabled=remove.disabled=fileBusy||getOperation()!==null||getJob()?.state==="active";
+      edit.setAttribute("aria-label",t("planManualEdit")+" "+choice.source);
+      remove.setAttribute("aria-label",t("workflowRemove")+" "+choice.source);
+      edit.addEventListener("click",()=>{
+        if(edit.disabled)return;
+        fileEpoch++;filePage={items:[{item_id:id,relative_path:choice.source}],next_after:null,term:""};
+        $("manual-file-query").value="";renderManualPicker();select.value=id;
+        $("manual-filename").value=choice.target.split("/").at(-1);
+        const folder=choice.target.split("/").slice(0,-1).join("/");
+        if(folderPage?.items.some(item=>item.kind==="directory"&&item.relative_path===folder))
+          $("target-folder").value=folder;
+        else $("target-folder").value="";
+        renderJob();
+      });
+      remove.addEventListener("click",()=>{
+        if(remove.disabled)return;
+        manualChoices.delete(id);excluded.delete(id);invalidate(true);render();renderJob();
+      });
+      row.append(make("strong",choice.source,"pair-key"),make("span","→","pair-arrow"),
+        make("span",choice.target,"pair-value"),edit,remove);
+      if(excluded.has(id))row.append(make("span",t("planKept"),"sub"));
+      out.append(row);
+    }
+    if(!manualChoices.size)out.append(make("p",t("workflowNoPairs"),"sub"));
+  }
+  async function searchFiles(cursor=""){
+    if(!loaded||!manualMode()||fileBusy)return;
+    const term=$("manual-file-query").value.trim();
+    if(!term||cursor&&term!==filePage?.term)return;
+    const request=++fileEpoch,stamp=epoch,selected=root(),scan=getScanId(),scope=getScopeDigest();
+    fileBusy=true;renderJob();
+    try{
+      const query=new URLSearchParams({root:String(selected),scan_id:scan,term,after:cursor,limit:"100"});
+      const result=await api("/api/search?"+query);
+      if(request!==fileEpoch||!valid(stamp,selected,scan,scope)||!manualMode())return;
+      if(result.scan_id!==scan||result.root_index!==selected||!Array.isArray(result.items)||result.items.length>100||
+         result.items.some(item=>typeof item.relative_path!=="string"||typeof item.item_id!=="string")||
+         !(result.next_after===null||typeof result.next_after==="string"))
+        throw new Error("invalid_plan_file_result");
+      filePage={term,items:result.items.filter(item=>item.kind==="file"),next_after:result.next_after};
+      $("manual-file").value="";$("manual-filename").value="";
+      $("manual-file-message").textContent=filePage.items.length?"":t("planManualNoFiles");
+      renderManualPicker();
+    }finally{
+      if(request===fileEpoch){fileBusy=false;renderJob();}
+    }
+  }
+  function addManualChoice(){
+    if($("manual-move-add").disabled)return;
+    const file=filePage?.items.find(item=>item.item_id===$("manual-file").value);
+    const folder=$("target-folder").value,name=$("manual-filename").value;
+    if(!file||!folderPage?.items.some(item=>item.kind==="directory"&&item.relative_path===folder)||
+       !name||/[\\/\r\n]/.test(name)||(!manualChoices.has(file.item_id)&&manualChoices.size>=128)){
+      $("manual-file-message").textContent=t("workflowInvalidTarget");return;
+    }
+    const target=folder+"/"+name;
+    if(target===file.relative_path){$("manual-file-message").textContent=t("workflowInvalidTarget");return;}
+    manualChoices.set(file.item_id,{source:file.relative_path,target});excluded.delete(file.item_id);
+    invalidate(true);$("manual-file-message").textContent=t("workflowPreviewTarget");render();renderJob();
   }
   function renderDestinationPicker(){
     const category=$("target-category"),folder=$("target-folder");
@@ -41,10 +123,18 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
     }));
     if(directories.some(item=>item.relative_path===previousFolder))folder.value=previousFolder;
     $("target-folder-path").textContent=folderPage?.parent||".";
-    renderPairs("plan-targets","target-pairs");
+    $("plan-category-field").hidden=manualMode();$("target-add").hidden=manualMode();
+    $("plan-taxonomy-advanced").hidden=manualMode();$("target-pairs").hidden=manualMode();
+    $("plan-manual-picker").hidden=!manualMode();$("manual-move-add").hidden=!manualMode();
+    $("manual-moves").hidden=!manualMode();
+    if(manualMode()){
+      $("target-pairs").replaceChildren();renderManualPicker();
+    }else{
+      $("manual-moves").replaceChildren();renderPairs("plan-targets","target-pairs");
+    }
   }
   async function loadFolders(parent=".",cursor=""){
-    if(!loaded||taxonomy?.status!=="current_historical"||folderBusy)return;
+    if(!loaded||(!manualMode()&&taxonomy?.status!=="current_historical")||folderBusy)return;
     const request=++folderEpoch,selected=root(),scan=getScanId(),scope=getScopeDigest();
     folderBusy=true;renderJob();
     try{
@@ -60,7 +150,7 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
     }
   }
   function renderNextAction(){
-    $("plan-next-action").textContent=!loaded?"":t(dirty?"planNextPreview":proposal?"planNextReview":saved()?"planNextCompare":taxonomy?.status==="current_historical"?"planNextAssign":"planNextClassify");
+    $("plan-next-action").textContent=!loaded?"":t(dirty?"planNextPreview":proposal?"planNextReview":saved()?"planNextCompare":manualMode()?"planManualHint":taxonomy?.status==="current_historical"?"planNextAssign":"planNextClassify");
     $("plan-review-section").hidden=!display;
     $("plan-review-section").classList.toggle("stale-preview",dirty);
   }
@@ -70,7 +160,7 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
     renderDestinationPicker();
     $("plan-status").textContent=loaded?t("plan_"+(proposal?"preview":dirty?"edited":loaded.status)):"";
     $("plan-binding").textContent=loaded?loaded.scope_digest+" · "+getScanId()+(loaded.id===null?"":" · #"+loaded.id):"";
-    $("plan-categories").textContent=manual()?t("planManualReadOnly"):taxonomy?t("planCategories")+": "+[...new Set(Object.values(taxonomy.revision?.rules||{}))].sort().join(", "):"";
+    $("plan-categories").textContent=manualMode()?t("planManualModeInfo"):taxonomy?t("planCategories")+": "+[...new Set(Object.values(taxonomy.revision?.rules||{}))].sort().join(", "):"";
     $("plan-digest").textContent=proposal?.revision_digest||"";
     $("plan-summary").replaceChildren();$("plan-comparison").replaceChildren();renderDetails();
     if(!display)return;
@@ -384,6 +474,18 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
        !Array.isArray(data.excluded_item_ids)||data.placement.candidates.some(item=>item.status!=="blocked")){
       clear();throw new Error("invalid_plan_result");
     }
+    const placement=data.placement;
+    if(placement.planning_mode==="manual"){
+      const ids=placement.candidates.map(item=>item.item_id);
+      if(data.taxonomy_revision_id!==null||placement.taxonomy_used!==false||
+         placement.naming_assessed!==false||!placement.manual_moves||typeof placement.manual_moves!=="object"||
+         Array.isArray(placement.manual_moves)||Object.keys(placement.manual_moves).length!==placement.candidates.length||
+         new Set(ids).size!==ids.length||placement.candidates.some(item=>typeof item.item_id!=="string"||
+           typeof item.source_path!=="string"||typeof item.target_path!=="string"||
+           placement.manual_moves[item.item_id]!==item.target_path)){
+        clear();throw new Error("invalid_plan_result");
+      }
+    }
   }
   async function load(){
     if(!canRun())return;
@@ -399,25 +501,35 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
         requireBinding(current.revision,selected,scan,scope);
         display=current.revision;excluded=new Set(display.excluded_item_ids);renames=storedRenames(display.placement);destinations=storedDestinations(display.placement);
         $("plan-targets").value=Object.entries(display.placement.targets).map(([key,value])=>key+"="+value).join("\n");
+        if(manual()){
+          $("plan-mode").value="manual";
+          manualChoices=new Map(display.placement.candidates.map(item=>[item.item_id,{source:item.source_path,target:item.target_path}]));
+        }
       }
       render();
       await loadFolders();
     });
   }
   async function preview(){
-    if(!canRun()||!loaded||taxonomy?.status!=="current_historical")return;
-    const targets=$("plan-targets").value.split("\n").map(line=>line.trim()).filter(Boolean);
-    if(!targets.length){$("target-editor-message").textContent=t("workflowInvalidTarget");return;}
+    if(!canRun()||!loaded||(!manualMode()&&taxonomy?.status!=="current_historical"))return;
+    const isManual=manualMode();
+    const targets=isManual?[]:$("plan-targets").value.split("\n").map(line=>line.trim()).filter(Boolean);
+    if(isManual?!manualChoices.size:!targets.length){$("target-editor-message").textContent=t("workflowInvalidTarget");return;}
     invalidate();const stamp=epoch,selected=root(),scan=getScanId(),scope=getScopeDigest();
-    const body={root:selected,expected_scope:scope,scan_id:scan,revision_id:taxonomy.revision.id,
-      previous_id:loaded.id,targets,excluded_item_ids:[...excluded].sort(),renames:renameValues(),destinations:destinationValues()};
+    const body={root:selected,expected_scope:scope,scan_id:scan,revision_id:isManual?null:taxonomy.revision.id,
+      previous_id:loaded.id,targets,excluded_item_ids:[...excluded].sort(),renames:isManual?[]:renameValues(),
+      destinations:isManual?[]:destinationValues()};
+    if(isManual)body.manual_moves=manualValues();
     if(new TextEncoder().encode(JSON.stringify(body)).length>3800)throw new Error("plan_request_limit");
     await analysis(async()=>{
       try{
         const result=await api("/api/plans/preview",body);
         if(!valid(stamp,selected,scan,scope))return;
         requireBinding(result,selected,scan,scope);
-        if(result.taxonomy_revision_id!==body.revision_id||result.previous_id!==body.previous_id||
+        if((result.placement.planning_mode==="manual")!==isManual||
+           (isManual&&(JSON.stringify(storedManualValues(result.placement))!==JSON.stringify(body.manual_moves)||
+             result.placement.candidates.some(item=>manualChoices.get(item.item_id)?.source!==item.source_path)))||
+           result.taxonomy_revision_id!==body.revision_id||result.previous_id!==body.previous_id||
            result.plan_persisted!==false||!/^[0-9a-f]{64}$/.test(result.revision_digest)||
            !/^[0-9a-f]{64}$/.test(result.session_binding)||
            JSON.stringify(result.excluded_item_ids)!==JSON.stringify(body.excluded_item_ids)||
@@ -426,7 +538,7 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
           clear();throw new Error("invalid_plan_result");
         }
         proposal=result;display=result;accepted=body;renames=storedRenames(result.placement);destinations=storedDestinations(result.placement);dirty=false;render();
-      }catch(error){if(valid(stamp,selected,scan,scope)){invalidate(true);excluded=new Set();renames=new Map();destinations=new Map();render();}throw error;}
+      }catch(error){if(valid(stamp,selected,scan,scope)){invalidate(true);if(!isManual)excluded=new Set();renames=new Map();destinations=new Map();render();}throw error;}
     });
   }
   async function save(){
@@ -439,7 +551,9 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
         const result=await api("/api/plans/save",body);
         if(!valid(stamp,selected,scan,scope))return;
         requireBinding(result,selected,scan,scope);
-        if(result.plan_persisted!==true||result.revision_digest!==body.revision_digest||
+        if((result.placement.planning_mode==="manual")!==(body.manual_moves!==undefined)||
+           (body.manual_moves!==undefined&&JSON.stringify(storedManualValues(result.placement))!==JSON.stringify(body.manual_moves))||
+           result.plan_persisted!==true||result.revision_digest!==body.revision_digest||
            !Number.isSafeInteger(result.id)||result.id<1)throw new Error("invalid_plan_result");
         loaded={...loaded,id:result.id,status:"current_blocked"};display=result;excluded=new Set(result.excluded_item_ids);renames=storedRenames(result.placement);destinations=storedDestinations(result.placement);dirty=false;render();
       }catch(error){if(valid(stamp,selected,scan,scope))clear();throw error;}
@@ -448,13 +562,20 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
   function updateControls(busy,active,hasReport){
     renderNextAction();
     $("plan-load").disabled=busy||active||!hasReport;
-    $("plan-preview").disabled=busy||active||!loaded||taxonomy?.status!=="current_historical";
+    $("plan-mode").disabled=busy||active||!loaded;
+    $("plan-preview").disabled=busy||active||!loaded||(manualMode()?!manualChoices.size:taxonomy?.status!=="current_historical");
     $("plan-save").disabled=busy||active||!proposal;
     $("plan-targets").disabled=busy||active;
-    const pickerLocked=busy||active||folderBusy||!loaded||taxonomy?.status!=="current_historical";
-    $("target-category").disabled=pickerLocked;
+    const pickerLocked=busy||active||folderBusy||!loaded||(!manualMode()&&taxonomy?.status!=="current_historical");
+    $("target-category").disabled=pickerLocked||manualMode();
     $("target-folder").disabled=pickerLocked||!folderPage;
-    $("target-add").disabled=pickerLocked||!$("target-category").value||!$("target-folder").value;
+    $("target-add").disabled=pickerLocked||manualMode()||!$("target-category").value||!$("target-folder").value;
+    const fileLocked=busy||active||fileBusy||!loaded||!manualMode();
+    for(const id of ["manual-file-query","manual-filename","manual-file"])$(id).disabled=fileLocked;
+    $("manual-file-search").disabled=fileLocked||!$("manual-file-query").value.trim();
+    $("manual-file-next").disabled=fileLocked||!filePage?.next_after||filePage.term!==$("manual-file-query").value.trim();
+    $("manual-move-add").disabled=pickerLocked||fileLocked||!$("manual-file").value||!$("target-folder").value||!$("manual-filename").value;
+    for(const button of $("manual-moves").querySelectorAll("button"))button.disabled=fileLocked;
     $("target-folder-up").disabled=pickerLocked||!folderPage||folderPage.parent===".";
     $("target-folder-open").disabled=pickerLocked||!$("target-folder").value;
     $("target-folder-more").disabled=pickerLocked||!folderPage?.next_after;
@@ -469,6 +590,30 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
       $(id).disabled=busy||active||!saved()||!treeData;
   }
   $("plan-load").addEventListener("click",()=>run(load));
+  $("plan-mode").addEventListener("change",()=>{
+    if($("plan-mode").disabled)return;
+    manualChoices=new Map();excluded=new Set();renames=new Map();destinations=new Map();
+    $("plan-targets").value="";clearFilePicker();invalidate(true);render();renderJob();
+    if(!folderPage)run(()=>loadFolders());
+  });
+  $("manual-file-query").addEventListener("input",()=>{
+    fileEpoch++;filePage=null;fileBusy=false;$("manual-file").replaceChildren();
+    $("manual-filename").value="";$("manual-file-message").textContent="";renderJob();
+  });
+  $("manual-file-search").addEventListener("click",()=>{if(!$("manual-file-search").disabled)run(()=>searchFiles());});
+  $("manual-file-query").addEventListener("keydown",event=>{
+    if(event.key==="Enter"){event.preventDefault();$("manual-file-search").click();}
+  });
+  $("manual-filename").addEventListener("keydown",event=>{
+    if(event.key==="Enter"){event.preventDefault();$("manual-move-add").click();}
+  });
+  $("manual-file-next").addEventListener("click",()=>{if(!$("manual-file-next").disabled)run(()=>searchFiles(filePage.next_after));});
+  $("manual-file").addEventListener("change",()=>{
+    const item=filePage?.items.find(item=>item.item_id===$("manual-file").value);
+    $("manual-filename").value=item?.relative_path.split("/").at(-1)||"";renderJob();
+  });
+  $("manual-filename").addEventListener("input",renderJob);
+  $("manual-move-add").addEventListener("click",addManualChoice);
   $("plan-targets").addEventListener("input",()=>{excluded=new Set();renames=new Map();destinations=new Map();invalidate(true);$("target-editor-message").textContent="";render();renderJob();});
   for(const id of ["target-category","target-folder"])$(id).addEventListener("change",renderJob);
   $("target-add").addEventListener("click",()=>{
