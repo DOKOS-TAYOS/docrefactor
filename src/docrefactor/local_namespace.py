@@ -23,7 +23,7 @@ STRACE = "/usr/bin/strace"
 NAMESPACES = ("user", "mnt", "net")
 DATA = b"DocRefactor local isolation witness\n"
 TIMEOUT = 35
-ENV = {"PATH": "/usr/bin:/bin", "LC_ALL": "C"}
+ENV = {"PATH": "/usr/bin:/bin", "LC_ALL": "C", "HOME": "/nonexistent"}
 
 # Fixed snippets executed with isolated Python startup. No user-controlled code,
 # shell, environment variables, paths or tool search enter the subprocesses.

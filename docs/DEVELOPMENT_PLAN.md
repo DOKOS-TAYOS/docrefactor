@@ -1,4 +1,4 @@
-# DocRefactor development plan, revision 2.89
+# DocRefactor development plan, revision 2.90
 
 **Date:** 2026-12-12. Active engineering delivery plan; not release, deployment or new capability authorization.
 
@@ -65,9 +65,9 @@ The goal is a usable local document reorganizer, not a stand-alone semantic clas
 
 ### M1 active increment and next executable gate
 
-PR #121 integrated at `8f5f022491fba3594876d4fe3e8538818f6c9b11`; exact-head CI 49016598697 (13/13), research 49016598715 (6/6), main CI 49018654324 (13/13) and research 49018654288 (6/6) passed. The separate generated-only manual-plan recovery profile is implemented: explicit fictional selection and scenario confirmation, exact code capsule, real immutable blocked draft created in a traced phase after the source read-only mount, exact revision carried through native backup and offline restoration. The Linux logs confirm the staged draft and pinned historical inventory tests; both full native roundtrips explicitly skipped at namespace_controller_launch_unconfirmed. The subsequent integrity correction checks manifest source-root and file revision digests against the same pinned handles and reobserves native revisions after the plan recheck. Its exact-head CI is pending. No new capability or native acceptance.
+PR #122 integrated at `3e437fe7a444050dfeff1be6b85a3f35f17c8e25`; exact-head CI 49019590555 and main CI 49021788732 passed (13/13 each). Independent local WSL validation of that exact commit reached the recovery worker but correctly rejected two AF_UNIX socket/connect pairs triggered by Python 3.14.4 ctypes/sysconfig user-base initialization with HOME absent (NSS lookup). Both native suites failed at local_trace_01-prepare. A disposable candidate adding only fixed nonpersonal HOME=/nonexistent completed all eleven plan-bound phases with the original verifier, and both native suites passed (4/4 and 9/9). This is positive candidate evidence supplied by the local operator, not yet acceptance of the integrated correction. Apply that minimal environment correction, preserve strict no-network trace verification and add a fixed-environment regression and traced ctypes import control. Exact-head CI and independent native repeat pending; details in DEVELOPMENT_STATUS.
 
-Next obtain positive actual traced plan-bound recovery on a supported non-elevated environment. The connected Linux environment can launch the required non-root user/mount/network namespace and mount a fresh directory read-only, but lacks trusted strace, package metadata/cache and an accessible GitHub checkout. This partial mount observation is not the project witness or recovery acceptance. Only after positive actual recovery proceed to separate move/inverse/restart acceptance and bounded multi-operation execution. No new hosted-only experiments without a concrete defect; no real-source write or release authority.
+Next repeat the confirmed generated-only recovery and both native suites on the clean corrected commit, with fresh scenario confirmation and no instrumentation. Require positive actual trace, plan binding and offline restoration, with all authority flags false. Only then proceed to separate move/inverse/restart acceptance and bounded multi-operation execution. No new hosted-only experiments without a concrete defect; no real-source write or release authority.
 
 ### Deferred research
 

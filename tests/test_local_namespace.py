@@ -12,6 +12,13 @@ from docrefactor.cli import main
 
 
 class LocalNamespaceTests(unittest.TestCase):
+    def test_fixed_environment_has_no_inherited_home(self) -> None:
+        with patch.dict("os.environ", {"HOME": "/fictional-personal-home",
+                                       "PYTHONPATH": "/fictional-import-path"}):
+            self.assertEqual(local_namespace.ENV, {
+                "PATH": "/usr/bin:/bin", "LC_ALL": "C", "HOME": "/nonexistent",
+            })
+
     def assert_blocked_authority(self, result: dict) -> None:
         for field in ("execution_authorized", "existing_source_accepted", "source_writes",
                       "egress_authorized", "recovery_verified",

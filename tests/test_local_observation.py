@@ -79,7 +79,12 @@ class LocalObservationTests(unittest.TestCase):
         if not namespace._trusted_tool(namespace.STRACE) or not namespace._unprivileged():
             self.skipTest("trusted strace or non-elevated caller unavailable")
         with tempfile.TemporaryDirectory() as temp:
-            for index, code in enumerate(("pass", observation.CONTROL)):
+            # ctypes can import sysconfig and consult NSS if HOME is absent.
+            # Exercise the real import under the same fixed environment as
+            # the recovery worker, without accepting any extra syscalls.
+            cases = (("pass", False), ("import ctypes", False),
+                     (observation.CONTROL, True))
+            for index, (code, calibration) in enumerate(cases):
                 with self.subTest(code=code):
                     path = Path(temp) / f"trace-{index}"
                     path.touch(mode=0o600, exist_ok=False)
@@ -93,8 +98,8 @@ class LocalObservationTests(unittest.TestCase):
                     )
                     self.assertEqual(result.returncode, 0)
                     raw = observation.read_trace(path, expected)
-                    self.assertTrue(observation.verify_trace(raw, argv, calibration=bool(index)))
-                    self.assertFalse(observation.verify_trace(raw, argv, calibration=not bool(index)))
+                    self.assertTrue(observation.verify_trace(raw, argv, calibration=calibration))
+                    self.assertFalse(observation.verify_trace(raw, argv, calibration=not calibration))
 
 
 if __name__ == "__main__":
