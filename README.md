@@ -861,3 +861,13 @@ For an explicitly selected set of equal sibling files, use `plan-preview` and `p
 ### Internal generated manual-plan recovery linkage
 
 The fixed local L2 fictional recovery fixture now has an internal, read-only bridge in `docrefactor.generated_plan_binding` for one exact current saved manual draft and independently supplied generated recovery manifest. It binds the reviewed selection, historical plan revision and manifest to a new manifest predecessor digest. Rechecking the historical link does not require opening the source, including while it is offline. This is a prerequisite component, not a public command, a native recovery result or permission to move. The existing developer-only recovery witness remains unchanged.
+
+### Developer-only generated plan-bound recovery profile
+
+The separate local Linux profile can be previewed from a trusted checkout:
+
+```bash
+python scripts/local_generated_recovery.py --plan-source fictional.txt --plan-target nested/fictional.txt
+```
+
+To run the fixed synthetic experiment, repeat both selection arguments with `--scenario-digest` set to the exact returned digest and `--confirm`. The selection only accepts a known fixture file and a new same-suffix name in an existing generated directory. The private generated inventory and saved blocked draft are created after the source read-only bind. The controller carries the exact draft revision through native backup and offline restoration; no existing source path, move, product approval, cloud transfer or persistent user backup is accepted. A blocked or skipped native trace is not recovery acceptance. The original developer-only profile remains available without the selection arguments.
