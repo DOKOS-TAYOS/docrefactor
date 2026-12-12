@@ -31,6 +31,10 @@ def _fixture() -> dict[str, bytes]:
     return generated_fixture_files(DATA)
 
 
+def _directories(files: dict[str, bytes]) -> set[str]:
+    return {str(parent) for path in files for parent in PurePosixPath(path).parents}
+
+
 def _require(condition: bool, code: str) -> None:
     if not condition:
         raise AuditError(code)
@@ -39,8 +43,7 @@ def _require(condition: bool, code: str) -> None:
 def selection_preview(source: str, target: str) -> dict:
     """Pure fixed-fixture selection; neither a saved draft nor an approval."""
     files = _fixture()
-    directories = {str(parent) for path in files for parent in PurePosixPath(path).parents
-                   if str(parent) != "."}
+    directories = _directories(files) - {"."}
     _require(type(source) is str and source in files and type(target) is str,
              "invalid_local_generated_selection")
     try:
@@ -118,12 +121,16 @@ def bind_current_manual_plan(config: Config, manifest: GeneratedManifest, *,
                  "local_plan_selection_changed")
         # Confirm the complete historical file inventory of the fixed fixture
         # in the same DB snapshot. No live filesystem or byte reads here.
+        directories = _directories(files)
         rows = db.execute(
             "SELECT relative_path,size,kind,nlink FROM entries WHERE scan_id=? AND source_id=? "
-            "AND kind!='directory' ORDER BY relative_path LIMIT ?",
-            (saved["scan_id"], source_key, len(files) + 1),
+            "ORDER BY relative_path LIMIT ?",
+            (saved["scan_id"], source_key, len(files) + len(directories) + 1),
         ).fetchall()
-        _require([(row["relative_path"], row["size"], row["kind"], row["nlink"]) for row in rows]
+        _require({row["relative_path"] for row in rows if row["kind"] == "directory"}
+                 == directories and
+                 [(row["relative_path"], row["size"], row["kind"], row["nlink"])
+                  for row in rows if row["kind"] != "directory"]
                  == [(path, len(raw), "file", 1) for path, raw in sorted(files.items())],
                  "local_plan_fixture_changed")
         fields = {"profile": PROFILE, "selection_digest": selection_digest,
