@@ -4,7 +4,9 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
   let treeData=null,inspection=null,treeMode="list",selection=null;
   const outlineBranches={before:new Map(),after:new Map()},OUTLINE_LIMIT=400,OUTLINE_DEPTH=32;
   let folderPage=null,folderEpoch=0,folderBusy=false;
-  let manualChoices=new Map(),filePage=null,fileEpoch=0,fileBusy=false;
+  let manualChoices=new Map(),filePage=null,fileEpoch=0,fileBusy=false,retirement=null;
+  const retirementInput=value=>value?{keep_item_id:value.keep_item_id,designation_id:value.designation_id,family_digest:value.family_digest}:null;
+  const sameRetirement=(a,b)=>JSON.stringify(retirementInput(a))===JSON.stringify(retirementInput(b));
   const manualMode=()=>$("plan-mode").value==="manual";
   const manualValues=()=>[...manualChoices].map(([id,choice])=>id+"="+choice.target).sort();
   const storedManualValues=placement=>Object.entries(placement.manual_moves||{}).map(([id,path])=>id+"="+path).sort();
@@ -29,7 +31,7 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
     $("target-category").replaceChildren();$("target-folder").replaceChildren();
     $("target-editor-message").textContent="";
     $("plan-targets").value="";
-    $("plan-mode").value="taxonomy";manualChoices=new Map();clearFilePicker();render();
+    $("plan-mode").value="taxonomy";manualChoices=new Map();retirement=null;clearFilePicker();render();
   }
   function clearFilePicker(){
     fileEpoch++;filePage=null;fileBusy=false;
@@ -160,7 +162,7 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
     renderDestinationPicker();
     $("plan-status").textContent=loaded?t("plan_"+(proposal?"preview":dirty?"edited":loaded.status)):"";
     $("plan-binding").textContent=loaded?loaded.scope_digest+" · "+getScanId()+(loaded.id===null?"":" · #"+loaded.id):"";
-    $("plan-categories").textContent=manualMode()?t("planManualModeInfo"):taxonomy?t("planCategories")+": "+[...new Set(Object.values(taxonomy.revision?.rules||{}))].sort().join(", "):"";
+    $("plan-categories").textContent=manualMode()?(retirement?t("planVersionRetirement")+": "+retirement.keep_path:t("planManualModeInfo")):taxonomy?t("planCategories")+": "+[...new Set(Object.values(taxonomy.revision?.rules||{}))].sort().join(", "):"";
     $("plan-digest").textContent=proposal?.revision_digest||"";
     $("plan-summary").replaceChildren();$("plan-comparison").replaceChildren();renderDetails();
     if(!display)return;
@@ -503,6 +505,7 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
         $("plan-targets").value=Object.entries(display.placement.targets).map(([key,value])=>key+"="+value).join("\n");
         if(manual()){
           $("plan-mode").value="manual";
+          retirement=display.version_retirement||null;
           manualChoices=new Map(display.placement.candidates.map(item=>[item.item_id,{source:item.source_path,target:item.target_path}]));
         }
       }
@@ -519,14 +522,15 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
     const body={root:selected,expected_scope:scope,scan_id:scan,revision_id:isManual?null:taxonomy.revision.id,
       previous_id:loaded.id,targets,excluded_item_ids:[...excluded].sort(),renames:isManual?[]:renameValues(),
       destinations:isManual?[]:destinationValues()};
-    if(isManual)body.manual_moves=manualValues();
+    if(isManual){body.manual_moves=manualValues();if(retirement)body.version_retirement=retirementInput(retirement);}
     if(new TextEncoder().encode(JSON.stringify(body)).length>3800)throw new Error("plan_request_limit");
     await analysis(async()=>{
       try{
         const result=await api("/api/plans/preview",body);
         if(!valid(stamp,selected,scan,scope))return;
         requireBinding(result,selected,scan,scope);
-        if((result.placement.planning_mode==="manual")!==isManual||
+        if(!sameRetirement(result.version_retirement,body.version_retirement)||
+           (result.placement.planning_mode==="manual")!==isManual||
            (isManual&&(JSON.stringify(storedManualValues(result.placement))!==JSON.stringify(body.manual_moves)||
              result.placement.candidates.some(item=>manualChoices.get(item.item_id)?.source!==item.source_path)))||
            result.taxonomy_revision_id!==body.revision_id||result.previous_id!==body.previous_id||
@@ -551,7 +555,8 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
         const result=await api("/api/plans/save",body);
         if(!valid(stamp,selected,scan,scope))return;
         requireBinding(result,selected,scan,scope);
-        if((result.placement.planning_mode==="manual")!==(body.manual_moves!==undefined)||
+        if(!sameRetirement(result.version_retirement,body.version_retirement)||
+           (result.placement.planning_mode==="manual")!==(body.manual_moves!==undefined)||
            (body.manual_moves!==undefined&&JSON.stringify(storedManualValues(result.placement))!==JSON.stringify(body.manual_moves))||
            result.plan_persisted!==true||result.revision_digest!==body.revision_digest||
            !Number.isSafeInteger(result.id)||result.id<1)throw new Error("invalid_plan_result");
@@ -592,7 +597,7 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
   $("plan-load").addEventListener("click",()=>run(load));
   $("plan-mode").addEventListener("change",()=>{
     if($("plan-mode").disabled)return;
-    manualChoices=new Map();excluded=new Set();renames=new Map();destinations=new Map();
+    manualChoices=new Map();retirement=null;excluded=new Set();renames=new Map();destinations=new Map();
     $("plan-targets").value="";clearFilePicker();invalidate(true);render();renderJob();
     if(!folderPage)run(()=>loadFolders());
   });

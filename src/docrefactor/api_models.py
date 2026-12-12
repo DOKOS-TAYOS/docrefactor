@@ -94,6 +94,13 @@ class TaxonomyApprovalRequest(TaxonomyPreviewRequest):
     confirmed: bool
 
 
+class VersionRetirementBinding(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    keep_item_id: str = Field(pattern=r"^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$")
+    designation_id: int = Field(ge=1, le=2**53 - 1)
+    family_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
 class PlanPreviewRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     root: int = Field(default=0, ge=0)
@@ -107,6 +114,7 @@ class PlanPreviewRequest(BaseModel):
     destinations: list[Annotated[str, Field(min_length=38, max_length=549)]] = Field(default_factory=list, max_length=128)
     manual_moves: list[Annotated[str, Field(min_length=38, max_length=549)]] | None = Field(
         default=None, min_length=1, max_length=128)
+    version_retirement: VersionRetirementBinding | None = None
 
     @model_validator(mode="after")
     def check_planning_mode(self) -> PlanPreviewRequest:
@@ -115,6 +123,8 @@ class PlanPreviewRequest(BaseModel):
                 raise ValueError("taxonomy_plan_requires_revision_and_targets")
         elif self.revision_id is not None or self.targets or self.renames or self.destinations:
             raise ValueError("mixed_placement_modes")
+        if self.version_retirement is not None and (self.manual_moves is None or self.excluded_item_ids):
+            raise ValueError("invalid_version_retirement_binding")
         return self
 
 
