@@ -34,7 +34,7 @@ except ModuleNotFoundError as error:
 @unittest.skipIf(sync_playwright is None, "optional browser test dependencies not installed")
 class BrowserTests(unittest.TestCase):
     @contextmanager
-    def browser_case(self, *, active=True, two_roots=False, dismiss_confirmations=False, setup_mode=False, issue_fixture=False, map_fixture=False, dependency_fixture=False, manual_plan=False):
+    def browser_case(self, *, active=True, two_roots=False, dismiss_confirmations=False, setup_mode=False, issue_fixture=False, map_fixture=False, dependency_fixture=False, manual_plan=False, retirement_plan=False):
         with tempfile.TemporaryDirectory() as temp:
             workspace = Path(temp).resolve() / "workspace"
             initialize(workspace, synthetic=True)
@@ -83,6 +83,24 @@ pattern=".secret"
                 step_job(config, job["scan_id"], batch_size=1)
             else:
                 scan_id = scan(config)["scan_id"]
+                if retirement_plan:
+                    from docrefactor import plans
+                    from docrefactor.query import page
+                    from docrefactor.versions import candidates, designate
+
+                    ids = {x["relative_path"]: x["item_id"] for x in
+                           page(config, 0, term="version-test_v")["items"]}
+                    keep, retire = (ids["administration/version-test_v" + n + ".txt"]
+                                    for n in ("1", "2"))
+                    family = candidates(config, keep)
+                    family = designate(config, keep, keep, family["approval_digest"], confirmed=True)
+                    binding = {"expected_scope": config.scope_digest, "scan_id": scan_id,
+                               "manual_moves": [retire + "=empty/version-test_v2.txt"],
+                               "version_retirement": {"keep_item_id": keep,
+                                                      "designation_id": family["designation"]["id"],
+                                                      "family_digest": family["family_digest"]}}
+                    proposal = plans.preview(config, [], **binding)
+                    plans.save(config, [], proposal["revision_digest"], confirmed=True, **binding)
                 if manual_plan:
                     from docrefactor import plans
                     from docrefactor.storage import database
@@ -1138,6 +1156,25 @@ pattern=".secret"
             expect(page.locator("#plan-panel")).to_be_hidden()
             expect(choices).to_be_empty()
             expect(save).to_be_disabled()
+            self.assertEqual(outside, [])
+
+    def test_saved_version_retirement_binding_is_preserved(self) -> None:
+        with self.browser_case(active=False, retirement_plan=True) as (page, token, dialogs, outside, _):
+            self.login(page, token)
+            page.locator("#plan-load").click()
+            expect(page.locator("#plan-status")).to_have_text("Saved blocked draft")
+            expect(page.locator("#plan-categories")).to_contain_text("Version retirement draft")
+            expect(page.locator("#plan-categories")).to_contain_text("administration/version-test_v1.txt")
+            expect(page.locator("#plan-comparison")).to_contain_text("empty/version-test_v2.txt")
+            page.locator("#plan-preview").click()
+            expect(page.locator("#plan-save")).to_be_enabled()
+            page.locator("#plan-save").click()
+            expect(page.locator("#plan-status")).to_have_text("Saved blocked draft")
+            page.locator("#plan-load").click()
+            expect(page.locator("#plan-categories")).to_contain_text("Version retirement draft")
+            expect(page.locator("#plan-categories")).to_contain_text("administration/version-test_v1.txt")
+            page.locator("#lang").select_option("es")
+            expect(page.locator("#plan-categories")).to_contain_text("Borrador de archivo de versiones")
             self.assertEqual(outside, [])
 
     def test_saved_manual_plan_browser_view(self) -> None:
