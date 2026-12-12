@@ -1,4 +1,4 @@
-# DocRefactor development plan, revision 2.91
+# DocRefactor development plan, revision 2.92
 
 **Date:** 2026-12-12. Active engineering delivery plan; not release, deployment or new capability authorization.
 
@@ -65,9 +65,11 @@ The goal is a usable local document reorganizer, not a stand-alone semantic clas
 
 ### M1 active increment and next executable gate
 
-PR #123 original head `e0c0673936f5ee0884ccbb34c13a9ddaa6323d72` passed CI 49029627979 (13/13) and research 49029628013 (6/6). Independent non-elevated WSL2 repeat on that clean exact commit verified all eleven plan-bound recovery phases, exact code/fixture/selection binding, independent worker trace and offline restoration; both native roundtrip suites passed (4/4 and 9/9), local observation 4/4. The sole remaining local test failure was the namespace CLI test's incorrect expectation of exit 0 for status partial (actual CLI contract returns 3). Correct the test and exercise both statuses deterministically without changing the runtime or capsule bytes. Record the evidence and require current-head CI and exact runtime capsule equality before integrating. The fixed generated-only Linux plan-bound recovery engineering gate now has positive actual native evidence, not product approval, Windows coverage or general FR-16/17 acceptance.
+PR #123 integrated at `db4e751af522ccdad204dcf45a4dc9e27c8d4312`; original head CI 49029627979 (13/13), research 49029628013 (6/6), final head CI 49031361705 (13/13 after one failed-job retry) and research 49031361706 (6/6) passed. Independent clean WSL2 validation confirmed the original runtime capsule and all eleven plan-bound recovery phases. Final head changed only tests and docs; no runtime difference. The fixed generated Linux recovery engineering gate has positive evidence, not general acceptance.
 
-Next deliver the separate fixed generated-only single-operation move/inverse/restart increment under the applicable approval, identity/rights, dependency, journal and verified-recovery constraints. Retain the current read-only recovery profile unchanged; no real-source write or release authority. Obtain actual native forward/inverse/interruption evidence before bounded multi-operation execution. No new hosted-only experiments without a concrete defect; independent human acceptance remains separate.
+Implement a distinct confirmed local restored-copy move/inverse profile for only fictional.txt -> nested/fictional.txt, after the complete existing plan-bound recovery sequence. Bind the exact saved draft, externally anchored backup and restore record, original offline fixture, restored file/directory identity, metadata, native rights and the known complete fictional dependency closure. Keep the offline original and backup unchanged. Separate traced review, durable exclusive intent, native descriptor-relative no-replace rename, independent forward check, inverse and independent repeated inverse check. No external source, real-source write, product plan approval, new dependency or release authority. Implementation and regression tests pending exact-head CI and actual native WSL2 repetition. The original recovery-only profile still has no move dispatch; shared code bytes change so repreview and reconfirm.
+
+Next require positive actual native forward/inverse evidence on the new profile and unchanged recovery-only regressions. Then implement and independently verify abrupt interruption and restart rollback, conflict refusal and durable reconciliation; process-crash evidence is not power-loss durability. Only then proceed to bounded multi-operation execution. No new hosted-only experiments without a concrete defect; independent human acceptance remains separate.
 
 ### Deferred research
 

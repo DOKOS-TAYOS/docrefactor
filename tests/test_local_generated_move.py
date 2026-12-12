@@ -1,0 +1,139 @@
+"""Local generated move/inverse profile; no external source or write authority."""
+from __future__ import annotations
+
+import os
+import sys
+import tempfile
+import unittest
+from contextlib import ExitStack
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import local_generated_recovery as controller
+from docrefactor import local_namespace
+
+OLD, NEW = "fictional.txt", "nested/fictional.txt"
+
+
+class LocalGeneratedMoveTests(unittest.TestCase):
+    def test_distinct_exact_confirmation_and_selection(self) -> None:
+        selected = controller.preview(source=OLD, target=NEW, move=True)
+        recovery = controller.preview(source=OLD, target=NEW)
+        self.assertNotEqual(selected["scenario_digest"], recovery["scenario_digest"])
+        self.assertNotEqual(selected["code_digest"], recovery["code_digest"])
+        self.assertEqual(selected, controller.preview(source=OLD, target=NEW, move=True))
+        for flag in ("execution_authorized", "source_writes", "existing_source_accepted",
+                     "egress_authorized", "move_verified", "inverse_verified"):
+            self.assertIs(selected[flag], False)
+        for source, target in ((None, None), (OLD, "nested/other.txt"), ("empty.txt", NEW)):
+            with self.assertRaises(RuntimeError):
+                controller.preview(source=source, target=target, move=True)
+        with patch.object(controller.namespace, "check") as witness:
+            with self.assertRaisesRegex(RuntimeError, "local_exact_scenario_confirmation_required"):
+                controller.execute(recovery["scenario_digest"], confirmed=True,
+                                   source=OLD, target=NEW, move=True)
+            witness.assert_not_called()
+
+    def test_move_sequence_stops_at_first_unverified_phase(self) -> None:
+        anchor, approval = "a" * 64, "b" * 64
+        expected = ["move-review", "move-forward", "move-check-forward", "move-inverse",
+                    "move-check-inverse", "move-inverse", "move-check-inverse"]
+        for stop in range(len(expected) + 1):
+            calls = []
+
+            def phase(command, *args):
+                self.assertEqual(args, (anchor,) if not calls else (anchor, approval))
+                calls.append(command)
+                if len(calls) == stop:
+                    raise RuntimeError("trace_unconfirmed")
+                return approval if command == "move-review" else ""
+
+            if stop:
+                with self.assertRaisesRegex(RuntimeError, "trace_unconfirmed"):
+                    controller._move_sequence(phase, anchor)
+                self.assertEqual(calls, expected[:stop])
+            else:
+                controller._move_sequence(phase, anchor)
+                self.assertEqual(calls, expected)
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux exclusive rename only")
+    def test_native_rename_never_overwrites_and_retains_inode(self) -> None:
+        import local_generated_move as move
+
+        with tempfile.TemporaryDirectory() as temp, ExitStack() as stack:
+            root = Path(temp)
+            nested = root / "nested"
+            nested.mkdir(mode=0o700)
+            original = root / OLD
+            target = root / NEW
+            original.write_bytes(b"fictional bytes")
+            target.write_bytes(b"intervening bytes")
+            before = original.stat()
+            left = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+            stack.callback(os.close, left)
+            right = os.open(nested, os.O_RDONLY | os.O_DIRECTORY)
+            stack.callback(os.close, right)
+            with self.assertRaises(FileExistsError):
+                move._rename(left, OLD, right, OLD)
+            self.assertEqual(target.read_bytes(), b"intervening bytes")
+            self.assertTrue(os.path.samestat(original.stat(), before))
+            target.unlink()
+            move._rename(left, OLD, right, OLD)
+            self.assertFalse(original.exists())
+            self.assertTrue(os.path.samestat(target.stat(), before))
+            self.assertEqual(target.read_bytes(), b"fictional bytes")
+            move._rename(right, OLD, left, OLD)
+            self.assertFalse(target.exists())
+            self.assertTrue(os.path.samestat(original.stat(), before))
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux private intent only")
+    def test_intent_exclusive_exact_and_never_rewritten(self) -> None:
+        import local_generated_move as move
+        from docrefactor.generated_recovery_record import digest
+
+        binding = {"fixture": "fictional", "revision": "a" * 64}
+        approval = digest(binding)
+        with tempfile.TemporaryDirectory() as temp, ExitStack() as stack:
+            root = Path(temp)
+            parent = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+            stack.callback(os.close, parent)
+            with self.assertRaises(RuntimeError):
+                move._intent(stack, parent, binding, "0" * 64, create=True)
+            self.assertFalse((root / move.INTENT).exists())
+            move._intent(stack, parent, binding, approval, create=True)
+            record = root / move.INTENT
+            before = record.stat()
+            raw = record.read_bytes()
+            move._intent(stack, parent, binding, approval, create=False)
+            with self.assertRaises(FileExistsError):
+                move._intent(stack, parent, binding, approval, create=True)
+            self.assertEqual(record.read_bytes(), raw)
+            self.assertEqual(record.stat().st_mtime_ns, before.st_mtime_ns)
+            record.write_bytes(b"x" * len(raw))
+            with self.assertRaisesRegex(RuntimeError, "local_move_intent_changed"):
+                move._intent(stack, parent, binding, approval, create=False)
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux local native move only")
+    def test_native_move_inverse_when_traced_namespace_available(self) -> None:
+        witness = local_namespace.check()
+        if not (witness["namespace_witness_verified"] and witness["namespace_trace_calibrated"]
+                and witness["namespace_worker_trace_verified"]):
+            self.skipTest("local traced namespace unavailable; blockers: " +
+                          ",".join(witness["blockers"]))
+        selected = controller.preview(source=OLD, target=NEW, move=True)
+        result = controller.execute(selected["scenario_digest"], confirmed=True,
+                                    source=OLD, target=NEW, move=True)
+        self.assertEqual(result["status"], "verified_generated_move_inverse", result)
+        for flag in ("recovery_verified", "plan_bound", "move_verified", "inverse_verified",
+                     "independent_recovery_worker_observation_verified",
+                     "source_offline_restoration_verified"):
+            self.assertTrue(result[flag])
+        for flag in ("execution_authorized", "egress_authorized", "source_writes",
+                     "existing_source_accepted"):
+            self.assertFalse(result[flag])
+        self.assertEqual(result["blockers"], ["local_abrupt_interruption_unverified"])
+
+
+if __name__ == "__main__":
+    unittest.main()
