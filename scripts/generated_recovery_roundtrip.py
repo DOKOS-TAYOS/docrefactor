@@ -1213,6 +1213,8 @@ def local_main(binding: dict) -> int:
             require((revision is None) == (sys.argv[1] in {"prepare", "prepare-plan"}),
                     "local_plan_phase_revision_mismatch")
             selected = (selection, revision)
+            require("moves" not in selection or (move and interrupt in {None, "forward"}),
+                    "local_batch_selection_invalid")
             require(not move or (selection["source_path"], selection["target_path"]) ==
                     ("fictional.txt", "nested/fictional.txt"), "local_move_selection_invalid")
         root = Path(binding["root"])
@@ -1274,6 +1276,8 @@ def main() -> int:
                 phases = phases | LOCAL_MOVE_PHASES
                 if _LOCAL_INTERRUPT.get() is not None:
                     phases = phases | {"move-interrupt-" + _LOCAL_INTERRUPT.get()}
+                if _LOCAL_PLAN.get() is not None and "moves" in _LOCAL_PLAN.get()[0]:
+                    phases = phases | {"move-check-prefix"}
             require(workspace == root / "docrefactor-l2b-local" and command in phases,
                     "local_recovery_phase_unsupported")
         require(workspace.parent == root and workspace.name.startswith("docrefactor-l2b-")
@@ -1294,7 +1298,8 @@ def main() -> int:
                 prepare(fd)
             elif command == "prepare-plan" and not args and _LOCAL_PLAN.get() is not None:
                 prepare_local_plan(fd)
-            elif (command in LOCAL_MOVE_PHASES or command.startswith("move-interrupt-")) and _LOCAL_MOVE.get():
+            elif (command in LOCAL_MOVE_PHASES or command == "move-check-prefix"
+                  or command.startswith("move-interrupt-")) and _LOCAL_MOVE.get():
                 import local_generated_move as move
 
                 if command == "move-review" and len(args) == 1:
@@ -1305,8 +1310,9 @@ def main() -> int:
                       and command == "move-interrupt-" + _LOCAL_INTERRUPT.get()):
                     move.operate(fd, *args, inverse=_LOCAL_INTERRUPT.get() == "inverse",
                                  interrupt=_LOCAL_INTERRUPT.get())
-                elif command in {"move-check-forward", "move-check-inverse"} and len(args) == 2:
-                    move.check(fd, *args, moved=command == "move-check-forward")
+                elif command in {"move-check-forward", "move-check-inverse", "move-check-prefix"} and len(args) == 2:
+                    move.check(fd, *args, moved=command != "move-check-inverse",
+                               partial=command == "move-check-prefix")
                 else:
                     raise RuntimeError("local_move_invocation_invalid")
             elif command == "replica-plan" and not args:

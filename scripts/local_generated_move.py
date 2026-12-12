@@ -27,11 +27,14 @@ def _require(ok: bool, code: str) -> None:
     recovery.require(ok, "local_move_" + code)
 
 
-def _observe(stack: ExitStack, workspace: int, anchor: str) -> tuple[dict, bool, int, int]:
+def _observe(stack: ExitStack, workspace: int, anchor: str) -> tuple[dict, int, list[tuple[int, int]]]:
     selected = recovery._LOCAL_PLAN.get()
     _require(recovery._LOCAL_MOVE.get() and selected is not None
              and selected[0]["source_path"] == OLD and selected[0]["target_path"] == NEW
              and selected[1] is not None, "profile_required")
+    moves = selected[0].get("moves", [[OLD, NEW]])
+    _require(moves in ([[OLD, NEW]], [[OLD, NEW], ["empty.txt", "nested/empty.txt"]]),
+             "selection_changed")
     _require(set(os.listdir(workspace)) in (
         {"source-offline", "planning", "backup", "restore"},
         {"source-offline", "planning", "backup", "restore", INTENT},
@@ -45,8 +48,8 @@ def _observe(stack: ExitStack, workspace: int, anchor: str) -> tuple[dict, bool,
              "root_identity_changed")
     files = recovery.fixture()
     recovery.exact_tree(stack, original, set(files))
-    old_parent = restored
-    new_parent = recovery.walk_parent(stack, restored, NEW)
+    parents = [(recovery.walk_parent(stack, restored, old),
+                recovery.walk_parent(stack, restored, new)) for old, new in moves]
 
     def exists(parent: int, name: str) -> bool:
         try:
@@ -55,12 +58,20 @@ def _observe(stack: ExitStack, workspace: int, anchor: str) -> tuple[dict, bool,
             return False
         return True
 
-    old, new = exists(old_parent, OLD), exists(new_parent, PurePosixPath(NEW).name)
-    _require(old != new, "name_conflict")
+    states = []
     live = set(files)
-    if new:
-        live.remove(OLD)
-        live.add(NEW)
+    for (old, new), (left, right) in zip(moves, parents, strict=True):
+        original_exists = exists(left, PurePosixPath(old).name)
+        target_exists = exists(right, PurePosixPath(new).name)
+        _require(original_exists != target_exists, "name_conflict")
+        states.append(target_exists)
+        if target_exists:
+            live.remove(old)
+            live.add(new)
+    prefix = sum(states)
+    _require(states == [True] * prefix + [False] * (len(moves) - prefix), "prefix_conflict")
+    relocated = dict(moves[:prefix])
+    moving = dict(moves)
     recovery.exact_tree(stack, restored, live | {"restored.json"})
     record = recovery.pinned_file(stack, restored, "restored.json")
     recovery.private_file(record)
@@ -87,7 +98,7 @@ def _observe(stack: ExitStack, workspace: int, anchor: str) -> tuple[dict, bool,
         recovery.assert_native(source, raw, metadata)
         _require(source_revision_digest(os.fstat(source)) == entries[name].source_revision,
                  "offline_source_changed")
-        current_name = NEW if name == OLD and new else name
+        current_name = relocated.get(name, name)
         parent = recovery.walk_parent(stack, restored, current_name)
         leaf = PurePosixPath(current_name).name
         current = recovery.pinned_file(stack, parent, leaf)
@@ -104,21 +115,24 @@ def _observe(stack: ExitStack, workspace: int, anchor: str) -> tuple[dict, bool,
         # and the restored directory identities must remain exact.
         revisions[name] = ([info.st_dev, info.st_ino, info.st_mode, info.st_nlink,
                             info.st_uid, info.st_gid, info.st_size, info.st_mtime_ns]
-                           if name == OLD else source_revision_digest(info))
-    return {
+                           if name in moving else source_revision_digest(info))
+    binding = {
         "profile": "fixed-local-restored-copy-move-v1",
         "workspace": recovery.identity(workspace), "principal": recovery.principal(),
         "manifest": manifest.digest, "backup": anchor, "restore": expected_record,
         "restore_record_revision": source_revision_digest(os.fstat(record)),
         "plan_revision": selected[1], "selection": selected[0]["selection_digest"],
         "source": OLD, "target": NEW, "directories": directory_ids, "files": revisions,
-    }, new, old_parent, new_parent
+    }
+    if len(moves) > 1:
+        binding.update(profile="fixed-local-restored-copy-batch-v1", moves=moves)
+    return binding, prefix, parents
 
 
 def review(workspace: int, anchor: str) -> str:
     recovery.absent(workspace, INTENT)
     with ExitStack() as stack:
-        binding, moved, _, _ = _observe(stack, workspace, anchor)
+        binding, moved, _ = _observe(stack, workspace, anchor)
         _require(not moved, "initial_state_changed")
         return digest(binding)
 
@@ -152,11 +166,14 @@ def _rename(source: int, old: str, target: int, new: str, *, interrupt: bool = F
     os.fsync(target)
 
 
-def check(workspace: int, anchor: str, approval: str, *, moved: bool) -> None:
+def check(workspace: int, anchor: str, approval: str, *, moved: bool,
+          partial: bool = False) -> None:
     with ExitStack() as stack:
-        binding, observed, _, _ = _observe(stack, workspace, anchor)
+        binding, observed, parents = _observe(stack, workspace, anchor)
         _intent(stack, workspace, binding, approval, create=False)
-        _require(observed == moved, "postcondition_changed")
+        _require(not partial or (len(parents) == 2 and moved), "partial_check_invalid")
+        expected = 1 if partial else len(parents) if moved else 0
+        _require(observed == expected, "postcondition_changed")
 
 
 def operate(workspace: int, anchor: str, approval: str, *, inverse: bool,
@@ -166,25 +183,40 @@ def operate(workspace: int, anchor: str, approval: str, *, inverse: bool,
               interrupt == recovery._LOCAL_INTERRUPT.get() and
               inverse == (interrupt == "inverse")), "interrupt_invalid")
     with ExitStack() as stack:
-        binding, moved, _, _ = _observe(stack, workspace, anchor)
-        _require(inverse or not moved, "forward_replay_refused")
+        binding, prefix, parents = _observe(stack, workspace, anchor)
+        moves = binding.get("moves", [[OLD, NEW]])
+        _require(len(moves) == 1 or interrupt in {None, "forward"}, "batch_interrupt_invalid")
+        _require(inverse or prefix == 0, "forward_replay_refused")
         _intent(stack, workspace, binding, approval, create=not inverse)
-        # Re-observe after durable intent and use the exact pinned parents.
-        current, state, old_parent, new_parent = _observe(stack, workspace, anchor)
-        _require(current == binding and state == moved, "precondition_changed")
         if interrupt == "intent":
+            current, state, _ = _observe(stack, workspace, anchor)
+            _require(current == binding and state == prefix, "precondition_changed")
             os.kill(os.getpid(), signal.SIGKILL)
             raise RuntimeError("local_move_interrupt_not_observed")
+        indices = range(prefix - 1, -1, -1) if inverse else range(len(moves))
+        _require(interrupt != "inverse" or prefix == 1, "interrupt_state_invalid")
+        # A forward phase can only start from prefix zero with fresh intent.
+        # Each inverse only removes the last completed operation in the prefix.
+        for index in indices:
+            with ExitStack() as step:
+                current, state, pinned = _observe(step, workspace, anchor)
+                _intent(step, workspace, current, approval, create=False)
+                _require(current == binding and state == (index + 1 if inverse else index),
+                         "precondition_changed")
+                left, right = pinned[index]
+                old, new = (PurePosixPath(p).name for p in moves[index])
+                if inverse:
+                    _rename(right, new, left, old, interrupt=interrupt == "inverse")
+                else:
+                    _rename(left, old, right, new, interrupt=interrupt == "forward" and index == 0)
+                after, state, _ = _observe(step, workspace, anchor)
+                _require(after == binding and state == (index if inverse else index + 1),
+                         "postcondition_changed")
         if inverse:
-            _require(interrupt is None or moved, "interrupt_state_invalid")
-            if moved:
-                _rename(new_parent, PurePosixPath(NEW).name, old_parent, OLD,
-                        interrupt=interrupt == "inverse")
-            else:
-                # A prior inverse may have died before flushing either parent.
-                os.fsync(old_parent)
-                os.fsync(new_parent)
-        else:
-            _rename(old_parent, OLD, new_parent, PurePosixPath(NEW).name,
-                    interrupt=interrupt == "forward")
+            # Even an already restored prefix may have lost its final flush.
+            current, state, pinned = _observe(stack, workspace, anchor)
+            _require(current == binding and state == 0, "postcondition_changed")
+            for left, right in pinned:
+                os.fsync(left)
+                os.fsync(right)
     check(workspace, anchor, approval, moved=not inverse)

@@ -1,4 +1,4 @@
-# DocRefactor development plan, revision 2.93
+# DocRefactor development plan, revision 2.94
 
 **Date:** 2026-12-12. Active engineering delivery plan; not release, deployment or new capability authorization.
 
@@ -65,11 +65,11 @@ The goal is a usable local document reorganizer, not a stand-alone semantic clas
 
 ### M1 active increment and next executable gate
 
-PR #124 integrated at `3b41bbe457d06d94bd4dc11383bcacce97688b9f`; exact-head CI 49034271595 passed 13/13. Independent clean WSL2 validation on head f4cd21f22b4321f9c632deaf4dde3387db446f8a confirmed all eighteen phases, actual plan-bound recovery, restored-copy move/inverse and repeated inverse; all 31 focused tests passed. Original offline fixture and backup remained intact. The fixed generated Linux single-operation engineering gate has positive actual native evidence, not product approval, Windows local coverage or general FR-16/17 acceptance.
+PR #125 integrated at `4d1db0820359ef1806cd5f37c1ceb5c95954239b`; exact-head CI 49037971605 (13/13), research 49037971486 (6/6) passed. Independent clean WSL2 validation on exact head 0f3de8c153c28d691eb8cd757e6139d7ec53737c confirmed all three worker SIGKILL fault scenarios (intent, forward, inverse), exact state observation and restart reconciliation. All 35 focused tests passed. Positive fixed generated Linux single-operation worker-crash evidence, not controller/host crash, power-loss, Windows local or general product execution acceptance.
 
-Extend that same bounded restored-copy profile with three separately confirmed worker interruption scenarios: after exclusive intent, after forward rename before parent flush, and after inverse rename before parent flush. In each, require the exact single-process SIGKILL trace and termination status for only the selected injected phase; ordinary phases retain the strict successful-exit verifier. Observe the actual namespace state in a new traced worker, reverify the recovery and exact intent, reconcile only the inverse and flush both parents even if already restored, then repeat inverse. No forward replay, external source, new privilege or persistent journal service. Each run verifies only its selected point, not the other cases or power-loss durability. Native tests and exact-head CI pending.
+Deliver a distinct explicitly confirmed two-operation restored-copy profile, with one actual immutable blocked draft binding exactly fictional.txt -> nested/fictional.txt and empty.txt -> nested/empty.txt in that order. Reuse the same plan-linked recovery, native observations, exclusive intent, and no-replace descriptor-relative rename. The only admitted namespace states are the exact initial tree, the first completed move, and both completed moves. Check every transition and anchor; inverse in reverse order, never resume forward after interruption. Separate confirmed full-batch and SIGKILL-after-first-rename scenarios; no generic batch input, overwrite, real-source write or new authority. Implementation and regression tests pending exact-head CI and actual native WSL2 validation.
 
-Next obtain actual native evidence for all three selected interruption scenarios and unchanged normal move/recovery profiles; retain negative target-conflict and intent checks. Then review remaining conflict/restart cases and proceed to bounded multi-operation execution once the single-operation process-crash gate is satisfied. No new hosted-only experiments without a concrete defect; independent human acceptance and Windows local equivalent remain separate.
+Next require native evidence for full two-operation forward/inverse and partial-prefix rollback, unchanged one-operation/recovery regressions and explicit negative conflict/state checks. Then close remaining bounded multi-operation cases and review the smallest supported local reorganizer integration against the actual product approval, scope, isolation and recovery contracts. Do not equate developer scratch tests with product operation authority. No new hosted-only experiments without a concrete defect; independent human acceptance and Windows local equivalent remain separate.
 
 ### Deferred research
 

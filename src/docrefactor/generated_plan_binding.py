@@ -22,6 +22,9 @@ from .inventory import source_id
 from .storage import database
 
 PROFILE = "local-generated-manual-plan-v1"
+BATCH_PROFILE = "local-generated-two-move-plan-v1"
+BATCH_MOVES = (("fictional.txt", "nested/fictional.txt"),
+               ("empty.txt", "nested/empty.txt"))
 BASE_PROFILE = "fixed-generated-local-linux-v1"
 BASE_PREDECESSOR = digest([BASE_PROFILE, "predecessor"])
 DATA = b"DocRefactor generated-only recovery witness\n"
@@ -40,7 +43,7 @@ def _require(condition: bool, code: str) -> None:
         raise AuditError(code)
 
 
-def selection_preview(source: str, target: str) -> dict:
+def selection_preview(source: str, target: str, *, batch: bool = False) -> dict:
     """Pure fixed-fixture selection; neither a saved draft nor an approval."""
     files = _fixture()
     directories = _directories(files) - {"."}
@@ -55,11 +58,15 @@ def selection_preview(source: str, target: str) -> dict:
              and PurePosixPath(source).suffix == PurePosixPath(target).suffix
              and target.casefold() not in {path.casefold() for path in (*files, *directories)},
              "invalid_local_generated_selection")
-    value = {"profile": PROFILE, "source_path": source, "target_path": target,
+    _require(type(batch) is bool and (not batch or (source, target) == BATCH_MOVES[0]),
+             "invalid_local_generated_selection")
+    value = {"profile": BATCH_PROFILE if batch else PROFILE, "source_path": source, "target_path": target,
              "fixture_digest": digest({path: hashlib.sha256(raw).hexdigest()
                                        for path, raw in files.items()}),
              "synthetic_only": True, "plan_approved": False, "execution_authorized": False,
              "source_writes": False, "native_identity_verified": False}
+    if batch:
+        value["moves"] = [list(pair) for pair in BATCH_MOVES]
     return {**value, "selection_digest": digest(value)}
 
 
@@ -78,14 +85,16 @@ class PlanRecoveryBinding:
 
 def bind_current_manual_plan(config: Config, manifest: GeneratedManifest, *,
                              source: str, target: str, selection_digest: str,
-                             revision_digest: str, manifest_digest: str) -> PlanRecoveryBinding:
+                             revision_digest: str, manifest_digest: str,
+                             batch: bool = False) -> PlanRecoveryBinding:
     """Reconstruct one exact current saved draft and link the recovery manifest.
 
     The native manifest is an input to this integrity bridge, not evidence that
     its source identity was actually observed. A subsequent controller must
     independently verify the native source, backup, restore and operation.
     """
-    selection = selection_preview(source, target)
+    selection = selection_preview(source, target, batch=batch)
+    moves = BATCH_MOVES if batch else ((source, target),)
     _require(selection_digest == selection["selection_digest"], "local_selection_changed")
     _require(check_manifest_binding(manifest, manifest_digest), "local_manifest_changed")
     bindings = dict(manifest.bindings)
@@ -111,14 +120,17 @@ def bind_current_manual_plan(config: Config, manifest: GeneratedManifest, *,
                  and not saved["excluded_item_ids"]
                  and "duplicate_retirement" not in saved and "version_retirement" not in saved
                  and saved["validation"]["actionable_count"] == 0
-                 and len(selected) == 1 and len(data["candidates"]) == 1,
+                 and len(selected) == len(moves) and len(data["candidates"]) == len(moves),
                  "local_manual_plan_required")
-        candidate = selected[0]
-        _require((candidate["source_path"], candidate["target_path"]) == (source, target)
-                 and candidate["status"] == "blocked"
-                 and set(candidate["blockers"]) == set(placement.BASE_BLOCKERS)
-                 and candidate["size_bytes"] == str(len(files[source])),
-                 "local_plan_selection_changed")
+        by_path = {(c["source_path"], c["target_path"]): c for c in selected}
+        _require(set(by_path) == set(moves), "local_plan_selection_changed")
+        for old, new in moves:
+            candidate = by_path[old, new]
+            _require(candidate["status"] == "blocked"
+                     and set(candidate["blockers"]) == set(placement.BASE_BLOCKERS)
+                     and candidate["size_bytes"] == str(len(files[old])),
+                     "local_plan_selection_changed")
+        candidate = by_path[source, target]
         # Confirm the complete historical file inventory of the fixed fixture
         # in the same DB snapshot. No live filesystem or byte reads here.
         directories = _directories(files)
@@ -139,6 +151,12 @@ def bind_current_manual_plan(config: Config, manifest: GeneratedManifest, *,
                   "historical_revision_digest": candidate["observed_revision_digest"],
                   "context_digest": saved["context_digest"],
                   "original_manifest_digest": manifest_digest}
+        if batch:
+            fields["profile"] = BATCH_PROFILE
+            fields["ordered_candidates"] = [
+                [old, new, by_path[old, new]["item_id"], by_path[old, new]["observed_revision_digest"]]
+                for old, new in moves
+            ]
         link = digest(fields)
         bound = build_manifest(manifest.entries, {**bindings, "predecessor": link})
         return PlanRecoveryBinding(selection_digest, saved["scope_digest"], saved["scan_id"],
@@ -147,7 +165,7 @@ def bind_current_manual_plan(config: Config, manifest: GeneratedManifest, *,
 
 
 def recheck_binding(config: Config, binding: PlanRecoveryBinding, *,
-                    source: str, target: str) -> bool:
+                    source: str, target: str, batch: bool = False) -> bool:
     """Reconstruct from the exact current draft; never replay a stale link."""
     if type(binding) is not PlanRecoveryBinding:
         return False
@@ -160,7 +178,7 @@ def recheck_binding(config: Config, binding: PlanRecoveryBinding, *,
         rebuilt = bind_current_manual_plan(
             config, original, source=source, target=target,
             selection_digest=binding.selection_digest, revision_digest=binding.revision_digest,
-            manifest_digest=binding.original_manifest_digest)
+            manifest_digest=binding.original_manifest_digest, batch=batch)
         return rebuilt == binding
     except (AuditError, ValueError, TypeError, AttributeError):
         return False

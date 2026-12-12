@@ -21,7 +21,8 @@ from docrefactor.storage import database
 def checked_selection(selection: dict) -> dict:
     if type(selection) is not dict:
         raise AuditError("local_plan_selection_changed")
-    result = bridge.selection_preview(selection.get("source_path"), selection.get("target_path"))
+    result = bridge.selection_preview(selection.get("source_path"), selection.get("target_path"),
+                                      batch=selection.get("profile") == bridge.BATCH_PROFILE)
     if result != selection:
         raise AuditError("local_plan_selection_changed")
     return result
@@ -36,7 +37,8 @@ def create_draft(config: Config, selection: dict) -> str:
     inputs = {
         "expected_scope": config.scope_digest,
         "scan_id": report["scan_id"],
-        "manual_moves": [item_id(source, selection["source_path"]) + "=" + selection["target_path"]],
+        "manual_moves": [item_id(source, old) + "=" + new for old, new in
+                         selection.get("moves", [[selection["source_path"], selection["target_path"]]])],
     }
     preview = plans.preview(config, [], **inputs)
     saved = plans.save(config, [], preview["revision_digest"], confirmed=True, **inputs)
@@ -49,7 +51,7 @@ def _link(config: Config, manifest: GeneratedManifest, selection: dict,
     return bridge.bind_current_manual_plan(
         config, manifest, source=selection["source_path"], target=selection["target_path"],
         selection_digest=selection["selection_digest"], revision_digest=revision,
-        manifest_digest=manifest.digest,
+        manifest_digest=manifest.digest, batch=selection.get("profile") == bridge.BATCH_PROFILE,
     )
 
 
@@ -76,7 +78,8 @@ def bind_live(config: Config, manifest: GeneratedManifest, selection: dict,
                        for entry in manifest.entries)):
             raise AuditError("local_plan_native_manifest_changed")
     if not bridge.recheck_binding(config, binding, source=selection["source_path"],
-                                  target=selection["target_path"]):
+                                  target=selection["target_path"],
+                                  batch=selection.get("profile") == bridge.BATCH_PROFILE):
         raise AuditError("local_plan_revision_changed")
     if any(source_revision_digest(os.fstat(handles[path])) != source_revision_digest(info)
            for path, info in observed.items()):

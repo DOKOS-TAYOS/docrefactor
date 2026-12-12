@@ -98,6 +98,36 @@ class LocalGeneratedMoveTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "local_interrupt_selection_invalid"):
             controller.preview(source=OLD, target=NEW, interrupt="forward")
 
+    def test_batch_is_distinct_and_prefix_rollback_never_replays_forward(self) -> None:
+        normal = controller.preview(source=OLD, target=NEW, move=True)
+        batch = controller.preview(source=OLD, target=NEW, move=True, batch=True)
+        interrupted = controller.preview(source=OLD, target=NEW, move=True,
+                                         batch=True, interrupt="forward")
+        self.assertEqual(len({normal["scenario_digest"], batch["scenario_digest"],
+                              interrupted["scenario_digest"]}), 3)
+        self.assertEqual(batch["selection"]["moves"],
+                         [[OLD, NEW], ["empty.txt", "nested/empty.txt"]])
+        self.assertFalse(batch["batch_verified"])
+        self.assertFalse(batch["partial_batch_rollback_verified"])
+        for options in ({"batch": True}, {"batch": True, "move": True, "interrupt": "inverse"}):
+            with self.assertRaisesRegex(RuntimeError, "local_batch_selection_invalid"):
+                controller.preview(source=OLD, target=NEW, **options)
+        with patch.object(controller.namespace, "check") as witness:
+            with self.assertRaisesRegex(RuntimeError, "local_exact_scenario_confirmation_required"):
+                controller.execute(normal["scenario_digest"], confirmed=True, source=OLD,
+                                   target=NEW, move=True, batch=True)
+            witness.assert_not_called()
+        calls = []
+
+        def phase(command, *args):
+            calls.append(command)
+            return "b" * 64 if command == "move-review" else ""
+
+        controller._interrupt_sequence(phase, "a" * 64, "forward", batch=True)
+        self.assertEqual(calls, ["move-review", "move-interrupt-forward", "move-check-prefix",
+                                 "move-inverse", "move-check-inverse", "move-inverse",
+                                 "move-check-inverse"])
+
     @unittest.skipUnless(sys.platform == "linux", "Linux exclusive rename only")
     def test_native_rename_never_overwrites_and_retains_inode(self) -> None:
         import local_generated_move as move
@@ -200,6 +230,36 @@ class LocalGeneratedMoveTests(unittest.TestCase):
                 self.assertIs(result["inverse_verified"], point != "intent")
                 self.assertEqual(result["blockers"], ["local_other_interruption_cases_unverified",
                                                       "local_multi_operation_unverified"])
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux local native batch only")
+    def test_native_batch_and_partial_rollback_when_traced_namespace_available(self) -> None:
+        witness = local_namespace.check()
+        if not (witness["namespace_witness_verified"] and witness["namespace_trace_calibrated"]
+                and witness["namespace_worker_trace_verified"]):
+            self.skipTest("local traced namespace unavailable; blockers: " +
+                          ",".join(witness["blockers"]))
+        for point in (None, "forward"):
+            with self.subTest(point=point):
+                selected = controller.preview(source=OLD, target=NEW, move=True,
+                                              batch=True, interrupt=point)
+                result = controller.execute(selected["scenario_digest"], confirmed=True,
+                                            source=OLD, target=NEW, move=True,
+                                            batch=True, interrupt=point)
+                self.assertEqual(result["status"], "verified_generated_batch_rollback" if point
+                                 else "verified_generated_batch_inverse", result)
+                self.assertIs(result["batch_verified"], point is None)
+                self.assertIs(result["partial_batch_rollback_verified"], point is not None)
+                self.assertIs(result["move_verified"], point is None)
+                for flag in ("inverse_verified", "recovery_verified", "plan_bound",
+                             "independent_recovery_worker_observation_verified",
+                             "source_offline_restoration_verified"):
+                    self.assertTrue(result[flag])
+                for flag in ("execution_authorized", "egress_authorized", "source_writes",
+                             "existing_source_accepted"):
+                    self.assertFalse(result[flag])
+                if point:
+                    self.assertTrue(result["abrupt_interruption_verified"])
+                    self.assertTrue(result["restart_reconciliation_verified"])
 
 
 if __name__ == "__main__":
