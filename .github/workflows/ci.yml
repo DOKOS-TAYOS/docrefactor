@@ -857,9 +857,17 @@ jobs:
             echo "L3 Linux different generated replica refused despite identical bytes"
           )
           # Actual operation on a separate fixed generated replica only.
-          for scenario in complete interrupted; do
+          for scenario in complete interrupted alternate; do
             (
               export DOCREFACTOR_L3_REPLICA=1
+              export DOCREFACTOR_L3_SELECTION=fixed
+              old_path=engineering/project-a/notes.md
+              new_path=empty/notes.md
+              if test "$scenario" = alternate; then
+                export DOCREFACTOR_L3_SELECTION=alternate
+                old_path=engineering/project-a/report-copy.txt
+                new_path=administration/reviewed-copy.txt
+              fi
               workspace="$(mktemp -d "$RUNNER_TEMP/docrefactor-l2b-l3-XXXXXXXX")"
               run_recovery prepare "$workspace"
               sudo mount --bind "$workspace/source" "$workspace/source"
@@ -880,8 +888,8 @@ jobs:
               # Controller-only synthetic conflicts; retain every interposed
               # file in a disjoint private holding directory, never delete it.
               holding="$(mktemp -d "$RUNNER_TEMP/docrefactor-l2b-l3-conflict-XXXXXXXX")"
-              original="$workspace/source/engineering/project-a/notes.md"
-              target="$workspace/source/empty/notes.md"
+              original="$workspace/source/$old_path"
+              target="$workspace/source/$new_path"
               journal="$workspace/replica-operation.jsonl"
               original_before="$(stat -c '%d:%i:%s:%y' "$original")"
               printf 'Fictional intervening destination\n' > "$target"
@@ -900,7 +908,7 @@ jobs:
 
               # A byte-identical restored file with a changed native mtime
               # must invalidate the operation even though backup remains valid.
-              restored="$workspace/restore/engineering/project-a/notes.md"
+              restored="$workspace/restore/$old_path"
               restored_before="$(stat -c '%d:%i:%s:%y' "$restored")"
               mv -T --no-clobber "$restored" "$holding/original-restore"
               cp -a "$holding/original-restore" "$restored"
@@ -927,8 +935,8 @@ jobs:
                 rc=0
                 run_recovery replica-interrupt-move "$workspace" "$anchor" "$operation" || rc=$?
                 test "$rc" -eq 137
-                test ! -e "$workspace/source/engineering/project-a/notes.md"
-                test -f "$workspace/source/empty/notes.md"
+                test ! -e "$workspace/source/$old_path"
+                test -f "$workspace/source/$new_path"
                 journal_conflict="$(sha256sum "$journal")"
                 target_before="$(stat -c '%d:%i:%s:%y' "$target")"
                 printf 'Fictional intervening inverse destination\n' > "$original"
@@ -947,17 +955,17 @@ jobs:
                 rc=0
                 run_recovery replica-interrupt-inverse "$workspace" "$anchor" "$operation" || rc=$?
                 test "$rc" -eq 137
-                test "$workspace/source/engineering/project-a/notes.md" -ef "$workspace/source/empty/notes.md"
+                test "$workspace/source/$old_path" -ef "$workspace/source/$new_path"
                 run_recovery replica-recover "$workspace" "$anchor" "$operation"
               fi
-              test -f "$workspace/source/engineering/project-a/notes.md"
-              test ! -e "$workspace/source/empty/notes.md"
+              test -f "$workspace/source/$old_path"
+              test ! -e "$workspace/source/$new_path"
               journal_before="$(sha256sum "$workspace/replica-operation.jsonl")"
               run_recovery replica-recover "$workspace" "$anchor" "$operation"
               test "$(sha256sum "$workspace/replica-operation.jsonl")" = "$journal_before"
               run_recovery verify-backup "$workspace" "$anchor"
               run_recovery check-restored "$workspace" "$anchor" "$reviewed"
-              echo "L3 Linux verified fixed move/inverse and idempotent recovery: $scenario"
+              echo "L3 Linux verified selected move/inverse and idempotent recovery: $scenario"
             )
           done
           echo "L2b Linux independent exec/network traces verified: $(find "$trace_dir" -maxdepth 1 -type f -name 'trace-*' | wc -l)"
