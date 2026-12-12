@@ -39,6 +39,15 @@ from .change_source import refresh_status, capabilities as change_capabilities
 from .diagnostics import issues, scoped_report
 
 
+def _version_retirement_args(args) -> dict | None:
+    values = (args.version_keep, args.version_designation, args.version_family_digest)
+    if all(value is None for value in values):
+        return None
+    if any(value is None for value in values):
+        raise AuditError("invalid_version_retirement_binding")
+    return dict(zip(("keep_item_id", "designation_id", "family_digest"), values))
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="docrefactor")
     parser.add_argument("--version", action="version", version=__version__)
@@ -286,6 +295,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             mode.add_argument("--target", action="append", default=[],
                               metavar="CATEGORY=EXISTING_DIRECTORY")
             mode.add_argument("--move", action="append", metavar="ITEM_ID=TARGET_PATH")
+            plan_parser.add_argument("--version-keep", metavar="ITEM_ID")
+            plan_parser.add_argument("--version-designation", type=int, metavar="ID")
+            plan_parser.add_argument("--version-family-digest", metavar="DIGEST")
         if command == "plan-save":
             plan_parser.add_argument("--revision-digest", required=True)
             plan_parser.add_argument("--confirm", action="store_true")
@@ -475,13 +487,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                                        root_index=args.root, scan_id=args.scan_id,
                                        revision_id=args.revision_id, previous_id=args.previous_id,
                                        excluded_item_ids=args.exclude, renames=args.rename,
-                                       destinations=args.destination, manual_moves=args.move)
+                                       destinations=args.destination, manual_moves=args.move,
+                                       version_retirement=_version_retirement_args(args))
             elif args.command == "plan-save":
                 result = plans.save(config, args.target, args.revision_digest, expected_scope=args.expected_scope,
                                     root_index=args.root, scan_id=args.scan_id,
                                     revision_id=args.revision_id, previous_id=args.previous_id,
                                     confirmed=args.confirm, excluded_item_ids=args.exclude, renames=args.rename,
-                                    destinations=args.destination, manual_moves=args.move)
+                                    destinations=args.destination, manual_moves=args.move,
+                                       version_retirement=_version_retirement_args(args))
             elif args.command == "plan-current":
                 result = plans.current(config, root_index=args.root)
             elif args.command == "plan-tree":
