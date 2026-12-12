@@ -53,6 +53,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     local.add_argument("--scenario-digest")
     local.add_argument("--confirm", action="store_true")
     local.add_argument("--recover", action="store_true", help="restore an interrupted generated scenario")
+    generated = sub.add_parser("generated-move-preview",
+                               help="preview a move/inverse on the built-in fictional fixture only")
+    generated.add_argument("--source", required=True, help="exact built-in fixture file")
+    generated.add_argument("--target", required=True, help="vacant path under an existing fixture directory")
     scoped = sub.add_parser("scoped-report")
     scoped.add_argument("path", type=Path)
     scoped.add_argument("--root", type=int, default=0)
@@ -374,6 +378,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 result = local_rehearsal.run(args.path, args.scenario_digest, confirmed=args.confirm)
             else:
                 result = local_rehearsal.preview(args.path)
+        elif args.command == "generated-move-preview":
+            result = local_rehearsal.preview_selection(args.source, args.target)
         elif args.command == "source-preview":
             result = source_preview(args.path, args.root, max_depth=args.max_depth, max_entries=args.max_entries)
         elif args.command == "source-create":
