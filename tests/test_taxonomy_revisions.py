@@ -18,6 +18,7 @@ from docrefactor.demo import CONFIG, FIXTURE, initialize
 from docrefactor.inventory import scan
 from docrefactor.evidence import record
 from docrefactor.query import page
+from docrefactor.storage import SCHEMA_VERSION
 from docrefactor.recovery import backup, rehearse, stage, verify
 from docrefactor.retention import preview as retention_preview
 from docrefactor.taxonomy import approve_revision, current_revision, history, preview_revision
@@ -293,8 +294,8 @@ class TaxonomyRevisionTests(unittest.TestCase):
         self.assertFalse(report["deletion_authorized"])
         backup_path = self.workspace / "backup-taxonomy"
         checked = backup(self.cfg, backup_path, confirmed=True)
-        self.assertEqual(checked["schema_version"], 14)
-        self.assertEqual(verify(self.cfg, backup_path)["schema_version"], 14)
+        self.assertEqual(checked["schema_version"], SCHEMA_VERSION)
+        self.assertEqual(verify(self.cfg, backup_path)["schema_version"], SCHEMA_VERSION)
         staged = stage(self.cfg, backup_path, self.workspace / "recovery-taxonomy",
                        checked["manifest_sha256"], confirmed=True)
         self.assertFalse(staged["activated"])
