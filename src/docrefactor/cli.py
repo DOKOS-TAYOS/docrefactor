@@ -298,6 +298,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             plan_parser.add_argument("--version-keep", metavar="ITEM_ID")
             plan_parser.add_argument("--version-designation", type=int, metavar="ID")
             plan_parser.add_argument("--version-family-digest", metavar="DIGEST")
+            plan_parser.add_argument("--duplicate-keep", metavar="ITEM_ID")
+            plan_parser.add_argument("--confirm-duplicate-read", action="store_true")
         if command == "plan-save":
             plan_parser.add_argument("--revision-digest", required=True)
             plan_parser.add_argument("--confirm", action="store_true")
@@ -488,14 +490,18 @@ def main(argv: Sequence[str] | None = None) -> int:
                                        revision_id=args.revision_id, previous_id=args.previous_id,
                                        excluded_item_ids=args.exclude, renames=args.rename,
                                        destinations=args.destination, manual_moves=args.move,
-                                       version_retirement=_version_retirement_args(args))
+                                       version_retirement=_version_retirement_args(args),
+                                       duplicate_keep_item_id=args.duplicate_keep,
+                                       confirm_duplicate_read=args.confirm_duplicate_read)
             elif args.command == "plan-save":
                 result = plans.save(config, args.target, args.revision_digest, expected_scope=args.expected_scope,
                                     root_index=args.root, scan_id=args.scan_id,
                                     revision_id=args.revision_id, previous_id=args.previous_id,
                                     confirmed=args.confirm, excluded_item_ids=args.exclude, renames=args.rename,
                                     destinations=args.destination, manual_moves=args.move,
-                                       version_retirement=_version_retirement_args(args))
+                                       version_retirement=_version_retirement_args(args),
+                                       duplicate_keep_item_id=args.duplicate_keep,
+                                       confirm_duplicate_read=args.confirm_duplicate_read)
             elif args.command == "plan-current":
                 result = plans.current(config, root_index=args.root)
             elif args.command == "plan-tree":

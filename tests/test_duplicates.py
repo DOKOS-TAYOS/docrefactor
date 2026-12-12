@@ -40,6 +40,77 @@ class DuplicateTests(unittest.TestCase):
         )
         self.assertFalse(group["eligible_for_removal"])
 
+    def _archival_inputs(self):
+        from docrefactor.query import page
+
+        scan_id = scan(self.cfg)["scan_id"]
+        ids = {x["relative_path"]: x["item_id"] for x in page(self.cfg, 0, term="report")["items"]}
+        keep = ids["engineering/project-a/report.txt"]
+        retire = ids["engineering/project-a/report-copy.txt"]
+        return {"expected_scope": self.cfg.scope_digest, "scan_id": scan_id,
+                "duplicate_keep_item_id": keep, "manual_moves": [retire + "=empty/report-copy.txt"]}, ids
+
+    def test_duplicate_archival_exact_confirmation_and_historical_reopen(self) -> None:
+        from docrefactor import plans
+
+        inputs, _ = self._archival_inputs()
+        with patch("docrefactor.duplicates.verified_open") as reader:
+            with self.assertRaisesRegex(AuditError, "explicit_duplicate_retirement_read_required"):
+                plans.preview(self.cfg, [], **inputs)
+            reader.assert_not_called()
+        proposal = plans.preview(self.cfg, [], **inputs, confirm_duplicate_read=True)
+        binding = proposal["duplicate_retirement"]
+        self.assertEqual(binding["keep_path"], "engineering/project-a/report.txt")
+        self.assertEqual(binding["comparison_bytes"], 2 * (self.folder / "report.txt").stat().st_size)
+        self.assertFalse(binding["live_equality_verified"])
+        self.assertFalse(binding["archive_authorized"])
+        self.assertFalse(proposal["execution_authorized"])
+        with self.assertRaisesRegex(AuditError, "explicit_duplicate_retirement_read_required"):
+            plans.save(self.cfg, [], proposal["revision_digest"], confirmed=True, **inputs)
+        saved = plans.save(self.cfg, [], proposal["revision_digest"], confirmed=True,
+                           **inputs, confirm_duplicate_read=True)
+        with patch("docrefactor.duplicates.verified_open") as reader:
+            self.assertEqual(plans.current(self.cfg)["revision"], saved)
+            plans.tree(self.cfg, saved["revision_digest"])
+            reader.assert_not_called()
+        self.assertTrue((self.folder / "report-copy.txt").exists())
+        self.assertFalse((self.root / "empty/report-copy.txt").exists())
+        scan(self.cfg)
+        self.assertEqual(plans.current(self.cfg)["status"], "stale")
+
+    def test_duplicate_archival_refuses_non_sibling_keep_and_limits(self) -> None:
+        from docrefactor import plans
+
+        inputs, ids = self._archival_inputs()
+        keep = inputs["duplicate_keep_item_id"]
+        for move in (keep + "=empty/report.txt",
+                     ids["engineering/project-b/report.txt"] + "=empty/report.txt",
+                     ids["engineering/project-a/report-copy.txt"] + "=engineering/project-a/other.txt"):
+            with self.subTest(move=move), patch("docrefactor.duplicates.verified_open") as reader:
+                with self.assertRaisesRegex(AuditError, "invalid_duplicate_retirement_selection"):
+                    plans.preview(self.cfg, [], **{**inputs, "manual_moves": [move]},
+                                  confirm_duplicate_read=True)
+                reader.assert_not_called()
+        with patch("docrefactor.duplicate_retirement.MAX_READ_BYTES", 1), \
+                patch("docrefactor.duplicates.verified_open") as reader:
+            with self.assertRaisesRegex(AuditError, "duplicate_retirement_read_limit"):
+                plans.preview(self.cfg, [], **inputs, confirm_duplicate_read=True)
+            reader.assert_not_called()
+
+    def test_duplicate_archival_save_rechecks_bytes(self) -> None:
+        from docrefactor import plans
+
+        inputs, _ = self._archival_inputs()
+        proposal = plans.preview(self.cfg, [], **inputs, confirm_duplicate_read=True)
+        path = self.folder / "report-copy.txt"
+        info = path.stat()
+        path.write_bytes(b"x" * info.st_size)
+        os.utime(path, ns=(info.st_atime_ns, info.st_mtime_ns))
+        with self.assertRaisesRegex(AuditError, "duplicate_retirement_content_differs|file_revision_changed"):
+            plans.save(self.cfg, [], proposal["revision_digest"], confirmed=True,
+                       **inputs, confirm_duplicate_read=True)
+        self.assertEqual(plans.current(self.cfg)["status"], "not_configured")
+
     def test_hash_collision_does_not_claim_equality(self) -> None:
         path = self.folder / "report-copy.txt"
         path.write_bytes(b"x" * (self.folder / "report.txt").stat().st_size)
