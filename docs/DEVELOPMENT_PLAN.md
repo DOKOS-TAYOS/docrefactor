@@ -1,4 +1,4 @@
-# DocRefactor development plan, revision 2.87
+# DocRefactor development plan, revision 2.88
 
 **Date:** 2026-12-12. Active engineering delivery plan; not release, deployment or new capability authorization.
 
@@ -65,11 +65,11 @@ The goal is a usable local document reorganizer, not a stand-alone semantic clas
 
 ### M1 active increment and next executable gate
 
-PR #118 integrated at `8ca1a41c36b6c6c9bd26572243a245d072aaff63` after corrected exact-head CI 49008778661 (13/13) and research 49008778550 (6/6). Windows 3.12 timestamp regression and capsule staging passed. Previous main CI 49005594202 passed after browser timeout retry. Both Linux core jobs 150742604838/150742604915 skipped the full local recovery roundtrip at the explicit `namespace_controller_launch_unconfirmed` stage; no positive namespace or recovery acceptance on those runners. Connected environment still lacks trusted strace and GitHub checkout DNS. Do not weaken host policy or replace native evidence with mock/hosted results.
+PR #119 integrated at `962d6260ac005114b99d7467158360391d9b9463`; exact-head CI 49009932356 (13/13), research 49009932384 (6/6), main CI 49010751259 (13/13) and research 49010751157 (6/6) passed. Four Linux core logs confirm the new bridge regressions and explicit native roundtrip skips (`namespace_controller_launch_unconfirmed`). No positive traced local recovery acceptance. Current connected environment lacks strace and GitHub checkout DNS.
 
-Advance the deterministic part of the critical path: internal generated-plan binding bridge for the fixed four-file local L2 fixture. Pure exact selection preview (existing generated directories, portable noncolliding same-suffix target); reconstruct the exact current saved one-file manual draft and historical fixture inventory in one read-only SQLite snapshot. Match independent manifest fixture expectations and exact original manifest digest, bind the scope, scan, item/revision/context and selection to a new manifest predecessor digest. Reconstruct the original manifest and exact current draft on recheck, including with the source offline. Reject stale or altered revisions/selection, extra files/directories, multiple operations, additional blockers or nonlocal manifest profile. Actual synthetic inventory/plan tests added; no native source identity, recovery success or execution authority inferred. No public API or controller dispatch consumes the linked manifest yet; the existing local L2 capsule and native admission are unchanged. Exact-head tests pending.
+Implement the distinct generated-only manual-plan recovery profile: explicit fictional source/target selection and scenario confirmation bind a separate exact code capsule. Create a real immutable blocked draft from an actual generated inventory in a separately traced worker after the read-only mount; carry its exact revision through all subsequent phases. Match historical objects to pinned native file and directory handles and link the manifest before backup; rebuild the exact link for backup verification and offline restoration. Retain the original L2 and hosted profiles, no arbitrary source, no product plan approval, no move or release authority. New deterministic and native-gated regression coverage; exact-head CI pending.
 
-Next integrate the verified binding into a separate generated-only plan creation/approval and native recovery profile with its complete code closure, independent source identity/rights, and exact backup/restore proof. Require positive actual traced local recovery on a supported non-elevated environment before move/inverse/restart acceptance, then bounded multi-operation execution. No new hosted-only experiments without a concrete defect; no real-source write or release authority.
+Next obtain positive actual traced plan-bound recovery on a supported non-elevated environment. Only then proceed to separate move/inverse/restart acceptance and bounded multi-operation execution. No new hosted-only experiments without a concrete defect; no real-source write or release authority.
 
 ### Deferred research
 

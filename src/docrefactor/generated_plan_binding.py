@@ -3,7 +3,7 @@
 Only the fixed local L2 fictional fixture is supported. This module reads
 historical planning state, not source files. It cannot establish native
 identity, isolation, recovery success, operation rights or execution authority.
-No CLI/API dispatch or recovery worker consumes the bound manifest yet.
+The distinct generated-only developer recovery worker consumes the link; no product CLI/API dispatch.
 """
 from __future__ import annotations
 

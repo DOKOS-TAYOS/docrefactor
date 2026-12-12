@@ -58,6 +58,34 @@ CODE_FILES = ("scripts/local_generated_recovery.py", "scripts/generated_recovery
               "src/docrefactor/bounded_regex.py")
 
 
+PLAN_CODE_FILES = CODE_FILES + ("scripts/local_generated_plan.py", *(
+    "src/docrefactor/" + name + ".py" for name in (
+        "generated_plan_binding", "plans", "placement", "inventory", "storage",
+        "duplicate_retirement", "versions", "duplicates", "permissions", "query",
+        "move_graph", "taxonomy", "analytics", "evidence", "organization",
+        "extraction", "text_worker", "worker_transport", "linux_text_isolation", "jobs",
+    )
+))
+PLAN_PROFILE = "local-linux-l2-manual-plan-v1"
+
+
+def _selection(source: str | None, target: str | None) -> dict | None:
+    if source is None and target is None:
+        return None
+    require(source is not None and target is not None, "local_plan_selection_required")
+    from docrefactor.core import AuditError
+    from docrefactor.generated_plan_binding import selection_preview
+
+    try:
+        return selection_preview(source, target)
+    except AuditError as exc:
+        raise RuntimeError("local_plan_selection_invalid") from exc
+
+
+def _code_files(selection: dict | None) -> tuple[str, ...]:
+    return PLAN_CODE_FILES if selection is not None else CODE_FILES
+
+
 def require(ok: bool, code: str) -> None:
     if not ok:
         raise RuntimeError(code)
@@ -73,10 +101,10 @@ def _code_revision(info: os.stat_result, *, cross_api: bool = False) -> tuple:
             info.st_mtime_ns, timestamp, birth)
 
 
-def _read_code(root: Path) -> dict[str, bytes]:
+def _read_code(root: Path, code_files: tuple[str, ...] = CODE_FILES) -> dict[str, bytes]:
     result = {}
     total = 0
-    for name in CODE_FILES:
+    for name in code_files:
         path = root / name
         before = path.lstat()
         require(stat.S_ISREG(before.st_mode) and before.st_size <= MAX_CODE_FILE,
@@ -101,10 +129,10 @@ def _code_digest(code: dict[str, bytes]) -> str:
     return digest({name: hashlib.sha256(raw).hexdigest() for name, raw in code.items()})
 
 
-def _capsule_digest(root: Path) -> str:
+def _capsule_digest(root: Path, code_files: tuple[str, ...] = CODE_FILES) -> str:
     # Fixed tree, no symlink directories or cached/extra module files.
     expected: dict[Path, set[str]] = {}
-    for name in CODE_FILES:
+    for name in code_files:
         path = Path(name)
         for part in (path, *path.parents):
             if part != Path("."):
@@ -118,11 +146,12 @@ def _capsule_digest(root: Path) -> str:
                 require(item.name in children, "local_code_extra_entry")
                 names.add(item.name)
         require(names == children, "local_code_missing_entry")
-    return _code_digest(_read_code(root))
+    return _code_digest(_read_code(root, code_files))
 
 
-def _stage_code(root: Path, expected_digest: str) -> Path:
-    code = _read_code(REPO)
+def _stage_code(root: Path, expected_digest: str,
+                code_files: tuple[str, ...] = CODE_FILES) -> Path:
+    code = _read_code(REPO, code_files)
     require(_code_digest(code) == expected_digest, "local_code_confirmation_changed")
     target = root / CAPSULE
     target.mkdir(mode=0o700)
@@ -131,25 +160,31 @@ def _stage_code(root: Path, expected_digest: str) -> Path:
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         with path.open("xb") as stream:
             stream.write(raw)
-    require(_capsule_digest(target) == expected_digest, "local_code_capsule_changed")
+    require(_capsule_digest(target, code_files) == expected_digest, "local_code_capsule_changed")
     return target
 
 
-def preview() -> dict:
-    value = {"profile": PROFILE, "fixture_digest": digest({
+def preview(*, source: str | None = None, target: str | None = None) -> dict:
+    selection = _selection(source, target)
+    value = {"profile": PLAN_PROFILE if selection is not None else PROFILE, "fixture_digest": digest({
         name: hashlib.sha256(data).hexdigest()
         for name, data in generated_fixture_files(DATA).items()}),
-        "code_digest": _code_digest(_read_code(REPO)), "synthetic_only": True, "source_writes": False,
+        "code_digest": _code_digest(_read_code(REPO, _code_files(selection))), "synthetic_only": True, "source_writes": False,
         "execution_authorized": False, "existing_source_accepted": False,
         "egress_authorized": False, "plan_bound": False, "move_verified": False}
+    if selection is not None:
+        value["selection"] = selection
     return {**value, "scenario_digest": digest(value), "status": "preview"}
 
 
 def _sequence(phase: Callable[..., str], readonly: Callable[[], None],
-              offline: Callable[[], None]) -> None:
+              offline: Callable[[], None], *,
+              prepare_plan: Callable[[], None] | None = None) -> None:
     """Advance only after the previous exact traced phase has succeeded."""
     phase("prepare")
     readonly()
+    if prepare_plan is not None:
+        prepare_plan()
     approval = phase("preview")
     anchor = phase("backup", approval)
     phase("verify-backup", anchor)
@@ -207,27 +242,32 @@ def _controller(root: Path, binding: dict, expected_digest: str) -> None:
     with open("/proc/self/status", encoding="ascii") as stream:
         fields = dict(line.split(":", 1) for line in stream if ":" in line)
     require(fields["NoNewPrivs"].strip() == "1", "local_controller_privileges_unconfirmed")
-    scenario = preview()
+    selection = binding.get("plan_selection")
+    scenario = preview(**({"source": selection["source_path"], "target": selection["target_path"]}
+                         if selection is not None else {}))
+    require(scenario.get("selection") == selection and "plan_revision" not in binding,
+            "local_plan_scenario_changed")
     require(scenario["scenario_digest"] == expected_digest, "local_scenario_changed")
-    require(_capsule_digest(REPO) == scenario["code_digest"], "local_code_capsule_changed")
+    code_files = _code_files(selection)
+    require(_capsule_digest(REPO, code_files) == scenario["code_digest"], "local_code_capsule_changed")
     resource.setrlimit(resource.RLIMIT_FSIZE, (LIMIT, LIMIT))
     workspace = root / WORKSPACE
     workspace.mkdir(mode=0o700)
     python = [sys.executable, "-I", "-S", "-B", "-c"]
     require(_observe(root, "calibration", python + [observation.CONTROL],
                      calibration=True) == "", "local_calibration_output")
-    raw_binding = json.dumps(binding, sort_keys=True)
     count = 0
 
     def phase(command: str, *args: str) -> str:
         nonlocal count
         count += 1
         require(bool(os.statvfs(REPO).f_flag & os.ST_RDONLY), "local_code_not_readonly")
-        require(_capsule_digest(REPO) == scenario["code_digest"], "local_code_capsule_changed")
+        require(_capsule_digest(REPO, code_files) == scenario["code_digest"], "local_code_capsule_changed")
         value = _observe(root, f"{count:02d}-{command}",
-                         python + [WORKER, str(REPO), raw_binding, command, str(workspace), *args])
-        require(_capsule_digest(REPO) == scenario["code_digest"], "local_code_capsule_changed")
-        if command in {"preview", "backup", "restore-preview"}:
+                         python + [WORKER, str(REPO), json.dumps(binding, sort_keys=True),
+                                   command, str(workspace), *args])
+        require(_capsule_digest(REPO, code_files) == scenario["code_digest"], "local_code_capsule_changed")
+        if command in {"prepare-plan", "preview", "backup", "restore-preview"}:
             require(DIGEST.fullmatch(value.rstrip("\n")) is not None
                     and value.count("\n") == 1 and value.endswith("\n"),
                     "local_phase_digest_invalid")
@@ -278,13 +318,20 @@ def _controller(root: Path, binding: dict, expected_digest: str) -> None:
         source.rename(offline_source)
         require(not source.exists() and offline_source.is_dir(), "local_offline_state_invalid")
 
+    def prepare_plan() -> None:
+        # The controller accepts only the digest produced by the separately
+        # traced synthetic draft phase, under the exact confirmed selection.
+        # This is not human approval of a product plan or permission to move.
+        binding["plan_revision"] = phase("prepare-plan")
+
     capsule_name = os.fsencode(REPO)
     require(mount(capsule_name, capsule_name, None, 4096, None) == 0, "local_code_bind_failed")
     try:
         require(mount(None, capsule_name, None, 4096 | 32 | 15, None) == 0
                 and bool(os.statvfs(REPO).f_flag & os.ST_RDONLY), "local_code_readonly_failed")
-        _sequence(phase, readonly, offline)
-        require(count == 10 and not source.exists(), "local_recovery_sequence_incomplete")
+        _sequence(phase, readonly, offline, prepare_plan=prepare_plan if selection is not None else None)
+        require(count == (11 if selection is not None else 10) and not source.exists(),
+                "local_recovery_sequence_incomplete")
     finally:
         try:
             if mounted:
@@ -306,8 +353,11 @@ def _child(root: str, binding: str, expected_digest: str) -> None:
     print("local-recovery-verified", flush=True)
 
 
-def execute(expected_digest: str, *, confirmed: bool = False) -> dict:
-    result = preview()
+def execute(expected_digest: str, *, confirmed: bool = False,
+            source: str | None = None, target: str | None = None) -> dict:
+    result = preview(source=source, target=target)
+    selection = result.get("selection")
+    code_files = _code_files(selection)
     require(confirmed is True and expected_digest == result["scenario_digest"],
             "local_exact_scenario_confirmation_required")
     result.update(status="blocked", recovery_verified=False,
@@ -324,12 +374,14 @@ def execute(expected_digest: str, *, confirmed: bool = False) -> dict:
                 "local_scratch_parent_invalid")
         with tempfile.TemporaryDirectory(prefix=PREFIX, dir="/tmp") as temp:
             root = Path(temp)
-            capsule = _stage_code(root, result["code_digest"])
+            capsule = _stage_code(root, result["code_digest"], code_files)
             info = root.lstat()
             binding = {"root": str(root), "identity": [info.st_dev, info.st_ino],
                        "namespaces": {key: os.stat("/proc/self/ns/" + key).st_ino
                                       for key in namespace.NAMESPACES},
                        "uid": os.getuid(), "gid": os.getgid()}
+            if selection is not None:
+                binding["plan_selection"] = selection
             command = [namespace.TOOLS[0], "--no-new-privs", namespace.TOOLS[1],
                        "--user", "--map-user=" + str(os.getuid()), "--map-group=" + str(os.getgid()),
                        "--keep-caps", "--mount", "--net", "--propagation", "private",
@@ -353,10 +405,12 @@ def execute(expected_digest: str, *, confirmed: bool = False) -> dict:
                     code = output.decode("ascii", errors="ignore").strip()
                     require(False, code if re.fullmatch(r"local_[a-z0-9_-]{1,100}", code)
                             else "local_native_recovery_unconfirmed")
-            require(_capsule_digest(capsule) == result["code_digest"], "local_code_capsule_changed")
+            require(_capsule_digest(capsule, code_files) == result["code_digest"], "local_code_capsule_changed")
         return {**result, "status": "verified_generated_recovery", "recovery_verified": True,
                 "independent_recovery_worker_observation_verified": True,
-                "source_offline_restoration_verified": True, "blockers": ["local_plan_and_move_unverified"]}
+                "source_offline_restoration_verified": True,
+                "plan_bound": selection is not None,
+                "blockers": ["local_move_unverified" if selection is not None else "local_plan_and_move_unverified"]}
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
         code = str(exc) if type(exc) is RuntimeError else "local_native_recovery_unconfirmed"
         return {**result, "blockers": [code]}
@@ -366,12 +420,15 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scenario-digest")
     parser.add_argument("--confirm", action="store_true")
+    parser.add_argument("--plan-source", help="Fixed generated fixture relative source only")
+    parser.add_argument("--plan-target", help="Generated existing directory and new relative filename")
     args = parser.parse_args()
     try:
         if args.confirm or args.scenario_digest is not None:
-            result = execute(args.scenario_digest, confirmed=args.confirm)
+            result = execute(args.scenario_digest, confirmed=args.confirm,
+                             source=args.plan_source, target=args.plan_target)
         else:
-            result = preview()
+            result = preview(source=args.plan_source, target=args.plan_target)
         print(json.dumps(result, sort_keys=True))
         return 1 if result["status"] == "blocked" else 0
     except (OSError, ValueError, RuntimeError):
