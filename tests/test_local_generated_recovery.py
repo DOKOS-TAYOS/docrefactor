@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -30,15 +31,62 @@ class LocalGeneratedRecoveryTests(unittest.TestCase):
                     controller.execute(expected, confirmed=confirmed)
             check.assert_not_called()
 
+    def test_exact_capsule_rejects_extra_cached_or_changed_code(self) -> None:
+        expected = controller.preview()["code_digest"]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            with self.assertRaisesRegex(RuntimeError, "local_code_confirmation_changed"):
+                controller._stage_code(root, "0" * 64)
+            self.assertFalse((root / controller.CAPSULE).exists())
+            capsule = controller._stage_code(root, expected)
+            self.assertEqual(controller._capsule_digest(capsule), expected)
+            cache = capsule / "src/docrefactor/__pycache__"
+            cache.mkdir()
+            (cache / "unexpected.pyc").write_bytes(b"fictional cache")
+            with self.assertRaisesRegex(RuntimeError, "local_code_extra_entry"):
+                controller._capsule_digest(capsule)
+            (cache / "unexpected.pyc").unlink()
+            cache.rmdir()
+            module = capsule / "src/docrefactor/core.py"
+            original = module.read_bytes()
+            module.write_bytes(original + b"\n# changed\n")
+            self.assertNotEqual(controller._capsule_digest(capsule), expected)
+            self.assertEqual(controller.preview()["code_digest"], expected)
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux recovery worker only")
+    def test_capsule_import_has_no_unbound_project_dependencies(self) -> None:
+        expected = controller.preview()["code_digest"]
+        with tempfile.TemporaryDirectory() as temp:
+            capsule = controller._stage_code(Path(temp), expected)
+            code = (
+                "import sys; from pathlib import Path; "
+                "p=Path(sys.argv[1]); sys.path[:0]=[str(p/'src'),str(p/'scripts')]; "
+                "import generated_recovery_roundtrip as worker; "
+                "import local_generated_recovery as controller; "
+                "assert controller._capsule_digest(p)==sys.argv[2]; "
+                "assert len(worker.fixture())==4; "
+                "assert not any(name in sys.modules for name in "
+                "('docrefactor.local_rehearsal','docrefactor.plans','docrefactor.demo','docrefactor.storage')); "
+                "assert all(str(p) in str(module.__file__) for name,module in sys.modules.items() "
+                "if name=='docrefactor' or name.startswith('docrefactor.'))"
+            )
+            result = subprocess.run([sys.executable, "-I", "-S", "-B", "-c", code,
+                                     str(capsule), expected],
+                                    cwd=temp, env=local_namespace.ENV,
+                                    capture_output=True, timeout=15)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(controller._capsule_digest(capsule), expected)
+
     def test_missing_trace_refuses_before_creating_recovery_scratch(self) -> None:
         preview = controller.preview()
         with patch.object(controller.namespace, "check", return_value={
             "namespace_witness_verified": True, "namespace_trace_calibrated": False,
-            "namespace_worker_trace_verified": False,
+            "namespace_worker_trace_verified": False, "blockers": ["trace_tool_unavailable"],
         }), patch.object(controller.tempfile, "TemporaryDirectory") as scratch:
             result = controller.execute(preview["scenario_digest"], confirmed=True)
         scratch.assert_not_called()
         self.assertEqual(result["status"], "blocked")
+        self.assertEqual(result["namespace_blockers"], ["trace_tool_unavailable"])
         self.assertFalse(result["recovery_verified"])
         self.assertFalse(result["execution_authorized"])
         self.assertFalse(result["synthetic_fixture_writes"])
@@ -110,7 +158,8 @@ class LocalGeneratedRecoveryTests(unittest.TestCase):
         witness = local_namespace.check()
         if not (witness["namespace_witness_verified"] and witness["namespace_trace_calibrated"]
                 and witness["namespace_worker_trace_verified"]):
-            self.skipTest("local traced namespace unavailable; no native success claimed")
+            self.skipTest("local traced namespace unavailable; blockers: " +
+                          ",".join(witness["blockers"]))
         preview = controller.preview()
         result = controller.execute(preview["scenario_digest"], confirmed=True)
         self.assertEqual(result["status"], "verified_generated_recovery", result)

@@ -1,4 +1,4 @@
-# DocRefactor development plan, revision 2.84
+# DocRefactor development plan, revision 2.85
 
 **Date:** 2026-12-12. Active engineering delivery plan; not release, deployment or new capability authorization.
 
@@ -65,11 +65,11 @@ The goal is a usable local document reorganizer, not a stand-alone semantic clas
 
 ### M1 active increment and next executable gate
 
-PR #116 integrated at `71a64bae7457cd3a82655a4427ed6aa2e4641a99` after exact-head CI 49003771693 (13/13) and research 49003771683 (6/6). Linux/Windows core, API and browser duplicate archival regressions passed. The native local recovery gate remains unaccepted.
+PR #117 integrated at `984b0d3aed29f36565bbee888e7e8037e3d88e38` after exact-head CI 49004919743 (13/13) and research 49004919777 (6/6). Both browser jobs passed graphical archival creation. The planned manual/version/duplicate draft creation paths are now implemented and validated; no execution acceptance.
 
-Complete graphical M1 archival draft creation: from the manual historical file picker choose either the currently human-designated version (retrieve and validate the scoped family) or an explicit duplicate candidate to retain. No new designation or implicit content read. Changing or clearing the retained choice clears pending moves; prevent selecting the retained item or other folders' files as archival candidates, require destinations outside the sibling folder. Server retains authoritative membership, comparison, collision, rights and recovery checks. Distinguish unchecked duplicate choice from historical byte comparison, require consent on each preview/save, retain exact draft/session and scope bindings. Bilingual guided creation and reload test; no backend/schema/dependency or capability expansion. Exact-head tests pending.
+Correct a concrete local recovery admission defect: the prior scenario digest covered selected modules but the worker eagerly imported unrelated hosted placement dependencies and could use checkout bytecode caches. Local L2 now stages the bounded fixed 12-file project source closure with exact confirmed digests in private scratch; no extra files or cached bytecode admitted. Hosted-only imports are deferred to their original L3 functions, with hosted guards unchanged. Controller and workers use isolated no-bytecode startup, verify the staged closure, and execute local worker code from its read-only bind in the fresh namespace. Recheck capsule identity by content and exact tree before/after each recovery phase and in the parent after completion. Trusted checkout/host and no hostile same-UID outside writer remain assumptions; no interpreter/OS attestation or general filesystem sandbox inferred. Local non-elevated native controls confirmed mapped namespace file flags 0x80000, 2 MiB allocated, read-only code import, EROFS and no bytecode generated; these are mechanism controls, not the actual traced recovery run. Added isolated source-closure import and tamper regressions, explicit namespace blocker categories. Exact-head tests pending.
 
-Critical path is now the positive native local recovery roundtrip on a supported non-elevated environment, exact generated-plan binding and separate move/inverse/restart evidence, then bounded multi-operation execution. Do not equate complete planning UI with execution acceptance. If native evidence cannot be obtained, record the precise environmental gate and identify a bounded prerequisite or concrete defect rather than repeat hosted-only experiments. No real-source write or release authority.
+Critical path remains positive actual traced local recovery on a supported non-elevated environment (connected environment lacks strace and checkout DNS), exact generated-plan binding and separate move/inverse/restart evidence, then bounded multi-operation execution. Do not equate implementation, capsule tests, or hosted recovery with local native acceptance. No real-source operations or release authority.
 
 ### Deferred research
 
