@@ -864,7 +864,7 @@ The fixed local L2 fictional recovery fixture now has an internal, read-only bri
 
 ### Developer-only generated plan-bound recovery profile
 
-The separate local Linux profile can be previewed from a trusted checkout:
+The separate local Linux profile can be previewed from a trusted checkout. Actual recovery requires non-elevated Linux, trusted system `/usr/bin/strace`, `/usr/bin/setpriv` and `/usr/bin/unshare`, and the independent namespace, read-only mount and trace prerequisites; the preview alone does not establish these.
 
 ```bash
 python scripts/local_generated_recovery.py --plan-source fictional.txt --plan-target nested/fictional.txt
