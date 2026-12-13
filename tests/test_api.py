@@ -182,6 +182,8 @@ class ApiTests(unittest.TestCase):
         self.assertEqual([item["relative_path"] for item in result["items"]],
                          ["literal_%/deep/a.txt"])
         self.assertFalse(result["source_contents_read"])
+        self.assertEqual(result["tag_summary"]["reviewed_documents"], 0)
+        self.assertEqual(result["tag_summary"]["counts"]["credentials"], {"present": 0, "suspected": 0})
         status, _, body = self.request("/api/review-queue?parent=nonexistent")
         self.assertEqual(status, 409)
         self.assertEqual(json.loads(body)["error"], "unknown_review_queue_directory")
