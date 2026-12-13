@@ -71,6 +71,7 @@ PLAN_PROFILE = "local-linux-l2-manual-plan-v1"
 MOVE_PROFILE = "local-linux-restored-copy-move-v1"
 INTERRUPT_PROFILE = "local-linux-restored-copy-interruption-v1"
 INTERRUPT_POINTS = ("intent", "forward", "inverse")
+BATCH_INTERRUPT_POINTS = ("intent", "forward", "forward-last", "inverse", "inverse-last")
 MOVE_CODE_FILES = PLAN_CODE_FILES + ("scripts/local_generated_move.py",)
 
 
@@ -171,12 +172,14 @@ def _stage_code(root: Path, expected_digest: str,
 
 def preview(*, source: str | None = None, target: str | None = None, move: bool = False,
             interrupt: str | None = None, batch: bool = False) -> dict:
-    require(type(batch) is bool and (not batch or (move and interrupt in {None, "forward"})),
+    require(type(batch) is bool and (not batch or
+            (move and (interrupt is None or interrupt in BATCH_INTERRUPT_POINTS))),
             "local_batch_selection_invalid")
     selection = _selection(source, target, batch=batch)
     require(type(move) is bool and (not move or (source, target) ==
             ("fictional.txt", "nested/fictional.txt")), "local_move_selection_invalid")
-    require(interrupt is None or (move and interrupt in INTERRUPT_POINTS),
+    require(interrupt is None or (move and interrupt in
+            (BATCH_INTERRUPT_POINTS if batch else INTERRUPT_POINTS)),
             "local_interrupt_selection_invalid")
     value = {"profile": "local-linux-restored-copy-batch-v1" if batch else
              INTERRUPT_PROFILE if interrupt else MOVE_PROFILE if move else
@@ -234,17 +237,20 @@ def _move_sequence(phase: Callable[..., str], anchor: str) -> None:
 
 def _interrupt_sequence(phase: Callable[..., str], anchor: str, point: str,
                         *, batch: bool = False) -> None:
-    require(point in INTERRUPT_POINTS, "local_interrupt_selection_invalid")
+    require(point in (BATCH_INTERRUPT_POINTS if batch else INTERRUPT_POINTS),
+            "local_interrupt_selection_invalid")
     approval = phase("move-review", anchor)
-    if point == "inverse":
+    inverse_fault = point in {"inverse", "inverse-last"}
+    if inverse_fault:
         phase("move-forward", anchor, approval)
         phase("move-check-forward", anchor, approval)
-        phase("move-interrupt-inverse", anchor, approval)
-        phase("move-check-inverse", anchor, approval)
-    else:
-        phase("move-interrupt-" + point, anchor, approval)
-        phase("move-check-prefix" if batch else "move-check-inverse" if point == "intent"
-              else "move-check-forward", anchor, approval)
+    phase("move-interrupt-" + point, anchor, approval)
+    partial = batch and point in {"forward", "inverse"}
+    observed = ("move-check-prefix" if partial else
+                "move-check-forward" if point in {"forward", "forward-last"} else
+                "move-check-inverse")
+    phase(observed, anchor, approval)
+    if not inverse_fault or partial:
         phase("move-inverse", anchor, approval)
         phase("move-check-inverse", anchor, approval)
     phase("move-inverse", anchor, approval)
@@ -395,7 +401,8 @@ def _controller(root: Path, binding: dict, expected_digest: str) -> None:
         _sequence(phase, readonly, offline, prepare_plan=prepare_plan if selection is not None else None,
                   after_recovery=(lambda anchor: _interrupt_sequence(phase, anchor, interrupt, batch=batch))
                   if interrupt else (lambda anchor: _move_sequence(phase, anchor)) if move else None)
-        require(count == (18 if move else 11 if selection is not None else 10) and not source.exists(),
+        require(count == (20 if batch and interrupt == "inverse" else
+                          18 if move else 11 if selection is not None else 10) and not source.exists(),
                 "local_recovery_sequence_incomplete")
     finally:
         try:
@@ -482,12 +489,14 @@ def execute(expected_digest: str, *, confirmed: bool = False,
                             else "local_native_recovery_unconfirmed")
             require(_capsule_digest(capsule, code_files) == result["code_digest"], "local_code_capsule_changed")
         if batch:
+            full_batch = interrupt not in {"intent", "forward"}
             return {**result, "status": "verified_generated_batch_rollback" if interrupt else
                     "verified_generated_batch_inverse", "recovery_verified": True,
                     "independent_recovery_worker_observation_verified": True,
                     "source_offline_restoration_verified": True, "plan_bound": True,
-                    "move_verified": not interrupt, "inverse_verified": True,
-                    "batch_verified": not interrupt, "partial_batch_rollback_verified": bool(interrupt),
+                    "move_verified": full_batch, "inverse_verified": interrupt != "intent",
+                    "batch_verified": full_batch,
+                    "partial_batch_rollback_verified": interrupt in {"forward", "inverse"},
                     **({"abrupt_interruption_verified": True,
                         "restart_reconciliation_verified": True} if interrupt else {}),
                     "blockers": ["local_batch_other_cases_unverified",
@@ -524,7 +533,7 @@ def main() -> int:
     parser.add_argument("--plan-target", help="Generated existing directory and new relative filename")
     parser.add_argument("--move-restored-copy", action="store_true",
                         help="Separate fixed generated-only move and inverse on restored copy")
-    parser.add_argument("--interrupt-at", choices=INTERRUPT_POINTS,
+    parser.add_argument("--interrupt-at", choices=BATCH_INTERRUPT_POINTS,
                         help="Separate generated-only worker SIGKILL and inverse reconciliation")
     parser.add_argument("--batch-restored-copy", action="store_true",
                         help="Fixed two-move generated plan; requires --move-restored-copy")

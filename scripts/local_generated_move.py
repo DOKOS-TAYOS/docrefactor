@@ -27,6 +27,26 @@ def _require(ok: bool, code: str) -> None:
     recovery.require(ok, "local_move_" + code)
 
 
+def _observed_prefix(moves: list[list[str]], parents: list[tuple[int, int]]) -> int:
+    """Observe actual names; ambiguous or out-of-order states never admit an inverse."""
+    def exists(parent: int, name: str) -> bool:
+        try:
+            os.stat(name, dir_fd=parent, follow_symlinks=False)
+        except FileNotFoundError:
+            return False
+        return True
+
+    states = []
+    for (old, new), (left, right) in zip(moves, parents, strict=True):
+        original_exists = exists(left, PurePosixPath(old).name)
+        target_exists = exists(right, PurePosixPath(new).name)
+        _require(original_exists != target_exists, "name_conflict")
+        states.append(target_exists)
+    prefix = sum(states)
+    _require(states == [True] * prefix + [False] * (len(moves) - prefix), "prefix_conflict")
+    return prefix
+
+
 def _observe(stack: ExitStack, workspace: int, anchor: str) -> tuple[dict, int, list[tuple[int, int]]]:
     selected = recovery._LOCAL_PLAN.get()
     _require(recovery._LOCAL_MOVE.get() and selected is not None
@@ -51,25 +71,11 @@ def _observe(stack: ExitStack, workspace: int, anchor: str) -> tuple[dict, int, 
     parents = [(recovery.walk_parent(stack, restored, old),
                 recovery.walk_parent(stack, restored, new)) for old, new in moves]
 
-    def exists(parent: int, name: str) -> bool:
-        try:
-            os.stat(name, dir_fd=parent, follow_symlinks=False)
-        except FileNotFoundError:
-            return False
-        return True
-
-    states = []
+    prefix = _observed_prefix(moves, parents)
     live = set(files)
-    for (old, new), (left, right) in zip(moves, parents, strict=True):
-        original_exists = exists(left, PurePosixPath(old).name)
-        target_exists = exists(right, PurePosixPath(new).name)
-        _require(original_exists != target_exists, "name_conflict")
-        states.append(target_exists)
-        if target_exists:
-            live.remove(old)
-            live.add(new)
-    prefix = sum(states)
-    _require(states == [True] * prefix + [False] * (len(moves) - prefix), "prefix_conflict")
+    for old, new in moves[:prefix]:
+        live.remove(old)
+        live.add(new)
     relocated = dict(moves[:prefix])
     moving = dict(moves)
     recovery.exact_tree(stack, restored, live | {"restored.json"})
@@ -179,13 +185,14 @@ def check(workspace: int, anchor: str, approval: str, *, moved: bool,
 def operate(workspace: int, anchor: str, approval: str, *, inverse: bool,
             interrupt: str | None = None) -> None:
     _require(interrupt is None or
-             (interrupt in {"intent", "forward", "inverse"} and
+             (interrupt in {"intent", "forward", "forward-last", "inverse", "inverse-last"} and
               interrupt == recovery._LOCAL_INTERRUPT.get() and
-              inverse == (interrupt == "inverse")), "interrupt_invalid")
+              inverse == (interrupt in {"inverse", "inverse-last"})), "interrupt_invalid")
     with ExitStack() as stack:
         binding, prefix, parents = _observe(stack, workspace, anchor)
         moves = binding.get("moves", [[OLD, NEW]])
-        _require(len(moves) == 1 or interrupt in {None, "forward"}, "batch_interrupt_invalid")
+        _require(len(moves) == 2 or interrupt not in {"forward-last", "inverse-last"},
+                 "batch_interrupt_invalid")
         _require(inverse or prefix == 0, "forward_replay_refused")
         _intent(stack, workspace, binding, approval, create=not inverse)
         if interrupt == "intent":
@@ -194,7 +201,8 @@ def operate(workspace: int, anchor: str, approval: str, *, inverse: bool,
             os.kill(os.getpid(), signal.SIGKILL)
             raise RuntimeError("local_move_interrupt_not_observed")
         indices = range(prefix - 1, -1, -1) if inverse else range(len(moves))
-        _require(interrupt != "inverse" or prefix == 1, "interrupt_state_invalid")
+        _require(interrupt not in {"inverse", "inverse-last"} or prefix == len(moves),
+                 "interrupt_state_invalid")
         # A forward phase can only start from prefix zero with fresh intent.
         # Each inverse only removes the last completed operation in the prefix.
         for index in indices:
@@ -206,9 +214,13 @@ def operate(workspace: int, anchor: str, approval: str, *, inverse: bool,
                 left, right = pinned[index]
                 old, new = (PurePosixPath(p).name for p in moves[index])
                 if inverse:
-                    _rename(right, new, left, old, interrupt=interrupt == "inverse")
+                    kill = ((interrupt == "inverse" and index == len(moves) - 1)
+                            or (interrupt == "inverse-last" and index == 0))
+                    _rename(right, new, left, old, interrupt=kill)
                 else:
-                    _rename(left, old, right, new, interrupt=interrupt == "forward" and index == 0)
+                    kill = ((interrupt == "forward" and index == 0)
+                            or (interrupt == "forward-last" and index == len(moves) - 1))
+                    _rename(left, old, right, new, interrupt=kill)
                 after, state, _ = _observe(step, workspace, anchor)
                 _require(after == binding and state == (index if inverse else index + 1),
                          "postcondition_changed")
