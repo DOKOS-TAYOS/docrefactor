@@ -9,6 +9,7 @@ import json
 from .core import AuditError, Config
 from .evidence import LABELS, TAG_CODES, TAG_STATES, _latest, _latest_review, _latest_scan, _review_data
 from .inventory import select_scan, source_id
+from .query import _validate_relative
 from .storage import database
 
 MAX_FILES = 10_000
@@ -16,8 +17,17 @@ MAX_RESULTS = 100
 FILTERS = frozenset({"all", "not_observed", "awaiting_review", *LABELS})
 
 
+def _allowed(config: Config, root_index: int, path: str, *, directory: bool,
+             size: int | None = None) -> bool:
+    return config.allows("read", root_index, path, directory=directory, size=size) and not any(
+        rule.operation == "ai" and rule.matches(root_index, path, directory=directory, size=size)
+        for rule in config.policies
+    )
+
+
 def query(config: Config, *, root_index: int = 0, scan_id: str | None = None,
-          filter_by: str = "all", tag: str | None = None, tag_state: str | None = None,
+          parent: str = ".", filter_by: str = "all", tag: str | None = None,
+          tag_state: str | None = None,
           file_limit: int = MAX_FILES, limit: int = MAX_RESULTS) -> dict[str, object]:
     """Return bounded historical paths and exact latest review status only."""
     if (type(root_index) is not int or not 0 <= root_index < len(config.roots)
@@ -28,6 +38,11 @@ def query(config: Config, *, root_index: int = 0, scan_id: str | None = None,
             or type(file_limit) is not int or not 1 <= file_limit <= MAX_FILES
             or type(limit) is not int or not 1 <= limit <= MAX_RESULTS):
         raise AuditError("invalid_review_queue_request")
+    if type(parent) is not str or not parent:
+        raise AuditError("invalid_relative_path")
+    _validate_relative(parent)
+    if parent != "." and any(part in {"", "."} for part in parent.split("/")):
+        raise AuditError("invalid_relative_path")
     source = source_id(config.roots[root_index])
     counts = dict.fromkeys(("read_or_ai_denied", "not_observed", "awaiting_review",
                             "S2", "S3", "S4"), 0)
@@ -36,17 +51,31 @@ def query(config: Config, *, root_index: int = 0, scan_id: str | None = None,
     with database(config.state, create=False, config=config) as db:
         current = _latest_scan(db, config, scan_id)
         snapshot = select_scan(db, config, current)
-        rows = db.execute(
+        columns = (
             "SELECT item_id,relative_path,size FROM entries WHERE scan_id=? AND source_id=? "
-            "AND kind='file' ORDER BY relative_path LIMIT ?",
-            (current, source, file_limit + 1),
+            "AND kind='file'"
+        )
+        bounds: tuple[str, ...] = ()
+        if parent != ".":
+            # Unknown and restricted directories have the same refusal.
+            if not _allowed(config, root_index, parent, directory=True):
+                raise AuditError("unknown_review_queue_directory")
+            directory = db.execute(
+                "SELECT 1 FROM entries WHERE scan_id=? AND source_id=? "
+                "AND relative_path=? AND kind='directory'", (current, source, parent),
+            ).fetchone()
+            if directory is None:
+                raise AuditError("unknown_review_queue_directory")
+            # Literal indexed range, never a wildcard expression.
+            columns += " AND relative_path>=? AND relative_path<?"
+            bounds = (parent + "/", parent + "0")
+        rows = db.execute(
+            columns + " ORDER BY relative_path LIMIT ?",
+            (current, source, *bounds, file_limit + 1),
         ).fetchall()
         for row in rows[:file_limit]:
             path = row["relative_path"]
-            if (not config.allows("read", root_index, path, directory=False, size=row["size"])
-                    or any(rule.operation == "ai" and rule.matches(
-                        root_index, path, directory=False, size=row["size"])
-                        for rule in config.policies)):
+            if not _allowed(config, root_index, path, directory=False, size=row["size"]):
                 counts["read_or_ai_denied"] += 1
                 continue
             observed = _latest(db, current, source, row["item_id"])
@@ -87,7 +116,7 @@ def query(config: Config, *, root_index: int = 0, scan_id: str | None = None,
                 })
         return {
             "status": "partial", "scope_digest": config.scope_digest,
-            "scan_id": current, "root_index": root_index,
+            "scan_id": current, "root_index": root_index, "parent": parent,
             "inventory_status": snapshot["status"], "filter": filter_by,
             "tag": tag, "tag_state": tag_state, "counts": counts,
             "examined_files": min(len(rows), file_limit), "file_limit": file_limit,
