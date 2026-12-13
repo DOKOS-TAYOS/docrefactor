@@ -158,7 +158,7 @@ function showLogin(){
   job=null;operation=null;driveRequested=false;diagnosticsUI.clear();renderJob();
   $("workspace").hidden=true;$("login").hidden=false;$("token").value="";$("term").value="";
   for(const id of ["root","policy-root","compare-root","compare-base","compare-target","metrics","entries","duplicate-results","policy-rules"])$(id).replaceChildren();
-  evidenceUI.setCapabilities(null,null);policyData=null;$("policy-revision").textContent="";$("policy-pattern").value="";clearProposal();clearComparison();clearEvidence();
+  evidenceUI.setCapabilities(null,null);batchUI.setReviewCapabilities(null);policyData=null;$("policy-revision").textContent="";$("policy-pattern").value="";clearProposal();clearComparison();clearEvidence();
   renderEfficiency(null);$("coverage").textContent="";$("issues").textContent="";$("path").textContent=".";
   $("duplicate-panel").hidden=true;$("more").hidden=true;loginControls();msg("");
 }
@@ -184,6 +184,7 @@ async function setup(){
   try{
     const data=await api("/api/config");
     evidenceUI.setCapabilities(data.extraction,data.sensitivity_review);
+    batchUI.setReviewCapabilities(data.sensitivity_review);
     for(const id of ["root","policy-root","compare-root"]){$(""+id).replaceChildren(...data.roots.map(r=>{const option=make("option",String(r.index+1)+": "+r.name);option.value=r.index;return option;}));}
     const all=make("option",t("allRoots"));all.value="";$("policy-root").prepend(all);$("policy-root").value="";
     await refresh();

@@ -16,12 +16,27 @@ export function createBatchUI({$,t,make,api,analysis,run,renderJob,getScanId,get
   function clear(){
     stamp++;selection=new Map();proposal=null;current=null;jobs=[];graph=null;
     clearReviewQueue();$("review-queue-filter").value="all";
-    $("review-queue-parent").value=".";render();
+    $("review-queue-parent").value=".";
+    $("review-queue-tag").value="";$("review-queue-tag-state").value="";render();
+  }
+  function setReviewCapabilities(capabilities){
+    for(const [id,values,anyKey] of [
+      ["review-queue-tag",capabilities?.tag_codes||[],"reviewQueueAnyTag"],
+      ["review-queue-tag-state",capabilities?.tag_states||[],"reviewQueueAnyTagState"]
+    ]){
+      const option=(value,key)=>{
+        const node=make("option",t(key));node.value=value;node.dataset.t=key;return node;
+      };
+      $(id).replaceChildren(option("",anyKey),...values.map(value=>option(value,"tag_"+value)));
+    }
+    clearReviewQueue();
   }
   function renderReviewQueue(){
     $("review-queue-table").hidden=!queue;
     $("review-queue-summary").textContent=queue?
       t("reviewQueueFolder")+": "+queue.parent+" · "+
+      (queue.tag?t("reviewQueueTag")+": "+t("tag_"+queue.tag)+" / "+
+        t(queue.tag_state?"tag_"+queue.tag_state:"reviewQueueAnyTagState")+" · ":"")+
       t("graphExamined")+": "+queue.examined_files+" · "+
       t(queue.examined_all_observed_files?"graphAllObserved":"graphLimit")+" · "+
       Object.entries(queue.counts).map(([key,value])=>t("review_queue_"+key)+": "+value).join(" · ")+" · "+
@@ -44,11 +59,16 @@ export function createBatchUI({$,t,make,api,analysis,run,renderJob,getScanId,get
     await analysis(async()=>{
       clearReviewQueue();
       const c=context(),epoch=queueEpoch,filter=$("review-queue-filter").value,
-        parent=$("review-queue-parent").value;
-      const result=await api("/api/review-queue?"+new URLSearchParams({
-        root:String(c.root),scan_id:c.scan,parent,filter_by:filter}));
+        parent=$("review-queue-parent").value,tag=$("review-queue-tag").value,
+        tagState=$("review-queue-tag-state").value;
+      const params=new URLSearchParams({root:String(c.root),scan_id:c.scan,parent,filter_by:filter});
+      if(tag)params.set("tag",tag);
+      if(tag&&tagState)params.set("tag_state",tagState);
+      const result=await api("/api/review-queue?"+params);
       if(valid(c)&&epoch===queueEpoch&&filter===$("review-queue-filter").value&&
          parent===$("review-queue-parent").value&&result.parent===parent&&
+         tag===$("review-queue-tag").value&&tagState===$("review-queue-tag-state").value&&
+         (result.tag||"")===tag&&(result.tag_state||"")===tagState&&
          result.root_index===c.root&&result.scan_id===c.scan&&result.filter===filter){
         queue=result;renderReviewQueue();
       }
@@ -123,6 +143,9 @@ export function createBatchUI({$,t,make,api,analysis,run,renderJob,getScanId,get
     $("review-queue-load").disabled=blocked;
     $("review-queue-filter").disabled=blocked;
     $("review-queue-parent").disabled=blocked;
+    $("review-queue-tag").disabled=blocked||$("review-queue-tag").options.length<=1;
+    $("review-queue-tag-state").disabled=blocked||!$("review-queue-tag").value||
+      $("review-queue-tag-state").options.length<=1;
   }
   function upsert(job){
     const {items,...summary}=job;
@@ -191,6 +214,10 @@ export function createBatchUI({$,t,make,api,analysis,run,renderJob,getScanId,get
   $("graph-coverage-load").addEventListener("click",()=>run(coverage));
   $("review-queue-filter").addEventListener("change",clearReviewQueue);
   $("review-queue-parent").addEventListener("input",clearReviewQueue);
+  $("review-queue-tag").addEventListener("change",()=>{
+    $("review-queue-tag-state").value="";clearReviewQueue();renderJob();
+  });
+  $("review-queue-tag-state").addEventListener("change",clearReviewQueue);
   $("review-queue-load").addEventListener("click",()=>run(loadReviewQueue));
-  return {clear,render,updateControls,selectionButton,clearReviewQueue};
+  return {clear,render,updateControls,selectionButton,clearReviewQueue,setReviewCapabilities};
 }

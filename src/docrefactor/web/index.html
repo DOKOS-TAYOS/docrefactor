@@ -228,6 +228,12 @@
               <option value="S4" data-t="label_S4">S4</option>
             </select>
           </label>
+          <label><span data-t="reviewQueueTag">Positive review tag</span>
+            <select id="review-queue-tag"><option value="" data-t="reviewQueueAnyTag">No tag filter</option></select>
+          </label>
+          <label><span data-t="reviewQueueTagState">Tag finding</span>
+            <select id="review-queue-tag-state" disabled><option value="" data-t="reviewQueueAnyTagState">Any positive finding</option></select>
+          </label>
           <button type="button" class="secondary" id="review-queue-load" data-t="reviewQueueLoad">Load review queue</button>
         </div>
         <p id="review-queue-summary" role="status" class="sub"></p>
