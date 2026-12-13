@@ -61,6 +61,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                                  help="create the fictional MVP planning demonstration")
             profile.add_argument("--representative-restricted", action="store_true",
                                  help="create the separate partial-inventory refusal demonstration")
+            profile.add_argument("--materialization", action="store_true",
+                                 help="create a separate fictional standalone text collection")
     hybrid = sub.add_parser("hybrid-rehearsal", help="fictional, offline consent and budget demonstration")
     hybrid.add_argument("--budget-units", type=int, default=0)
     hybrid.add_argument("--consent-digest")
@@ -424,7 +426,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             restricted = getattr(args, "representative_restricted", False)
             result = initialize(args.path, synthetic=args.command == "demo",
                                 representative=getattr(args, "representative", False) or restricted,
-                                restricted=restricted)
+                                restricted=restricted,
+                                materialization=getattr(args, "materialization", False))
         elif args.command == "hybrid-rehearsal":
             result = hybrid_gateway.rehearsal(args.budget_units, args.consent_digest, confirmed=args.confirm)
         elif args.command == "local-rehearsal":

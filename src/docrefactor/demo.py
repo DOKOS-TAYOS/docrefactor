@@ -43,6 +43,13 @@ REPRESENTATIVE_FIXTURE = {
     "operations/report.txt": "Distinct fictional operations report\n",
     "operations/opaque.bin": "Fictional unsupported format\n",
 }
+# New generated source, not a transformation or cleanup of the audit demo.
+# Keep the two valid reference pairs and omit the intentionally unsafe cases.
+MATERIALIZATION_FIXTURE = {
+    **{path: content for path, content in REPRESENTATIVE_FIXTURE.items()
+       if path != "operations/opaque.bin"},
+    "engineering/project-a/links.md": "[Report](report.txt)\n",
+}
 RESTRICTED_FIXTURE = {
     **REPRESENTATIVE_FIXTURE,
     "restricted/example.secret": "Fictional restricted placeholder\n",
@@ -56,11 +63,14 @@ pattern = ".secret"
 
 
 def initialize(path: Path, *, synthetic: bool = False,
-               representative: bool = False, restricted: bool = False) -> dict[str, object]:
+               representative: bool = False, restricted: bool = False,
+               materialization: bool = False) -> dict[str, object]:
     if representative and not synthetic:
         raise ValueError("representative_demo_requires_synthetic")
     if restricted and not representative:
         raise ValueError("restricted_demo_requires_representative")
+    if materialization and (not synthetic or representative or restricted):
+        raise ValueError("materialization_demo_requires_separate_synthetic_profile")
     path = path.absolute()
     plain_directory(path.parent)
     path.mkdir(mode=0o700, exist_ok=False)
@@ -71,7 +81,8 @@ def initialize(path: Path, *, synthetic: bool = False,
     root.mkdir()
     if synthetic:
         directories = {"."}
-        fixture = (RESTRICTED_FIXTURE if restricted else
+        fixture = (MATERIALIZATION_FIXTURE if materialization else
+                   RESTRICTED_FIXTURE if restricted else
                    REPRESENTATIVE_FIXTURE if representative else FIXTURE)
         for relative, content in fixture.items():
             target = root / relative
@@ -92,7 +103,7 @@ def initialize(path: Path, *, synthetic: bool = False,
                 "engineering/project-a/report-copy.txt",
             ],
         }
-        if representative:
+        if representative or materialization:
             # Timestamps are illustrative; only a human designation establishes
             # current-version intent. The manifest is not execution authority.
             for relative, seconds in (
@@ -102,14 +113,20 @@ def initialize(path: Path, *, synthetic: bool = False,
             ):
                 os.utime(root / relative, (seconds, seconds))
             manifest.update({
-                "profile": "representative-restricted-v1" if restricted else "representative-v1",
+                "profile": ("materialization-v1" if materialization else
+                            "representative-restricted-v1" if restricted else "representative-v1"),
                 "expected_scan_denied": ["restricted/example.secret"] if restricted else [],
-                "unsupported_content": ["operations/opaque.bin"],
+                "unsupported_content": [] if materialization else ["operations/opaque.bin"],
                 "example_current_version": "engineering/project-a/design_v1.txt",
                 "example_reference_source": "engineering/project-a/links.md",
                 "example_collision": ["engineering/project-a/notes.md",
                                       "engineering/project-b/notes.md"],
             })
+        if materialization:
+            manifest["example_manual_moves"] = [
+                ["engineering/project-b/notes.md", "empty/notes-project-b.md"],
+                ["operations/checklist.md", "empty/checklist.md"],
+            ]
         (path / "manifest.json").write_text(
             json.dumps(manifest, indent=2) + "\n", encoding="utf-8",
         )

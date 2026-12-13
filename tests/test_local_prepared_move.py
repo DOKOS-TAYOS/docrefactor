@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import local_prepared_copy as recovery
 import local_prepared_move as command
 import local_prepared_status as status
+import local_mvp_report as mvp_report
 import prepared_move_worker as move
 import prepared_dependencies as dependencies
 from docrefactor import local_namespace, plans, versions
@@ -401,6 +402,58 @@ class PreparedMoveTests(unittest.TestCase):
                          "verified_rollback")
         self.assertEqual(self.snapshot(restored), before)
         self.assertEqual(self.snapshot(self.copy), original)
+
+    def test_native_mvp_collection_report_and_inverse(self) -> None:
+        # Use the same generated profile an operator can create, without
+        # bypassing the manual plan, backup, restore or forward approvals.
+        import json
+
+        self.workspace = self.workspace.parent / "fictional-materialization"
+        initialize(self.workspace, synthetic=True, materialization=True)
+        self.copy = self.workspace / "copy"
+        self.path = self.workspace / "docrefactor.toml"
+        self.cfg = load_config(self.path)
+        self.scan = scan(self.cfg)["scan_id"]
+        self.root = self.workspace / "prepared-recovery"
+        manifest = json.loads((self.workspace / "manifest.json").read_text(encoding="utf-8"))
+        pairs = manifest["example_manual_moves"]
+        key = source_id(self.cfg.roots[0])
+        args = {"expected_scope": self.cfg.scope_digest, "scan_id": self.scan,
+                "manual_moves": [item_id(key, old) + "=" + new for old, new in pairs]}
+        proposal = plans.preview(self.cfg, [], **args)
+        saved = plans.save(self.cfg, [], proposal["revision_digest"], confirmed=True, **args)
+        self.revision = saved["revision_digest"]
+        original = self.snapshot(self.copy)
+        request = self.prepare_native()
+        backup = self.snapshot(self.root / "backup")
+        before = self.snapshot(self.root / "restore")
+        approval = command.run(request)["approval_digest"]
+        self.assertEqual(command.run(request, approval, confirmed=True)["status"], "verified_forward")
+        observed = mvp_report.inspect(self.workspace, approval)
+        self.assertEqual(observed["status"], "verified_materialized_collection")
+        self.assertEqual(observed["file_count"], 18)
+        self.assertEqual(observed["moved_count"], 2)
+        self.assertEqual(observed["unchanged_count"], 16)
+        self.assertFalse(observed["source_reverified"])
+        self.assertEqual({row["source"]: row["destination"] for row in observed["files"]},
+                         {path: dict(pairs).get(path, path) for path in original})
+        after = self.snapshot(self.root / "restore")
+        self.assertEqual(set(after), {dict(pairs).get(path, path) for path in original})
+        for row in observed["files"]:
+            self.assertEqual(after[row["destination"]], before[row["source"]])
+        self.assertEqual(self.snapshot(self.copy), original)
+        self.assertEqual(self.snapshot(self.root / "backup"), backup)
+        with self.assertRaises(RuntimeError):
+            mvp_report.inspect(self.workspace, "0" * 64)
+        rollback = command.rollback_request(self.workspace, approval)
+        choice = command.run(rollback)
+        self.assertEqual(command.run(rollback, choice["approval_digest"], confirmed=True)["status"],
+                         "verified_rollback")
+        self.assertEqual(self.snapshot(self.root / "restore"), before)
+        self.assertEqual(self.snapshot(self.copy), original)
+        self.assertEqual(self.snapshot(self.root / "backup"), backup)
+        with self.assertRaises(RuntimeError):
+            mvp_report.inspect(self.workspace, approval)
 
     def test_native_markdown_changed_reference_refused(self) -> None:
         self._markdown_plan(preserve=False)

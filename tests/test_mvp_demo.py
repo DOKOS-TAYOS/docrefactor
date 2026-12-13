@@ -120,3 +120,24 @@ class RepresentativeDemoTests(unittest.TestCase):
             self.assertEqual(preview["candidates"], [])
             with self.assertRaisesRegex(AuditError, "placement_preview_abstained"):
                 plans.preview(config, [], expected_scope=config.scope_digest, manual_moves=moves)
+
+    def test_materialization_is_separate_complete_text_fixture(self) -> None:
+        from docrefactor.cli import main
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp).resolve() / "fictional-materialization"
+            self.assertEqual(main(["demo", str(path), "--materialization"]), 0)
+            manifest = json.loads((path / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["profile"], "materialization-v1")
+            self.assertEqual(len(manifest["files"]), 18)
+            self.assertEqual(len(manifest["directories"]), 8)
+            self.assertEqual(manifest["unsupported_content"], [])
+            self.assertEqual(manifest["expected_scan_denied"], [])
+            root = path / "copy"
+            self.assertEqual((root / "engineering/project-a/links.md").read_bytes(),
+                             b"[Report](report.txt)\n")
+            self.assertFalse((root / "operations/opaque.bin").exists())
+            result = scan(load_config(path / "docrefactor.toml"))
+            self.assertEqual(result["status"], "completed")
+            self.assertEqual(result["counts"]["file"], 18)
+            self.assertEqual(main(["demo", str(path), "--materialization"]), 1)
+            self.assertEqual(json.loads((path / "manifest.json").read_text(encoding="utf-8")), manifest)
