@@ -373,6 +373,21 @@
             <button type="button" class="secondary" id="plan-tree-open" data-t="planTreeOpen">Compare saved trees</button>
             <button type="button" class="secondary" id="plan-inspect" data-t="planInspect">Inspect live metadata</button>
           </div>
+          <section id="plan-handoff" class="plan-stage" hidden aria-labelledby="plan-handoff-title">
+            <h3 id="plan-handoff-title" data-t="planHandoffTitle">Continue in a trusted Linux terminal</h3>
+            <p class="sub" data-t="planHandoffCaution"></p>
+            <p id="plan-handoff-summary" class="sub"></p>
+            <label for="plan-handoff-digest"><span data-t="planHandoffDigest">Saved revision digest</span></label>
+            <input id="plan-handoff-digest" class="path" type="text" readonly autocomplete="off" spellcheck="false">
+            <p id="plan-handoff-limit" class="sub" hidden data-t="planHandoffLimit"></p>
+            <ol>
+              <li data-t="planHandoffStep1"></li>
+              <li data-t="planHandoffStep2"></li>
+              <li data-t="planHandoffStep3"></li>
+              <li data-t="planHandoffStep4"></li>
+            </ol>
+            <p class="sub" data-t="planHandoffGuide"></p>
+          </section>
           <div id="plan-tree-panel" hidden>
             <div class="heading"><h3 data-t="planCompareTitle">Compare current and proposed structures</h3></div><p class="sub" data-t="planCompareExplain"></p>
             <form id="plan-tree-form" class="rule-form">
