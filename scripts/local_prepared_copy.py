@@ -75,7 +75,6 @@ def backup_review(config_path: Path, revision_digest: str, *, fresh: bool = True
         data = saved["placement"]
         selected = plans._selected(saved)
         require(data["planning_mode"] == "manual" and not saved["excluded_item_ids"]
-                and "version_retirement" not in saved
                 and 1 <= len(selected) == len(data["candidates"]) <= 2
                 and all(candidate["status"] == "blocked" and
                         set(candidate["blockers"]) == set(placement.BASE_BLOCKERS)
@@ -94,6 +93,10 @@ def backup_review(config_path: Path, revision_digest: str, *, fresh: bool = True
             "ORDER BY relative_path LIMIT ?", (saved["scan_id"], key, worker.MAX_ENTRIES + 1))]
         worker.inventory(rows)
         retirement = saved.get("duplicate_retirement")
+        version = saved.get("version_retirement")
+        require(retirement is None or version is None, "mixed_retirement_unsupported")
+        if version is not None:
+            version = {**version, "source_id": key}
         # _require_current reconstructs the exact immutable saved binding.
         # The parent observes metadata only; equality is rechecked by the
         # isolated movement worker on independently verified restored bytes.
@@ -122,6 +125,8 @@ def backup_review(config_path: Path, revision_digest: str, *, fresh: bool = True
                 "rows": rows, "native_revisions": revisions, "code_digest": _code_digest()}
         if retirement is not None:
             review["duplicate_retirement"] = retirement
+        if version is not None:
+            review["version_retirement"] = version
         return review
 
 
@@ -149,6 +154,9 @@ def report(review: dict) -> dict:
         if "duplicate_retirement" in review:
             result["duplicate_archival_bound"] = True
             result["live_equality_verified"] = False
+        if "version_retirement" in review:
+            result["version_archival_bound"] = True
+            result["version_lineage_verified"] = False
     else:
         result["backup_anchor"] = review["anchor"]
     return result

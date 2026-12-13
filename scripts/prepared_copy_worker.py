@@ -24,7 +24,7 @@ from docrefactor.generated_recovery_scope import _mount_id, minimum_copy_space
 from docrefactor.permissions import matches_entry
 
 MAX_ENTRIES = 1 + MAX_FILES * MAX_COMPONENTS
-PROFILE = "prepared-copy-linux-v2"
+PROFILE = "prepared-copy-linux-v3"
 RECOVERY = "prepared-recovery"
 RECORD = "record.json"
 RECEIPT = "verified.json"

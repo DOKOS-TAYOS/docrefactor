@@ -15,7 +15,8 @@ import local_prepared_move as command
 import local_prepared_status as status
 import prepared_move_worker as move
 import prepared_dependencies as dependencies
-from docrefactor import local_namespace, plans
+from docrefactor import local_namespace, plans, versions
+from docrefactor.core import AuditError
 from docrefactor.core import load_config
 from docrefactor.demo import initialize
 from docrefactor.generated_recovery_record import digest
@@ -262,6 +263,102 @@ class PreparedMoveTests(unittest.TestCase):
 
     def test_native_duplicate_incoming_reference_refused(self) -> None:
         self._duplicate_plan(linked=True)
+        request = self.prepare_native()
+        before = self.snapshot(self.root / "restore")
+        with self.assertRaisesRegex(RuntimeError, "native_phase_unconfirmed"):
+            command.run(request)
+        self.assertEqual(self.snapshot(self.root / "restore"), before)
+        self.assertFalse((self.root / move.JOURNAL).exists())
+
+    def _version_plan(self, *, linked: bool = False) -> dict:
+        names = ["design_v1.txt", "design_v2.txt", "design_v3.txt"]
+        for name, raw in zip(names, (b"Earlier design.\n", b"Selected design.\n",
+                                     b"Different draft.\n")):
+            (self.copy / name).write_bytes(raw)
+        if linked:
+            (self.copy / "guide.md").write_bytes(b"[Older](design_v1.txt)\n")
+        self.scan = scan(self.cfg)["scan_id"]
+        key = source_id(self.cfg.roots[0])
+        first, keep, third = (item_id(key, name) for name in names)
+        family = versions.candidates(self.cfg, keep)
+        designated = versions.designate(self.cfg, keep, keep, family["approval_digest"],
+                                        confirmed=True)
+        args = {"expected_scope": self.cfg.scope_digest, "scan_id": self.scan,
+                "previous_id": self.saved_id, "manual_moves": [
+                    first + "=nested/design_v1.txt", third + "=empty/design_v3.txt"],
+                "version_retirement": {"keep_item_id": keep,
+                                       "designation_id": designated["designation"]["id"],
+                                       "family_digest": designated["family_digest"]}}
+        proposal = plans.preview(self.cfg, [], **args)
+        saved = plans.save(self.cfg, [], proposal["revision_digest"], confirmed=True, **args)
+        self.revision = saved["revision_digest"]
+        return saved
+
+    def test_version_binding_and_offline_family_reconstruction(self) -> None:
+        saved = self._version_plan()
+        review = recovery.backup_review(self.path, self.revision)
+        binding = review["version_retirement"]
+        self.assertEqual(binding["family_digest"], saved["version_retirement"]["family_digest"])
+        request = self.request()
+        self.assertEqual(request["version_retirement"], binding)
+        move.verify_version(review, request["moves"], review["rows"])
+        with self.assertRaisesRegex(RuntimeError, "version_binding_invalid"):
+            move.verify_version(review, [["design_v2.txt", "empty/design_v2.txt"]], review["rows"])
+        with self.assertRaisesRegex(RuntimeError, "version_binding_invalid"):
+            move.verify_version(review, [["first.txt", "empty/first.txt"]], review["rows"])
+        changed = {**review, "version_retirement": {**binding, "family_digest": "0" * 64}}
+        with self.assertRaisesRegex(RuntimeError, "version_family_changed"):
+            move.verify_version(changed, request["moves"], review["rows"])
+        with self.assertRaisesRegex(RuntimeError, "version_family_changed"):
+            move.verify_version(review, request["moves"], [
+                {**row, "mtime_ns": row["mtime_ns"] + 1}
+                if row["relative_path"] == "design_v2.txt" else row for row in review["rows"]])
+        self.assertFalse(self.root.exists())
+
+    def test_version_designation_change_blocks_before_dispatch(self) -> None:
+        self._version_plan()
+        request = self.request()
+        key = source_id(self.cfg.roots[0])
+        keep = item_id(key, "design_v2.txt")
+        family = versions.candidates(self.cfg, keep)
+        versions.designate(self.cfg, keep, item_id(key, "design_v1.txt"),
+                           family["approval_digest"], confirmed=True)
+        with patch.object(command, "_dispatch") as dispatch:
+            with self.assertRaises(AuditError):
+                command.run(request)
+            dispatch.assert_not_called()
+        self.assertFalse(self.root.exists())
+
+    def test_native_version_archive_and_offline_inverse(self) -> None:
+        self._version_plan()
+        original = self.snapshot(self.copy)
+        request = self.prepare_native()
+        before = self.snapshot(self.root / "restore")
+        backup = self.snapshot(self.root / "backup")
+        preview = command.run(request)
+        self.assertTrue(preview["version_archival_bound"])
+        self.assertFalse(preview["version_lineage_verified"])
+        approval = preview["approval_digest"]
+        result = command.run(request, approval, confirmed=True)
+        self.assertEqual(result["status"], "verified_forward")
+        after = self.snapshot(self.root / "restore")
+        self.assertEqual(after["design_v2.txt"], before["design_v2.txt"])
+        for old, new in request["moves"]:
+            self.assertNotIn(old, after)
+            self.assertEqual(after[new], before[old])
+        offline = self.workspace / "offline-copy"
+        self.copy.rename(offline)
+        (self.workspace / ".docrefactor").rename(self.workspace / "offline-state")
+        rollback = command.rollback_request(self.workspace, approval)
+        choice = command.run(rollback)
+        self.assertEqual(command.run(rollback, choice["approval_digest"], confirmed=True)["status"],
+                         "verified_rollback")
+        self.assertEqual(self.snapshot(self.root / "restore"), before)
+        self.assertEqual(self.snapshot(self.root / "backup"), backup)
+        self.assertEqual(self.snapshot(offline), original)
+
+    def test_native_version_incoming_reference_refused(self) -> None:
+        self._version_plan(linked=True)
         request = self.prepare_native()
         before = self.snapshot(self.root / "restore")
         with self.assertRaisesRegex(RuntimeError, "native_phase_unconfirmed"):
