@@ -1,4 +1,37 @@
-# Product acceptance review: revision 2.23, local workflow and recovery
+# Product acceptance review: revision 3.07
+
+## Current product gap review (roadmap 3.07)
+
+Baseline `04e035ce2cadeee55cc0295d6e47174b5333811f`, #140 exact head adae9efffc2f28a4a31cc73e0e0c7b553fc5d06b: CI 13/13, independent non-root WSL 28/28 with no failures/skips, identical integrated tree. Main CI 49124473469: 12/13 successful jobs at review; remaining jobs not yet accepted. This replaces the historical summary below for current assessment, not PRODUCT_SPECIFICATION. This is a requirements/evidence review, not an exhaustive audit. No percentage is inferred.
+
+| FR | Delivered and validated scope | Remaining work / acceptance | Priority |
+|---|---|---|---|
+| 01 | Local scoped root setup and overlap checks | Native picker/alias/enterprise identities, SMB | M1/M4 |
+| 02 | Read-only audit; actual isolated Linux backup reads through read-only mount | General concurrent/hostile-source assurance; native Windows worker and independent operator | M1 |
+| 03 | Inventory, coverage, metadata and bounded native access observations | Complete applicable rights/identity on supported stores | M1/M4 |
+| 04 | Resumable scans, historical reconciliation and boundary checks | Native change tokens, rename continuity, network/concurrent-change evidence | M1/M4 |
+| 05 | Managed deny rules and preview | MIME/ACL/tag/dependency predicates and fresh evidence; editor acceptance | M1/M2 |
+| 06 | Tree/search/reports and duplicate evidence | Usability and governed export | M1/M3 |
+| 07 | Linux bounded exact sibling duplicate archive and inverse, WSL accepted | General rights/dependency coverage, Windows executor, larger collections only after bounded review | M1 |
+| 08 | Explicit designation, bounded Linux version archive and offline inverse, WSL accepted | Native history/owner semantics, Windows and practical archive scope | M1/M4 |
+| 09 | TXT/Markdown, Office and optional isolated Linux PDF evidence; strict standalone text prefix preservation | Complete relevant dependencies beyond strict grammar, validated format-specific handling, unresolved/implicit/external coverage | M1/M2 |
+| 10 | Heuristic sensitivity/credential signals, scoped review and correction | Coverage/accuracy by format, class and locale, review burden, optional native labels | M2/M4 |
+| 11 | Offline fictional gateway/budget/consent/revocation contracts | Actual projection/grants/provider dispatch/billing with separate consent | M4 |
+| 12 | Guided versioned organization declarations | Actual conversational onboarding and human acceptance | M2 |
+| 13 | Finite bilingual scoped query grammar and structured results | Useful scoped retrieval and natural-language analytics with safe orchestration | M2 |
+| 14 | Approved manual taxonomy and deterministic suggestions | Calibrated automatic quality, richer naming/placement and minimal moves; previous candidates not accepted | M2 |
+| 15 | Editable immutable blocked plans, paired trees and archival impact | Unified operator journey and authenticated operation-status handoff; usability | M1-A/M3 |
+| 16 | Historical preflight and independent bounded native Linux approval for actual restored derivative | Wider live permissions, collision/dependency/storage/recovery completeness; Windows | M1 |
+| 17 | Linux v3 recovery/v4 movement, duplicate/version inverse, native checks and prefix reconciliation; fixed generated Windows witnesses | Variable Windows isolation, broader operations, fault/durability evidence within agreed contract; no permanent deletion | M1 |
+| 18 | Bounded offline Graph/Drive adapters | Real authorized tenant, read inventory, ACL/history/change and conditional writes with distinct principals | M4 |
+| 19 | Historical collection assessments with blocked items | Positive rights/purpose, virtual membership/retrieval, revalidation/revocation, separately approved export | M4 |
+| 20 | Offline model-free Windows/Linux wheel and browser/CLI evidence; Linux checkout executor | Current installed-profile verification, usable packaging and optional governed CPU/GPU runtime | M2/M3 |
+| 21 | Sanitized events/resumable jobs, 100k synthetic scale, private recovery artifact diagnostic | Unified progress and interruption UX, real cost/retention authority, 1M scale | M1/M3/M4 |
+| 22 | MIT, dependency inventory/advisory checks, bilingual UI, synthetic CI | Current SBOM/provenance/license/security audit, accessibility and independent operator acceptance | M3 |
+
+**Current recommendation:** make the already working bounded Linux cycle understandable first. Do not expand native authority merely to solve a UI problem. Windows is a specific native-isolation blocker, not a failed audit platform. Preserve all requirements; if native parity cannot be demonstrated, an explicit maintainer decision is needed before changing product/release scope. Local intelligence and enterprise work remain independently gated. Historical reviews below preserve evidence and prior decisions.
+
+## Historical review: revision 2.23, local workflow and recovery
 
 Reviewed against PRODUCT_SPECIFICATION.md at main 7fc58d4da50912db1f8a62cced6a4663f303fc4f, 2026-12-06. PR #15 accepted at c519d34e612fcae929f341ec71951f637832ec58 (ordinary push 47671185739, PR 47671191110; distribution push 47671185725, PR 47671191123; 40/40 jobs). Merged at 7fc58d4da50912db1f8a62cced6a4663f303fc4f. All four distribution jobs installed the base and optional server wheels offline, checked 13 packaged web assets and completed the 100k-file benchmark. See DISTRIBUTION_ACCEPTANCE.md for measured evidence. This accepts the restricted installed-wheel and 100k synthetic checkpoint, not a release.
 

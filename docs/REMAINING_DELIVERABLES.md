@@ -1,5 +1,12 @@
-# Remaining delivery gates (revision 2.29, 2026-12-07)
+# Remaining delivery gates (revision 3.07, 2026-12-13)
 
-The authoritative current delivery order, P1–P6 exit gates, next bounded milestone and beyond-pilot requirements are in [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md). See [PRODUCT_ACCEPTANCE_REVIEW.md](PRODUCT_ACCEPTANCE_REVIEW.md) for FR-01–22 evidence and [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md) for chronological implementation and CI. The earlier detailed remaining-deliverables record is preserved [in revision 2.28](https://github.com/DOKOS-TAYOS/docrefactor/blob/34f81eb64b2107924b8e4375533ecb716b88f930/docs/REMAINING_DELIVERABLES.md).
+Authoritative scheduling: [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md). Current requirement-by-requirement gaps: [PRODUCT_ACCEPTANCE_REVIEW.md](PRODUCT_ACCEPTANCE_REVIEW.md#current-product-gap-review-roadmap-307). The latest accepted Linux engineering checkpoint is #140 at `04e035ce2cadeee55cc0295d6e47174b5333811f`, independent WSL 28/28 and exact-head CI 13/13. Main CI 49124473469: 12/13 successful jobs at review; remaining jobs not yet accepted.
 
-P2/P3 are the critical path; the generated-only L2b profile is explicitly approved. Native recovery acceptance remains open. P1 independent acceptance, P4 independent holdout and P5 distribution remain separate. No release, general source write, actual user-document backup, inference/egress or live-provider authority follows from this approval.
+1. M1-A: guided synthetic operator journey for audit, saved draft, code identity, backup, restore, forward, diagnostic and inverse; one independent session and concrete defect batch.
+2. M1-B: independently justified Windows native isolation alternative; current AppContainer attempt #133 is excluded. No speculative privilege or policy changes. Original Windows/Linux exit remains open.
+3. M1-C: practical scope expansion only when demonstrated necessary and separately bounded; current strict text, 1–2 operation, private derivative profile is not general execution.
+4. M2: useful model-free extraction, privacy, retrieval and organization; optional model only under renewed explicit research gates and independently assessed quality. Independent model-free work may proceed while Windows feasibility is blocked.
+5. M3: current clean installation, package provenance/SBOM/license/security, accessibility/localization and independent human acceptance; distinct release decision.
+6. M4: SMB, authorized live connectors, governed AI collections/retrieval/export/revocation, optional hybrid and million-file scale.
+
+No release, general source writes, production backup, inference/egress, live provider, new privilege or permanent deletion authorized. Preserve all FR-01–22; no percentage or delivery date claimed. Historical detail is retained in Git and DEVELOPMENT_STATUS.
