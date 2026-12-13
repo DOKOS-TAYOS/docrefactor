@@ -1,6 +1,6 @@
 # DocRefactor: evaluación del MVP restringido (0.1.0a1)
 
-Candidato temporal, no release. Solo datos sintéticos, sin modelos ni servicios de pago. No usar documentos reales, almacenes activos ni permisos adicionales. La evaluación del usuario del MVP completo sigue pendiente.
+Candidato temporal, no release. Solo datos sintéticos, sin modelos ni servicios de pago. No usar documentos reales, almacenes activos ni permisos adicionales. El mantenedor aceptó formalmente el MVP restringido el 13-12-2026; consulta las [evidencias y reservas](DEVELOPMENT_STATUS.md#mvp-c-restricted-mvp-acceptance-2026-12-13). No es una autorización de release.
 
 | Perfil | Auditoría y borradores | Materialización |
 |---|---|---|
@@ -49,22 +49,30 @@ Detente si algún comando falla. Usa una terminal interactiva privada y el token
 
 ## 2. Auditoría y planificación (ambos perfiles)
 
-Realiza el recorrido de MVP_START_ES.md con el paquete instalado (no repitas su instalación desde checkout). Escanea los 19 archivos, verifica búsqueda, duplicados hermanos, designación de versión, referencias válidas/rotas, una regla de clasificación, colisión de nombres, edición y guardado del borrador bloqueado, y los árboles comparados. Comprueba español/inglés, teclado, zoom, cierre de sesión y parada del servidor. Verifica huellas independientes de la colección antes/después, incluyendo rutas y contenido; no confundir con certificación de ACL o escrituras transitorias.
+Realiza el recorrido de MVP_START_ES.md con el paquete instalado (no repitas su instalación desde checkout). En Windows, usa el mismo prefijo `.\.venv\Scripts\python.exe -m docrefactor` para los comandos de CLI si no has activado la venv. Escanea los 19 archivos, verifica búsqueda, duplicados hermanos, designación de versión, referencias válidas/rotas, una regla de clasificación, colisión de nombres, edición y guardado del borrador bloqueado, y los árboles comparados. Comprueba español/inglés, teclado, zoom, cierre de sesión y parada del servidor. Verifica huellas independientes de la colección antes/después, incluyendo rutas y contenido; no confundir con certificación de ACL o escrituras transitorias.
 
 Prueba la variante separada de 20 archivos con --representative-restricted según la misma guía; confirma que el inventario parcial impide la planificación. Nunca suprimas la restricción. En Windows termina aquí: no hay materialización nativa.
 
 ## 3. Materialización y recuperación (solo Linux/WSL)
 
-En Linux/WSL, mantén la venv instalada activa. El directorio native contiene únicamente código fuente revisado y los scripts necesarios, no un checkout Git. Desde la raíz del bundle, verifica los dos code_digests con:
+En Linux/WSL, separa la venv del servidor de la ejecución nativa. El directorio native contiene únicamente código fuente revisado y los scripts necesarios, no un checkout Git. El arranque aislado de Python 3.12 desde una venv con enlaces simbólicos puede producir una cadena sys.executable distinta y el verificador rechazará la traza correctamente. Usa directamente el binario canónico del mismo Python 3.12 que instaló la venv, sin cambiar el verificador ni las políticas del sistema. Desde la raíz del bundle:
 
 ```bash
+NATIVE_PY="$(readlink -f .venv/bin/python)"
+test -n "$NATIVE_PY" && test -x "$NATIVE_PY"
+"$NATIVE_PY" -c 'import sys; assert sys.version_info[:2] == (3, 12)'
+NORMAL="$(env -i PATH=/usr/bin:/bin LC_ALL=C HOME=/nonexistent "$NATIVE_PY" -c 'import sys; print(sys.executable)')"
+ISOLATED="$(env -i PATH=/usr/bin:/bin LC_ALL=C HOME=/nonexistent "$NATIVE_PY" -I -S -c 'import sys; print(sys.executable)')"
+test "$NORMAL" = "$NATIVE_PY" && test "$ISOLATED" = "$NATIVE_PY"
 cd native
-python -B scripts/local_prepared_code_identity.py
+"$NATIVE_PY" -B scripts/local_prepared_code_identity.py
 ```
+
+Ejecuta cada comprobación por separado y detente ante cualquier salida no satisfactoria, incluso si la shell permite continuar. No cambies el intérprete entre fases. Este procedimiento de invocación canónica fue validado en la evaluación independiente WSL; las comparaciones de rutas no sustituyen el preflight ni ninguna autorización. Para todos los comandos nativos de las guías B y M1 (identidad, backup, restore, forward, informe, estado y rollback), sustituye python/python3 por `"$NATIVE_PY"`. Para la interfaz y el servidor conserva el Python de la venv instalada.
 
 Deben coincidir exactamente con native_code_digests de ../BUILD_INFO.json. Conserva los valores y REVISION.txt de forma independiente de la recuperación. Para los comandos que siguen, la revisión se identifica con ese fichero, no con git rev-parse. En la guía OPERATOR_GUIDE_ES.md omite la instalación desde checkout y los comandos Git; conserva todas las demás restricciones. Usa los dos documentos del bundle (MVP_B_MATERIALIZATION_ES.md y OPERATOR_GUIDE_ES.md, sección del recorrido M1) para los comandos de las cuatro autorizaciones. No copies valores de otra operación. Si prefieres un checkout Git, debe contener los mismos bytes y las mismas identidades de código.
 
-Ejecuta el preflight `PYTHONPATH=src python -m docrefactor generated-local-check` con un usuario no root y sistema de archivos local Linux. Exige los tres campos namespace/trace indicados en la guía B. Mantén todas las pruebas de aislamiento y Landlock; ante una negativa detente. No cambies la seguridad del sistema.
+Ejecuta el preflight `PYTHONPATH=src "$NATIVE_PY" -B -m docrefactor generated-local-check` con un usuario no root y sistema de archivos local Linux. Exige los tres campos namespace/trace indicados en la guía B. Mantén todas las pruebas de aislamiento y Landlock; ante una negativa detente. No cambies la seguridad del sistema.
 
 Crea una nueva colección de 18 archivos con --materialization según la guía B (usa un workspace privado nuevo fuera del bundle y un entorno Linux local). Registra el inventario/huella inicial antes de escanear. En el navegador inspecciona duplicados y versiones ficticias, aprueba una regla de clasificación, revisa la evidencia y crea el borrador manual de los dos movimientos indicados. Comprueba que la selección manual es la que queda guardada y que los demás 16 archivos permanecen en sus rutas; no es una operación general basada en categorías. Detén el servidor y sigue las previsualizaciones y confirmaciones separadas de backup, restore y forward. No derives anclas del workspace. Conserva originales, backup, derivada y anclas sin cambios externos.
 
