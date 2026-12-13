@@ -74,6 +74,38 @@ class PreparedMoveTests(unittest.TestCase):
         self.assertEqual(self.snapshot(self.copy), before)
         self.assertFalse(self.root.exists())
 
+    def test_mvp_report_projection_requires_full_native_prefix(self) -> None:
+        # Deterministic projection test only; no native evidence fabricated
+        # or returned by the product from this synthetic in-memory envelope.
+        review = recovery.backup_review(self.path, self.revision)
+        request = self.request()
+        binding = {"request": request}
+        approval = digest(binding)
+        files, _, _ = recovery.worker.inventory(review["rows"])
+        record = {"review": review, "entries": {path: {"sha256": "a" * 64} for path in files}}
+        preview = {"status": "preview", "action": "rollback",
+                   "forward_approval": approval, "source_writes": False,
+                   "supported_reference_preservation_verified": True,
+                   "approval_digest": digest([move.PROFILE, "rollback", approval,
+                                              len(request["moves"]), request["code_digest"]])}
+        projected = mvp_report.project(binding, record, preview, approval)
+        self.assertEqual(projected["file_count"], 2)
+        self.assertEqual(projected["moved_count"], 2)
+        self.assertEqual(projected["omitted_count"], 0)
+        self.assertFalse(projected["execution_authorized"])
+        for prefix in (0, 1):
+            partial = {**preview, "approval_digest": digest([move.PROFILE, "rollback", approval,
+                                                            prefix, request["code_digest"]])}
+            with self.assertRaisesRegex(RuntimeError, "full_forward_state_unconfirmed"):
+                mvp_report.project(binding, record, partial, approval)
+        with self.assertRaisesRegex(RuntimeError, "full_forward_state_unconfirmed"):
+            mvp_report.project(binding, record, preview, "0" * 64)
+        with patch.object(command, "run") as run:
+            with self.assertRaises(RuntimeError):
+                mvp_report.inspect(self.workspace, "invalid")
+            run.assert_not_called()
+        self.assertFalse(self.root.exists())
+
     def test_dependency_syntax_and_independent_target_selection(self) -> None:
         rows = recovery.backup_review(self.path, self.revision)["rows"]
         pairs = self.request()["moves"]
@@ -179,6 +211,9 @@ class PreparedMoveTests(unittest.TestCase):
             command.run(request, approval, confirmed=True)
         old, new = request["moves"][-1]
         (restored / new).rename(restored / old)
+        # A forward receipt does not prove that the complete tree still exists.
+        with self.assertRaisesRegex(RuntimeError, "full_forward_state_unconfirmed"):
+            mvp_report.inspect(self.workspace, approval)
         # Rollback no longer has access to input or the application database.
         offline = self.workspace / "offline-copy"
         self.copy.rename(offline)
