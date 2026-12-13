@@ -108,6 +108,47 @@ class VersionTests(unittest.TestCase):
         with self.assertRaisesRegex(AuditError, "stale_plan_revision"):
             plans.tree(self.cfg, saved["revision_digest"])
 
+    def test_version_archival_impact_distinguishes_retained_and_selected(self) -> None:
+        from docrefactor import plans
+        from docrefactor.evidence import record
+
+        contents = {
+            "workflow_v1.md": "[Second](workflow_v2.md)\n",
+            "workflow_v2.md": "[Current](workflow_v1.md)\n[Third](workflow_v3.md)\n",
+            "workflow_v3.md": "[Second](workflow_v2.md)\n",
+        }
+        for name, data in contents.items():
+            (self.folder / name).write_text(data, encoding="utf-8")
+        scan_id = scan(self.cfg)["scan_id"]
+        keep, second, third = (self.find(name) for name in contents)
+        for item in (keep, second, third):
+            record(self.cfg, item, confirmed=True)
+        family = candidates(self.cfg, keep)
+        approved = designate(self.cfg, keep, keep, family["approval_digest"], confirmed=True)
+        binding = {"keep_item_id": keep, "designation_id": approved["designation"]["id"],
+                   "family_digest": approved["family_digest"]}
+        inputs = {"expected_scope": self.cfg.scope_digest, "scan_id": scan_id,
+                  "manual_moves": [second + "=empty/workflow_v2.md",
+                                   third + "=empty/workflow_v3.md"],
+                  "version_retirement": binding}
+        proposal = plans.preview(self.cfg, [], **inputs)
+        saved = plans.save(self.cfg, [], proposal["revision_digest"], confirmed=True, **inputs)
+        report = plans.preflight(self.cfg, saved["revision_digest"], confirmed=True)
+        impact = report["retirement_impact"]
+        self.assertEqual(impact["kind"], "version")
+        self.assertEqual(impact["observed_candidates"], 2)
+        self.assertEqual(impact["counts"], {
+            "incoming_from_retained": 1, "incoming_from_selected": 2,
+            "incoming_from_other": 0, "incoming_from_unmoved_changed": 1,
+            "outgoing_to_retained": 1, "outgoing_to_retained_changed": 1,
+        })
+        self.assertFalse(impact["reference_redirect_authorized"])
+        self.assertFalse(report["complete_dependencies_verified"])
+        self.assertFalse(report["execution_authorized"])
+        self.assertEqual(report["actionable_count"], 0)
+        self.assertEqual({name: (self.folder / name).read_text(encoding="utf-8")
+                          for name in contents}, contents)
+
     def test_retirement_rejects_nonmembers_keep_and_same_parent(self) -> None:
         from docrefactor import plans
 

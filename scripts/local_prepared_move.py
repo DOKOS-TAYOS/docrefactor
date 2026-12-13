@@ -67,12 +67,15 @@ def forward_request(config_path: Path, revision: str, backup_anchor: str, restor
                  for candidate in plans._selected(saved)]
     require(config.scope_digest == reviewed["scope"], "scope_changed")
     move.selection(reviewed["rows"], pairs)
-    return {"profile": move.PROFILE, "action": "forward",
+    request = {"profile": move.PROFILE, "action": "forward",
             "workspace_path": reviewed["workspace_path"], "workspace": reviewed["workspace"],
             "revision": revision, "backup_anchor": backup_anchor, "restore_anchor": restore_anchor,
             "backup_review_digest": digest(reviewed), "moves": pairs,
             "standalone_scope_confirmed": True, "recovery_code_digest": reviewed["code_digest"],
             "code_digest": _code_digest()}
+    if "duplicate_retirement" in reviewed:
+        request["duplicate_retirement"] = reviewed["duplicate_retirement"]
+    return request
 
 
 def rollback_request(workspace: Path, forward_approval: str) -> dict:
@@ -265,6 +268,9 @@ def run(request: dict, approval: str | None = None, *, confirmed: bool = False) 
     if action == "forward":
         result.update(plan_revision=request["revision"], moves=request["moves"],
                       forward_approval=approval if confirmed else value)
+        if "duplicate_retirement" in request:
+            result["duplicate_archival_bound"] = True
+            result["restored_duplicate_equality_verified"] = True
     else:
         result["forward_approval"] = request["forward_approval"]
     return result

@@ -952,6 +952,50 @@ This independently verified dry run reads the anchored backup and restored copy,
 PYTHONPATH=src python scripts/local_prepared_move.py --rollback-workspace /path/to/workspace --forward-approval FORWARD_DIGEST
 ```
 
-Preview and confirm this inverse action using its own current `approval_digest`. It reconciles the actual ordered prefix, verifies the original intent and anchored backup, and rolls back only completed operations in reverse order, never overwriting intervening files. Repeat inverse only after a fresh preview. If an interruption leaves no complete intent or the journal/namespace is inconsistent, retain the outputs and inspect manually; do not delete the journal or retry forward blindly. The same exact recovery closure from PR #129 is unchanged; retain compatible code for persistent records. This is a limited experimental local capability, not general execution authority, directory metadata preservation, hostile-process isolation, Windows support or release acceptance. Independent WSL validation of v1 in PR #130 passed all nine move/recovery tests without omissions. V2 native validation is pending. The backup/restore code closure remains unchanged. Keep the exact v1 checkout at `7734c8f5a0a8e66858882a5f177d536e32833690` for rollback of existing v1 journals; v2 does not migrate or reinterpret them.
+Preview and confirm this inverse action using its own current `approval_digest`. It reconciles the actual ordered prefix, verifies the original intent and anchored backup, and rolls back only completed operations in reverse order, never overwriting intervening files. Repeat inverse only after a fresh preview. If an interruption leaves no complete intent or the journal/namespace is inconsistent, retain the outputs and inspect manually; do not delete the journal or retry forward blindly. The same exact recovery closure from PR #129 is unchanged; retain compatible code for persistent records. This is a limited experimental local capability, not general execution authority, directory metadata preservation, hostile-process isolation, Windows support or release acceptance. Independent WSL validation of v1 in PR #130 passed all nine move/recovery tests without omissions. V2 validation in PR #131 passed 9 prepared-move and 4 prepared-copy tests on clean WSL without omissions, including both native Markdown cases. The backup/restore code closure remains unchanged. Keep the exact v1 checkout at `7734c8f5a0a8e66858882a5f177d536e32833690` for rollback of existing v1 journals; v2 does not migrate or reinterpret them.
 
-Office extraction also observes a bounded subset of declared external OPC relationships in DOCX, XLSX and PPTX, without opening targets. Relative simple URI paths are interpreted relative to the containing document and matched against the scoped historical inventory. External, unsupported and missing targets remain unresolved. The reference line value 0 denotes a package relationship, not a document-text line. Raw target strings are not persisted or returned to the operator. Partial coverage cannot prove absence, live preservation or execution authority; The optional pinned Linux PDF adapter also observes bounded direct remote go-to (GoToR) link declarations with simple string file specifications, without opening referenced PDFs or executing actions. Both formats use line 0 for a document-level relationship. The PDF destination page/anchor, other actions, embedded file specifications and complete graph coverage remain unverified.
+### Diagnose prepared-copy recovery artifacts
+
+```bash
+PYTHONPATH=src python scripts/local_prepared_status.py --workspace /path/to/workspace
+```
+
+This Linux checkout-only diagnostic observes fixed private backup, restore and journal artifact names and metadata, not record contents or source documents. It distinguishes missing, incomplete, present and unexpected artifact layouts. A receipt's presence is **not** proof that a backup, restore or movement is verified. It never derives an anchor from a record, creates an output, confirms an action or repairs a journal. Retain all incomplete or unexpected outputs.
+
+If the intent marker is present and the original forward approval is retained independently, request the existing isolated rollback preview:
+
+```bash
+PYTHONPATH=src python scripts/local_prepared_status.py --workspace /path/to/workspace --forward-approval FORWARD_DIGEST
+```
+
+A successful preview checks the current actual prefix and returns a fresh `rollback_approval_digest`, not execution authority. Use the existing separate rollback command for any explicit confirmation. No original copy or application database is needed for rollback preview. Refusal, missing anchors, incompatible checkout or missing native isolation require retaining outputs; never infer a verified state from names or replay forward. Windows is explicitly unsupported.
+
+The Windows hosted native recovery regression also exercises an internally generated variable three-document collection and a saved two-operation blocked manual plan. The independent controller observes the full SACL only for its own fresh fictional files, with already assigned read-only authority. Backup is anchored and restored without the original source or planning database. This is a generated CI experiment, not a local Windows prepared-copy command or production isolation claim; exact-head CI 49110999645 verified the native case, including offline restoration and full SACL comparison.
+
+Office extraction also observes a bounded subset of declared external OPC relationships in DOCX, XLSX and PPTX, without opening targets. Relative simple URI paths are interpreted relative to the containing document and matched against the scoped historical inventory. External, unsupported and missing targets remain unresolved. The reference line value 0 denotes a package relationship, not a document-text line. Raw target strings are not persisted or returned to the operator. Partial coverage cannot prove absence, live preservation or execution authority. The optional pinned Linux PDF adapter also observes bounded direct remote go-to (GoToR) link declarations with simple string file specifications, without opening referenced PDFs or executing actions. Both formats use line 0 for a document-level relationship. The PDF destination page/anchor, other actions, embedded file specifications and complete graph coverage remain unverified.
+
+### Experimental standalone duplicate archival profile (candidate)
+
+The prepared-copy commands now admit a saved manual exact sibling duplicate archival draft (one or two selected files, no exclusions), still within the existing private standalone UTF-8/Markdown derivative profile. Create the draft using the existing explicit duplicate preview/save read confirmations. Use the same separately confirmed backup, restore, forward preview/confirmation and inverse preview/confirmation commands above. The recovery record binds the exact immutable duplicate comparison, kept identity and path; the traced movement worker compares the actual verified restored bytes and reconstructs the scoped historical comparison digest at each observation. The retained document is not a move operand. All supported relative links must retain original target identity at every ordered prefix, including inverse; equal content does not authorize redirecting references. No removal or original source writes. Version retirement, Office/PDF execution and Windows execution remain unsupported. Recovery profile v2 and movement profile v3 require the new exact code identity; keep original compatible checkouts and anchors for earlier records. This candidate requires exact-head CI and independent native WSL acceptance before integration.
+
+The saved duplicate/version archival draft inspection distinguishes historical incoming references from the retained document, selected archival documents (including self), and other documents. It reports changed relations from unmoved documents and outgoing links to the retained document. Equal bytes or a current-version designation never redirect an existing reference. If any candidate observation is unavailable or limited, aggregate counts are omitted. All observations are partial and all moves remain blocked.
+
+### Retain the exact prepared-copy code identity
+
+Before any experimental prepared-copy operation, record the clean checkout commit (`git rev-parse HEAD`) and, independently of the workspace, the exact code digests:
+
+```bash
+PYTHONPATH=src python -B scripts/local_prepared_code_identity.py
+```
+
+To compare a candidate checkout with independently retained fingerprints:
+
+```bash
+PYTHONPATH=src python -B scripts/local_prepared_code_identity.py --expected-recovery-code-digest RECOVERY_CODE_DIGEST --expected-movement-code-digest MOVEMENT_CODE_DIGEST
+```
+
+These are code fingerprints, **not** backup anchors, approval digests, or a proof of safe recovery. The command reads no workspace or records. A mismatch refuses; do not edit the records, substitute an approval or migrate silently. Use a separate clean checkout of the original commit, retaining all outputs.
+
+The earlier unchanged-closure statement for #130/#131 applied only to that increment. #134/#135 modified plans.py, evidence.py and extraction.py, all included in the prepared-copy recovery and movement code identities. #136 changes plans.py again. Old recovery records and journals must therefore remain paired with their original compatible checkout, even when the profile name has not changed. See [the compatibility ledger](docs/STATE_RECOVERY_AND_RETENTION.md#experimental-prepared-copy-code-identity-checkpoints). This diagnostic does not grant Windows execution support or broaden the experimental native profile.
+
+The consolidated M1 candidate combines the diagnostic, archival-impact review, checkout identity and bounded standalone duplicate movement work. The blocked draft and its impact report never authorize a source operation. The native candidate is a separately confirmed derivative-only exception, pending exact-head CI and independent WSL acceptance. Version retirement remains read-only. Retain the originating checkout for every earlier record; the new recovery v2 and movement v3 identities do not reinterpret older records.

@@ -493,7 +493,8 @@ def _process_access(db: sqlite3.Connection, config: Config, root_index: int,
 
 
 def _dependency_impact(db: sqlite3.Connection, config: Config, root_index: int,
-                       scan_id: str, source: str, candidate: dict, proposed: dict[str, str]) -> dict:
+                       scan_id: str, source: str, candidate: dict, proposed: dict[str, str],
+                       retained: str | None = None) -> dict:
     """Compare normalized relative relations of latest historical edges.
 
     This is not a link resolver, a patch preview or proof of preservation.
@@ -530,6 +531,14 @@ def _dependency_impact(db: sqlite3.Connection, config: Config, root_index: int,
         "outgoing_resolved_edges": 0, "outgoing_relation_changes": 0,
         "outgoing_unresolved_edges": 0,
     }
+    if retained is not None:
+        # Keep distinct item identities even for byte-equal files. Incoming
+        # edges to an archival candidate do not become edges to the kept file.
+        result["archival_edges"] = {
+            "incoming_from_retained": 0, "incoming_from_selected": 0,
+            "incoming_from_other": 0, "incoming_from_unmoved_changed": 0,
+            "outgoing_to_retained": 0, "outgoing_to_retained_changed": 0,
+        }
     for direction, condition in (("incoming", "r.target_item_id=?"), ("outgoing", "e.item_id=?")):
         rows = db.execute(
             "SELECT e.item_id AS from_id,r.target_item_id AS to_id,r.status,"
@@ -568,14 +577,25 @@ def _dependency_impact(db: sqlite3.Connection, config: Config, root_index: int,
             if direction == "incoming":
                 result["incoming_edges"] += 1
                 result["incoming_relation_changes"] += int(changed)
+                if retained is not None:
+                    origin = row["from_id"]
+                    group = ("retained" if origin == retained else
+                             "selected" if origin in proposed else "other")
+                    result["archival_edges"]["incoming_from_" + group] += 1
+                    if origin not in proposed:
+                        result["archival_edges"]["incoming_from_unmoved_changed"] += int(changed)
             else:
                 result["outgoing_resolved_edges"] += 1
                 result["outgoing_relation_changes"] += int(changed)
+                if retained is not None and row["to_id"] == retained:
+                    result["archival_edges"]["outgoing_to_retained"] += 1
+                    result["archival_edges"]["outgoing_to_retained_changed"] += int(changed)
     return result
 
 
 def _dependency_impacts(db: sqlite3.Connection, config: Config, root_index: int,
-                        scan_id: str, source: str, selected: list[dict]) -> dict[str, dict]:
+                        scan_id: str, source: str, selected: list[dict],
+                        retained: str | None = None) -> dict[str, dict]:
     proposed = {candidate["item_id"]: candidate["target_path"] for candidate in selected}
     deadline = time.monotonic() + DEPENDENCY_SECONDS
     results = {}
@@ -590,7 +610,8 @@ def _dependency_impacts(db: sqlite3.Connection, config: Config, root_index: int,
                 impact = {"status": "limit"}
             else:
                 try:
-                    impact = _dependency_impact(db, config, root_index, scan_id, source, candidate, proposed)
+                    impact = _dependency_impact(db, config, root_index, scan_id, source,
+                                                candidate, proposed, retained)
                 except sqlite3.OperationalError as exc:
                     if exc.sqlite_errorcode != sqlite3.SQLITE_INTERRUPT:
                         raise
@@ -664,7 +685,9 @@ def preflight(config: Config, revision_digest: str, *, root_index: int = 0,
         results = []
         attempted = False
         selected = _selected(revision)
-        impacts = _dependency_impacts(db, config, root_index, scan_id, source, selected)
+        retirement = revision.get("duplicate_retirement") or revision.get("version_retirement")
+        retained = retirement["keep_item_id"] if retirement is not None else None
+        impacts = _dependency_impacts(db, config, root_index, scan_id, source, selected, retained)
         target_deadline = time.monotonic() + TARGET_COLLISION_SECONDS
         for candidate in selected:
             original, destination = candidate["source_path"], candidate["target_path"]
@@ -743,6 +766,30 @@ def preflight(config: Config, revision_digest: str, *, root_index: int = 0,
                   "dependency_coverage": "latest_historical_edges_only",
                   "storage_verified": False, "recovery_verified": False,
                   "live_identity_verified": False, "dry_run_complete": False}
+        if retirement is not None:
+            # No partial aggregate counts when an observation was unavailable
+            # or hit its existing limit. Individual successful rows remain
+            # explicitly historical and cannot establish dependency absence.
+            complete_rows = all(impact["status"] == "partial" for impact in impacts.values())
+            report["retirement_impact"] = {
+                "kind": "duplicate" if "duplicate_retirement" in revision else "version",
+                "keep_item_id": retained, "keep_path": retirement["keep_path"],
+                "status": "partial" if complete_rows else "incomplete",
+                "observed_candidates": sum(impact["status"] == "partial"
+                                           for impact in impacts.values()),
+                "selected_candidates": len(selected),
+                "reference_redirect_authorized": False,
+                "dependency_absence_proven": False,
+                "archive_authorized": False,
+            }
+            if complete_rows:
+                keys = ("incoming_from_retained", "incoming_from_selected", "incoming_from_other",
+                        "incoming_from_unmoved_changed", "outgoing_to_retained",
+                        "outgoing_to_retained_changed")
+                report["retirement_impact"]["counts"] = {
+                    key: sum(impact["archival_edges"][key] for impact in impacts.values())
+                    for key in keys
+                }
         report["inspection_digest"] = placement._digest(report)
         if len(_json(report).encode("ascii")) > MAX_PAYLOAD_BYTES:
             raise AuditError("plan_inspection_limit")

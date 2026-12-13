@@ -12,6 +12,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import local_prepared_copy as recovery
 import local_prepared_move as command
+import local_prepared_status as status
 import prepared_move_worker as move
 import prepared_dependencies as dependencies
 from docrefactor import local_namespace, plans
@@ -181,8 +182,11 @@ class PreparedMoveTests(unittest.TestCase):
         self.copy.rename(offline)
         (self.workspace / ".docrefactor").rename(self.workspace / "offline-state")
         rollback = command.rollback_request(self.workspace, approval)
-        choice = command.run(rollback)
-        restored_result = command.run(rollback, choice["approval_digest"], confirmed=True)
+        diagnostics = status.inspect_workspace(self.workspace, approval)
+        self.assertEqual(diagnostics["artifact_state"], "forward_receipt_present")
+        self.assertTrue(diagnostics["rollback_preview_verified"], diagnostics)
+        self.assertFalse(diagnostics["execution_authorized"])
+        restored_result = command.run(rollback, diagnostics["rollback_approval_digest"], confirmed=True)
         self.assertEqual(restored_result["status"], "verified_rollback", restored_result)
         self.assertEqual(self.snapshot(restored), before)
         self.assertEqual(self.snapshot(offline), original)
@@ -192,6 +196,78 @@ class PreparedMoveTests(unittest.TestCase):
         self.assertEqual(command.run(rollback, repeated["approval_digest"], confirmed=True)["status"],
                          "verified_rollback")
         self.assertEqual(self.snapshot(restored), before)
+
+    def _duplicate_plan(self, *, linked: bool = False) -> dict:
+        (self.copy / "second.txt").write_bytes((self.copy / "first.txt").read_bytes())
+        if linked:
+            (self.copy / "guide.md").write_bytes(b"[Archived](second.txt)\n")
+        self.scan = scan(self.cfg)["scan_id"]
+        key = source_id(self.cfg.roots[0])
+        args = {"expected_scope": self.cfg.scope_digest, "scan_id": self.scan,
+                "previous_id": self.saved_id, "manual_moves": [
+                    item_id(key, "second.txt") + "=nested/second.txt"],
+                "duplicate_keep_item_id": item_id(key, "first.txt"),
+                "confirm_duplicate_read": True}
+        proposal = plans.preview(self.cfg, [], **args)
+        saved = plans.save(self.cfg, [], proposal["revision_digest"], confirmed=True, **args)
+        self.revision = saved["revision_digest"]
+        return saved
+
+    def test_duplicate_binding_and_exact_comparison(self) -> None:
+        saved = self._duplicate_plan()
+        review = recovery.backup_review(self.path, self.revision)
+        binding = review["duplicate_retirement"]
+        self.assertEqual(binding["comparison_digest"],
+                         saved["duplicate_retirement"]["comparison_digest"])
+        request = self.request()
+        self.assertEqual(request["duplicate_retirement"], binding)
+        members = move.duplicate_paths(review, request["moves"], ["first.txt", "second.txt"])
+        self.assertEqual(members, {"first.txt", "second.txt"})
+        raw = (self.copy / "first.txt").read_bytes()
+        move.verify_duplicate(review, {path: raw for path in members})
+        with self.assertRaisesRegex(RuntimeError, "duplicate_equality_changed"):
+            move.verify_duplicate(review, {"first.txt": raw, "second.txt": b"x" * len(raw)})
+        with self.assertRaisesRegex(RuntimeError, "duplicate_comparison_changed"):
+            move.verify_duplicate(review, {path: b"x" * len(raw) for path in members})
+        with self.assertRaisesRegex(RuntimeError, "duplicate_binding_invalid"):
+            move.duplicate_paths(review, [["first.txt", "nested/first.txt"]],
+                                 ["first.txt", "second.txt"])
+        self.assertFalse(self.root.exists())
+
+    def test_native_duplicate_archive_and_offline_inverse(self) -> None:
+        self._duplicate_plan()
+        original = self.snapshot(self.copy)
+        request = self.prepare_native()
+        before = self.snapshot(self.root / "restore")
+        backup = self.snapshot(self.root / "backup")
+        preview = command.run(request)
+        self.assertTrue(preview["restored_duplicate_equality_verified"])
+        approval = preview["approval_digest"]
+        result = command.run(request, approval, confirmed=True)
+        self.assertEqual(result["status"], "verified_forward")
+        after = self.snapshot(self.root / "restore")
+        self.assertEqual(after["first.txt"], before["first.txt"])
+        self.assertEqual(after["nested/second.txt"], before["second.txt"])
+        self.assertNotIn("second.txt", after)
+        offline = self.workspace / "offline-copy"
+        self.copy.rename(offline)
+        (self.workspace / ".docrefactor").rename(self.workspace / "offline-state")
+        rollback = command.rollback_request(self.workspace, approval)
+        choice = command.run(rollback)
+        self.assertEqual(command.run(rollback, choice["approval_digest"], confirmed=True)["status"],
+                         "verified_rollback")
+        self.assertEqual(self.snapshot(self.root / "restore"), before)
+        self.assertEqual(self.snapshot(self.root / "backup"), backup)
+        self.assertEqual(self.snapshot(offline), original)
+
+    def test_native_duplicate_incoming_reference_refused(self) -> None:
+        self._duplicate_plan(linked=True)
+        request = self.prepare_native()
+        before = self.snapshot(self.root / "restore")
+        with self.assertRaisesRegex(RuntimeError, "native_phase_unconfirmed"):
+            command.run(request)
+        self.assertEqual(self.snapshot(self.root / "restore"), before)
+        self.assertFalse((self.root / move.JOURNAL).exists())
 
     def _markdown_plan(self, *, preserve: bool) -> None:
         (self.copy / "first.txt").write_text("Información técnica y revisión.\n", encoding="utf-8")

@@ -1,6 +1,6 @@
 """Multi-file Windows generated-only recovery, never a product writer.
 
-External controller creates fixed fictional data and holds source locks.
+External controller creates known fictional data and holds source locks.
 The non-elevated worker writes only new private destinations in L2. L3 adds
 one separately approved generated-only move and inverse. The independent
 completion anchor and persisted manifest suffice after the source disappears.
@@ -12,6 +12,8 @@ from ctypes import wintypes as w
 import hashlib
 import os
 from pathlib import Path
+import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -21,7 +23,7 @@ from contextlib import ExitStack, contextmanager
 from collections.abc import Callable, Iterator, Mapping
 from unittest.mock import patch
 
-from docrefactor import local_rehearsal as rehearsal, plans
+from docrefactor import local_rehearsal as rehearsal, placement, plans
 from docrefactor.core import AuditError, Config
 from docrefactor.demo import FIXTURE
 from docrefactor.local_rehearsal import _hosted_selection, _save_selected_fixture_plan
@@ -34,6 +36,9 @@ from docrefactor.generated_recovery_record import (
     manifest_from_payload, manifest_payload, restore_confirmation, sha,
 )
 from docrefactor.generated_recovery_scope import minimum_copy_space
+from docrefactor.inventory import item_id, scan, source_id
+from docrefactor.permissions import matches_entry
+from docrefactor.storage import database
 from generated_recovery_windows_probe import (
     DATA, CREATED, MODIFIED, READ, WRITE, WRITE_DAC, READ_CONTROL,
     SHARE_READ, SHARE_ALL, OPEN_EXISTING, OPEN_REPARSE, BACKUP_SEMANTICS,
@@ -42,6 +47,8 @@ from generated_recovery_windows_probe import (
 
 SCRIPT = Path(__file__).resolve()
 CHUNK = 64 * 1024
+PREPARED_SEED = "DOCREFACTOR_L2_PREPARED_SEED"
+_PREPARED_CONTROLLER: tuple[Path, tuple[int, ...]] | None = None
 
 
 class StandardInfo(c.Structure):
@@ -62,10 +69,37 @@ def l3_profile() -> bool:
     return selected == "1"
 
 
+def prepared_seed() -> str | None:
+    """Only the disposable hosted controller selects this generated profile."""
+    seed = os.environ.get(PREPARED_SEED)
+    if seed is not None:
+        require(re.fullmatch(r"[0-9a-f]{12}", seed) is not None
+                and os.environ.get("GITHUB_ACTIONS") == "true"
+                and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+                and os.environ.get("DOCREFACTOR_L2_OBSERVE") == "1"
+                and os.environ.get("DOCREFACTOR_L2_BOUNDARY") == "0"
+                and os.environ.get("DOCREFACTOR_L3_REPLICA") == "0",
+                "prepared_fixture_profile_invalid")
+    return seed
+
+
+def prepared_selection(seed: str) -> list[tuple[str, str]]:
+    require(re.fullmatch(r"[0-9a-f]{12}", seed) is not None, "prepared_fixture_seed_invalid")
+    return [(f"notes-{seed}.txt", f"nested/notes-{seed}.txt"),
+            (f"nested/context-{seed}.txt", f"nested/section/context-{seed}.txt")]
+
+
 def fixture() -> dict[str, tuple[bytes, int, int]]:
-    files = ({path: value.encode("utf-8") for path, value in FIXTURE.items()}
-             if l3_profile() else generated_fixture_files(
-                 DATA, boundary=os.environ.get("DOCREFACTOR_L2_BOUNDARY") == "1"))
+    seed = prepared_seed()
+    if seed is not None:
+        selection = prepared_selection(seed)
+        files = {selection[0][0]: ("Fictional prepared notes " + seed + "\n").encode("ascii"),
+                 selection[1][0]: ("Fictional context " + seed + "\n").encode("ascii"),
+                 f"nested/section/other-{seed}.md": b"# Fictional document\n"}
+    else:
+        files = ({path: value.encode("utf-8") for path, value in FIXTURE.items()}
+                 if l3_profile() else generated_fixture_files(
+                     DATA, boundary=os.environ.get("DOCREFACTOR_L2_BOUNDARY") == "1"))
     return {path: (data, CREATED, MODIFIED + i)
             for i, (path, data) in enumerate(sorted(files.items()))}
 
@@ -191,8 +225,12 @@ def empty_sacl_observation(native: Native, handle: int) -> tuple[str, int, bool]
 
 def observe_fixture_sacl(native: Native, workspace: Path, tree: str, relative: str,
                          ordinary: int) -> tuple[str, int, bool]:
-    """Independent controller only: exact regular files in its fixed fixture."""
+    """Independent controller only: exact regular files in its generated fixture."""
     fixed_workspace(workspace)
+    prepared = prepared_seed() is not None
+    if prepared:
+        require(_PREPARED_CONTROLLER is not None and _PREPARED_CONTROLLER[0] == workspace,
+                "prepared_sacl_controller_scope_invalid")
     operation_name = l3_profile() and tree == "source" and relative in _hosted_selection()
     require(tree in {"source", "source-offline", "restore"}
             and (relative in fixture() or operation_name),
@@ -201,6 +239,22 @@ def observe_fixture_sacl(native: Native, workspace: Path, tree: str, relative: s
     expected_identity = identity(native, ordinary)
     require(native.label(ordinary) == "no-explicit-label", "explicit_integrity_label_unsupported")
     with ExitStack() as stack:
+        if prepared:
+            # The privileged path is never supplied by a caller or the worker.
+            # Check the controller-created workspace and pin every ancestor
+            # and the exact ordinary file against deletion during the open.
+            root = native.handle(stack, workspace, READ_CONTROL, SHARE_NO_DELETE, directory=True)
+            require(tuple(identity(native, root)) == _PREPARED_CONTROLLER[1],
+                    "prepared_sacl_controller_scope_invalid")
+            current = workspace / tree
+            for component in ("", *relative.split("/")[:-1]):
+                if component:
+                    current /= component
+                parent = native.handle(stack, current, READ_CONTROL, SHARE_NO_DELETE, directory=True)
+                require(identity(native, parent)[0] == expected_identity[0],
+                        "prepared_sacl_controller_scope_invalid")
+            pinned = native.handle(stack, path, READ, SHARE_READ)
+            require(identity(native, pinned) == expected_identity, "sacl_verifier_identity_changed")
         # Open the minimum security handle while privileged; drop the
         # privilege before querying or any subsequent worker launch.
         with controller_security_privilege(native):
@@ -618,6 +672,80 @@ def prepare_replica_plan(native: Native, workspace: Path, sid: str) -> None:
     print("L3 Windows blocked plan saved for exact read-only generated replica")
 
 
+def prepared_config(native: Native, workspace: Path, sid: str) -> Config:
+    fixed_workspace(workspace)
+    require(prepared_seed() is not None and workspace.name.startswith("docrefactor-l2b-win-prepared-"),
+            "prepared_fixture_workspace_invalid")
+    with ExitStack() as stack:
+        parent = native.handle(stack, workspace, READ_CONTROL, directory=True)
+        state = native.handle(stack, workspace / "planning", READ_CONTROL, directory=True)
+        native.require_dacl(parent, private_dacl(sid))
+        native.require_dacl(state, private_dacl(sid))
+        require(identity(native, parent)[0] == identity(native, state)[0],
+                "prepared_fixture_workspace_invalid")
+    return Config((workspace / "source",), workspace / "planning", 8, 64)
+
+
+def prepared_plan(native: Native, workspace: Path, sid: str) -> tuple[str, str, str]:
+    seed = prepared_seed()
+    require(seed is not None, "prepared_fixture_profile_invalid")
+    config = prepared_config(native, workspace, sid)
+    current = plans.current(config)
+    saved = current.get("revision")
+    require(current.get("status") == "current_blocked" and type(saved) is dict
+            and saved["placement"]["planning_mode"] == "manual"
+            and not saved["excluded_item_ids"]
+            and all(saved[name] is False for name in
+                    ("plan_approved", "execution_authorized", "source_writes", "egress_authorized"))
+            and "duplicate_retirement" not in saved and "version_retirement" not in saved,
+            "prepared_fixture_plan_changed")
+    selected = plans._selected(saved)
+    require(len(selected) == len(saved["placement"]["candidates"]) == 2
+            and {(item["source_path"], item["target_path"]) for item in selected}
+            == set(prepared_selection(seed))
+            and all(item["status"] == "blocked" and set(item["blockers"]) == set(placement.BASE_BLOCKERS)
+                    for item in selected), "prepared_fixture_plan_changed")
+    key = source_id(config.roots[0])
+    known = set(fixture())
+    directories = {".", "nested", "nested/section"}
+    with database(config.state, create=False, config=config) as db:
+        completed = db.execute("SELECT status FROM scans WHERE id=? AND scope_digest=?",
+                               (saved["scan_id"], config.scope_digest)).fetchone()
+        require(completed is not None and completed["status"] == "completed" and not db.execute(
+            "SELECT 1 FROM issues WHERE scan_id=? LIMIT 1", (saved["scan_id"],)).fetchone(),
+            "prepared_fixture_scan_incomplete")
+        rows = list(db.execute("SELECT relative_path,kind,size,mtime_ns,device,inode,mode,nlink "
+                               "FROM entries WHERE scan_id=? AND source_id=? LIMIT 7",
+                               (saved["scan_id"], key)))
+        require(len(rows) == len(known | directories)
+                and {row["relative_path"] for row in rows} == known | directories
+                and all(matches_entry((config.roots[0] / row["relative_path"]).lstat(), row)
+                        for row in rows), "prepared_fixture_inventory_changed")
+    return config.scope_digest, saved["scan_id"], saved["revision_digest"]
+
+
+def prepare_variable_plan(native: Native, workspace: Path, sid: str) -> None:
+    seed = prepared_seed()
+    require(seed is not None and {p.name for p in workspace.iterdir()} == {"source"},
+            "prepared_fixture_plan_not_fresh")
+    with ExitStack() as stack:
+        handles, _, _ = source_context(native, workspace, stack, sid, bind_replica_plan=False)
+        for path, values in fixture().items():
+            native.compare_fixture(handles[path], workspace / "source" / path, *values)
+        parent = native.handle(stack, workspace, READ_CONTROL, directory=True)
+        create_dir(native, stack, workspace / "planning", sid, identity(native, parent)[0])
+    config = prepared_config(native, workspace, sid)
+    key = source_id(config.roots[0])
+    args = {"expected_scope": config.scope_digest, "scan_id": scan(config)["scan_id"],
+            "manual_moves": [item_id(key, source) + "=" + target
+                             for source, target in prepared_selection(seed)]}
+    preview = plans.preview(config, [], **args)
+    saved = plans.save(config, [], preview["revision_digest"], confirmed=True, **args)
+    require(prepared_plan(native, workspace, sid)[2] == saved["revision_digest"],
+            "prepared_fixture_plan_changed")
+    print("L2b Windows generated variable copy: exact blocked two-operation plan saved")
+
+
 def source_context(native: Native, workspace: Path, stack: ExitStack, sid: str,
                    *, bind_replica_plan: bool = True
                    ) -> tuple[dict[str, int], GeneratedManifest, dict[str, dict[str, object]]]:
@@ -645,7 +773,9 @@ def source_context(native: Native, workspace: Path, stack: ExitStack, sid: str,
         handles[path] = handle
         entries.append(GeneratedEntry(path, len(data), sha(data), revision(native, handle)))
     source_id = identity(native, dirs[""])
-    bindings = {key: digest(["fixed-generated-windows-runner-v2", key]) for key in BINDINGS}
+    seed = prepared_seed()
+    profile = ["generated-windows-prepared-fixture-v1", seed] if seed is not None else "fixed-generated-windows-runner-v2"
+    bindings = {key: digest([profile, key]) for key in BINDINGS}
     bindings.update(
         source_root=digest(source_id), backup_parent=digest(parent_id),
         restore_parent=digest(parent_id), principal=digest(["restricted-fixture-principal", sid]),
@@ -656,6 +786,11 @@ def source_context(native: Native, workspace: Path, stack: ExitStack, sid: str,
         scope, revision_digest = replica_plan_binding(native, workspace, sid)
         bindings["scope"] = digest([bindings["scope"], scope])
         bindings["predecessor"] = digest(["fixed-l3-replica-plan-v1", revision_digest])
+    if seed is not None and bind_replica_plan:
+        scope, scan_id, revision_digest = prepared_plan(native, workspace, sid)
+        bindings["scope"] = digest([bindings["scope"], scope])
+        bindings["scan"] = digest(scan_id)
+        bindings["predecessor"] = digest(["generated-windows-prepared-plan-v1", revision_digest])
     return handles, build_manifest(tuple(entries), bindings), native_metadata
 
 
@@ -732,7 +867,9 @@ def observe_backup(native: Native, stack: ExitStack, workspace: Path,
         files.append({"name": name, "path": entry.relative_path, "revision": revision(native, handle),
                       "metadata": native_metadata[entry.relative_path]})
         handles[entry.relative_path] = handle
-    return {"version": 2, "profile": "fixed-windows-generated-only",
+    profile = ("generated-windows-prepared-fixture-v1" if prepared_seed() is not None
+               else "fixed-windows-generated-only")
+    return {"version": 2, "profile": profile,
             "manifest": manifest_payload(manifest), "workspace": identity(native, parent),
             "backup": backup_id, "files": files, "reservation_size": size,
             "reservation_allocation": allocated, "reservation_revision": revision(native, reserved)}, handles
@@ -757,7 +894,8 @@ def require_destination_create(native: Native, workspace: Path) -> None:
 def backup(native: Native, workspace: Path, approval: str, sid: str, interrupt: str | None) -> None:
     deadline = time.monotonic() + PHASE_SECONDS
     require({p.name for p in workspace.iterdir()} ==
-            ({"source", "planning"} if l3_profile() else {"source"}), "workspace_not_fresh")
+            ({"source", "planning"} if l3_profile() or prepared_seed() is not None else {"source"}),
+            "workspace_not_fresh")
     require_destination_create(native, workspace)
     with ExitStack() as stack:
         sources, manifest, native_metadata = source_context(native, workspace, stack, sid)
@@ -1315,6 +1453,11 @@ def worker(native: Native, mode: str, workspace: Path, args: list[str]) -> None:
     fixed_workspace(workspace)
     require(workspace.name.startswith("docrefactor-l2b-win-l3-") == l3_profile(),
             "replica_workspace_changed")
+    require(workspace.name.startswith("docrefactor-l2b-win-prepared-") == (prepared_seed() is not None),
+            "prepared_fixture_workspace_invalid")
+    if prepared_seed() is not None:
+        require(mode in {"prepare", "prepared-plan", "backup", "verify", "restore"},
+                "prepared_fixture_command_unsupported")
     if l3_profile():
         require(mode in {"prepare", "prepare-operation", "replica-plan", "backup", "verify", "restore",
                          "replica-check", "operation-preflight", "replica-move", "replica-recover",
@@ -1343,6 +1486,8 @@ def worker(native: Native, mode: str, workspace: Path, args: list[str]) -> None:
                                          "replica-interrupt-inverse": "inverse-renamed"}.get(mode))
         elif mode == "replica-plan" and not args:
             prepare_replica_plan(native, workspace, sid)
+        elif mode == "prepared-plan" and not args:
+            prepare_variable_plan(native, workspace, sid)
         elif mode == "replica-check" and len(args) == 2:
             check_replica_recovery(native, workspace, args[0], args[1], sid)
         elif mode in ("backup", "interrupt-backup", "interrupt-publication",
@@ -1671,6 +1816,11 @@ def prove_replica_recovery(native: Native, workspace: Path, sid: str,
 
 
 def parent(native: Native, capacity_phase: str | None = None) -> None:
+    global _PREPARED_CONTROLLER
+    # Ignore any inherited prepared-profile selection. Only a fresh internal
+    # seed created by this controller may activate the privileged observation.
+    os.environ.pop(PREPARED_SEED, None)
+    _PREPARED_CONTROLLER = None
     with ExitStack() as stack:
         primary = native.token(stack, 0xB)
         sid = native.user_sid(primary)
@@ -1699,7 +1849,7 @@ def parent(native: Native, capacity_phase: str | None = None) -> None:
         if os.environ.get("DOCREFACTOR_L2_OBSERVE") == "1" and capacity_phase is None:
             phases += ("replica-recovery", "replica-operation-preflight",
                        "replica-operation-complete", "replica-operation-interrupted",
-                       "replica-operation-alternate", "replica-operation-operator")
+                       "replica-operation-alternate", "replica-operation-operator", "prepared-variable")
         manual = os.environ.get("DOCREFACTOR_L3_OPERATOR_MANUAL") == "1"
         if manual and capacity_phase is None:
             require(os.environ.get("DOCREFACTOR_L2_OBSERVE") == "1",
@@ -1714,6 +1864,9 @@ def parent(native: Native, capacity_phase: str | None = None) -> None:
             require(capacity_phase in {"capacity-backup", "capacity-restore"}, "invalid_capacity_phase")
             phases = (capacity_phase,)
         for phase in phases:
+            _PREPARED_CONTROLLER = None
+            os.environ.pop(PREPARED_SEED, None)
+            prepared = phase == "prepared-variable"
             boundary = phase == "boundary"
             os.environ["DOCREFACTOR_L2_BOUNDARY"] = "1" if boundary else "0"
             os.environ["DOCREFACTOR_L3_REPLICA"] = "1" if phase in {
@@ -1733,12 +1886,19 @@ def parent(native: Native, capacity_phase: str | None = None) -> None:
                     os.environ["DOCREFACTOR_L3_OPERATOR_DIGEST"] = (
                         rehearsal.preview_selection(source, target)["selection_digest"])
                 _hosted_selection()
+            if prepared:
+                os.environ[PREPARED_SEED] = secrets.token_hex(6)
             known = fixture()
             with ExitStack() as scenario:
-                prefix = "docrefactor-l2b-win-l3-" if l3_profile() else "docrefactor-l2b-win-"
+                prefix = ("docrefactor-l2b-win-prepared-" if prepared else
+                          "docrefactor-l2b-win-l3-" if l3_profile() else "docrefactor-l2b-win-")
                 workspace = Path(tempfile.mkdtemp(prefix=prefix, dir=root))
-                folder = native.handle(scenario, workspace, READ_CONTROL | WRITE_DAC, directory=True)
+                folder = native.handle(scenario, workspace, READ_CONTROL | WRITE_DAC,
+                                       SHARE_NO_DELETE if prepared else SHARE_ALL, directory=True)
                 native.dacl(folder, private_dacl(sid))
+                if prepared:
+                    native.require_dacl(folder, private_dacl(sid))
+                    _PREPARED_CONTROLLER = (workspace, tuple(identity(native, folder)))
                 if native.observer is not None and not native.observer.controls:
                     native.launch(restricted, "loopback-control", workspace,
                                   script=SCRIPT.with_name("recovery_ci_windows_observation.py"))
@@ -1826,6 +1986,8 @@ def parent(native: Native, capacity_phase: str | None = None) -> None:
                                            operation_case)
                     continue
                 run("prepare")
+                if prepared:
+                    run("prepared-plan")
                 if phase == "replica-recovery":
                     prove_replica_recovery(native, workspace, sid, run, restricted)
                     continue
@@ -1881,7 +2043,7 @@ def parent(native: Native, capacity_phase: str | None = None) -> None:
                         native.non_elevated(restricted)
                         print("L2b Windows native nonempty audit SACL refused before recovery dispatch")
                         continue
-                    if phase in {"complete", "boundary", "restore-namespace-locks"}:
+                    if phase in {"complete", "boundary", "restore-namespace-locks", "prepared-variable"}:
                         sacls = observe_source_sacls(native, workspace, sources)
                     if phase == "destination-denied-backup":
                         deny_destination("backup", approval)
@@ -1981,6 +2143,9 @@ def parent(native: Native, capacity_phase: str | None = None) -> None:
                 # All source handles are closed; the worker never moves source.
                 (workspace / "source").rename(workspace / "source-offline")
                 require(not (workspace / "source").exists(), "source_still_available")
+                if prepared:
+                    (workspace / "planning").rename(workspace / "planning-offline")
+                    require(not (workspace / "planning").exists(), "prepared_plan_still_available")
                 run("verify", anchor)
                 reviewed = restore_approval(anchor, expected_record)
                 if not boundary:
@@ -2223,6 +2388,14 @@ def parent(native: Native, capacity_phase: str | None = None) -> None:
                           "exact empty/absent/null SACL state preserved on " + str(len(sacls)) + " files")
                 if phase == "restore-namespace-locks":
                     print("L2b Windows independently reconciled restore after namespace sharing witness")
+                    continue
+                if prepared:
+                    require(not (workspace / "source").exists() and not (workspace / "planning").exists(),
+                            "prepared_offline_inputs_recreated")
+                    print("L2b Windows generated variable plan backup and offline restoration verified; "
+                          "exact bytes, native metadata and full SACL comparison")
+                    _PREPARED_CONTROLLER = None
+                    os.environ.pop(PREPARED_SEED, None)
                     continue
                 if boundary:
                     print("L2b Windows boundary recovery: 32 files, 64 MiB total, 16 MiB per file, source absent")

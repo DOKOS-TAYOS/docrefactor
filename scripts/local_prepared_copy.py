@@ -75,7 +75,7 @@ def backup_review(config_path: Path, revision_digest: str, *, fresh: bool = True
         data = saved["placement"]
         selected = plans._selected(saved)
         require(data["planning_mode"] == "manual" and not saved["excluded_item_ids"]
-                and "duplicate_retirement" not in saved and "version_retirement" not in saved
+                and "version_retirement" not in saved
                 and 1 <= len(selected) == len(data["candidates"]) <= 2
                 and all(candidate["status"] == "blocked" and
                         set(candidate["blockers"]) == set(placement.BASE_BLOCKERS)
@@ -93,6 +93,12 @@ def backup_review(config_path: Path, revision_digest: str, *, fresh: bool = True
             "SELECT " + ",".join(ROW_FIELDS) + " FROM entries WHERE scan_id=? AND source_id=? "
             "ORDER BY relative_path LIMIT ?", (saved["scan_id"], key, worker.MAX_ENTRIES + 1))]
         worker.inventory(rows)
+        retirement = saved.get("duplicate_retirement")
+        # _require_current reconstructs the exact immutable saved binding.
+        # The parent observes metadata only; equality is rechecked by the
+        # isolated movement worker on independently verified restored bytes.
+        if retirement is not None:
+            retirement = {**retirement, "source_id": key}
     with ExitStack() as stack:
         fd = native.open_dir(stack, workspace)
         source = native.open_dir(stack, "copy", fd)
@@ -110,10 +116,13 @@ def backup_review(config_path: Path, revision_digest: str, *, fresh: bool = True
         _reject_nested_mounts(workspace / "copy")
         handles = worker._tree(stack, source, rows, source=True, readonly=False)
         revisions = {name: source_revision_digest(os.fstat(handle)) for name, handle in handles.items()}
-        return {"profile": worker.PROFILE, "action": "backup", "workspace_path": str(workspace),
+        review = {"profile": worker.PROFILE, "action": "backup", "workspace_path": str(workspace),
                 "workspace": native.identity(fd), "source_root": native.identity(source),
                 "scope": config.scope_digest, "scan": saved["scan_id"], "revision": revision_digest,
                 "rows": rows, "native_revisions": revisions, "code_digest": _code_digest()}
+        if retirement is not None:
+            review["duplicate_retirement"] = retirement
+        return review
 
 
 def restore_review(workspace: Path, anchor: str) -> dict:
@@ -137,6 +146,9 @@ def report(review: dict) -> dict:
         files, dirs, size = worker.inventory(review["rows"])
         result.update(plan_revision=review["revision"], file_count=len(files),
                       directory_count=len(dirs), logical_bytes=size)
+        if "duplicate_retirement" in review:
+            result["duplicate_archival_bound"] = True
+            result["live_equality_verified"] = False
     else:
         result["backup_anchor"] = review["anchor"]
     return result

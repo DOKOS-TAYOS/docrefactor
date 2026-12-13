@@ -18,8 +18,9 @@ import prepared_dependencies as dependencies
 from docrefactor.generated_recovery import GeneratedEntry, _validate_entry, source_revision_digest
 from docrefactor.generated_recovery_record import decode_verified_record, digest, sha
 from docrefactor.linux_text_isolation import platform_supported
+from docrefactor.inventory import item_id
 
-PROFILE = "prepared-standalone-text-move-v2"
+PROFILE = "prepared-standalone-text-move-v3"
 JOURNAL = "move-journal"
 INTENT = "intent.json"
 FORWARD_DONE = "forward-verified.json"
@@ -106,12 +107,54 @@ def _stable(fd: int) -> list[int]:
             info.st_gid, info.st_size, info.st_mtime_ns]
 
 
+def duplicate_paths(review: dict, pairs: list[list[str]], files: list[str]) -> set[str]:
+    """Bind the kept identity and exact selected sibling archival paths."""
+    retirement = review.get("duplicate_retirement")
+    if retirement is None:
+        return set()
+    require(type(retirement) is dict and set(retirement) == {
+        "keep_item_id", "keep_path", "comparison_digest", "compared_item_ids",
+        "comparison_bytes", "evidence", "live_equality_verified",
+        "archive_authorized", "eligible_for_removal", "source_id",
+    }, "duplicate_binding_invalid")
+    keep = retirement["keep_path"]
+    sources = [old for old, _ in pairs]
+    require(type(keep) is str and keep in files and keep not in sources
+            and all(PurePosixPath(old).parent == PurePosixPath(keep).parent
+                    and PurePosixPath(new).parent != PurePosixPath(keep).parent
+                    for old, new in pairs)
+            and retirement["evidence"] == "historical_selected_byte_equality"
+            and all(retirement[key] is False for key in
+                    ("live_equality_verified", "archive_authorized", "eligible_for_removal")),
+            "duplicate_binding_invalid")
+    key = retirement["source_id"]
+    keep_id = item_id(key, keep)
+    ids = [keep_id, *sorted(item_id(key, path) for path in sources)]
+    require(retirement["keep_item_id"] == keep_id
+            and retirement["compared_item_ids"] == ids,
+            "duplicate_binding_invalid")
+    return {keep, *sources}
+
+
+def verify_duplicate(review: dict, raw_by_path: dict[str, bytes]) -> None:
+    """Compare actual bytes, then reconstruct the original scoped comparison."""
+    retirement = review["duplicate_retirement"]
+    retained = raw_by_path[retirement["keep_path"]]
+    require(all(raw == retained for raw in raw_by_path.values())
+            and retirement["comparison_bytes"] == sum(map(len, raw_by_path.values())),
+            "duplicate_equality_changed")
+    expected = digest(["duplicate-retirement-v1", review["scope"], review["scan"],
+                       retirement["source_id"], retirement["compared_item_ids"], sha(retained)])
+    require(expected == retirement["comparison_digest"], "duplicate_comparison_changed")
+
+
 def observe(stack: ExitStack, workspace: int, request: dict, *, initial: bool,
             journal: bool) -> tuple[dict, int, list[tuple[int, int]], int]:
     record, backups, parent = recovery._verified(
         stack, workspace, request["backup_anchor"], request["recovery_code_digest"], receipt=True)
     require(record["review_digest"] == request["backup_review_digest"]
-            and record["review"]["revision"] == request["revision"],
+            and record["review"]["revision"] == request["revision"]
+            and record["review"].get("duplicate_retirement") == request.get("duplicate_retirement"),
             "plan_binding_changed")
     recovery._names(parent, BASE_NAMES | ({JOURNAL} if journal else set()))
     restored_record = recovery._read_record(stack, parent, "restored.json", request["restore_anchor"])
@@ -126,6 +169,8 @@ def observe(stack: ExitStack, workspace: int, request: dict, *, initial: bool,
     rows = record["review"]["rows"]
     files, dirs, _ = recovery.inventory(rows)
     pairs = selection(rows, request["moves"])
+    duplicate_members = duplicate_paths(record["review"], pairs, files)
+    duplicate_bytes: dict[str, bytes] = {}
     handles = {".": root}
     for path in sorted(dirs, key=lambda p: (len(PurePosixPath(p).parts), p)):
         if path != ".":
@@ -163,7 +208,12 @@ def observe(stack: ExitStack, workspace: int, request: dict, *, initial: bool,
         require(not (initial or path not in moving) or revision == restored["output_revision"],
                 "restored_revision_changed")
         references[path] = dependencies.references(path, raw)
+        if path in duplicate_members:
+            duplicate_bytes[path] = raw
         identities[path] = _stable(fd) if path in moving else revision
+    if duplicate_members:
+        require(set(duplicate_bytes) == duplicate_members, "duplicate_binding_invalid")
+        verify_duplicate(record["review"], duplicate_bytes)
     binding = {"profile": PROFILE, "request": request, "principal": native.principal(),
                "directories": {name: native.identity(fd) for name, fd in handles.items()},
                "files": identities,
