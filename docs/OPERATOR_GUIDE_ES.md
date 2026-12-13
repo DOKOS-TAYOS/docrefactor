@@ -258,3 +258,7 @@ En una sesión consolidada, comprueba la instalación limpia del paquete vigente
 ### Continuidad desde la interfaz
 
 Al cargar o guardar un borrador manual bloqueado aparece «Continuar en una terminal Linux de confianza». El campo de solo lectura contiene su último digest guardado, no una aprobación. Se oculta al editar o previsualizar y se borra al cambiar de ámbito o cerrar sesión. Identifica el tipo de borrador y el número de movimientos; avisa de los límites básicos, sin comprobar la admisión nativa. Copia manualmente el digest si procede y verifica en la terminal que coincide con plan-current. No se ejecutan comandos ni se transfieren datos desde el navegador.
+
+### Cola de revisión documental (M2, sin modelo)
+
+En Lotes de extracción, carga la cola de revisión para localizar los documentos sin observación, pendientes de revisión humana o con etiqueta S2/S3/S4. Las etiquetas independientes proceden únicamente de la última revisión de la última evidencia del escaneo vigente; una nueva observación deja pendiente otra revisión. Los recuentos están acotados a 10.000 archivos registrados y se muestran como máximo 100 coincidencias. Se cuentan los archivos con lectura o IA denegada sin mostrar sus nombres. Si cambia un filtro, el ámbito o una evidencia mediante la interfaz, vuelve a cargar la cola. Esta búsqueda no vuelve a leer los documentos, no verifica su estado en vivo y no autoriza exportación ni movimientos. Un estado desconocido no significa ausencia de riesgo.

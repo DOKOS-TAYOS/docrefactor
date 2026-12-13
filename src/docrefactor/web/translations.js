@@ -626,3 +626,16 @@ Object.assign(words.es,{
   planHandoffStep4:"Consulta el estado de recuperación y una nueva previsualización inversa si es necesario. Nunca repitas forward a ciegas ni borres registros incompletos.",
   planHandoffGuide:"Sigue la guía de operación vigente (docs/OPERATOR_GUIDE_ES.md, recorrido M1) para los comandos y límites. No se admite ejecución nativa en Windows. Aquí no se inicia ninguna acción."
 });
+
+Object.assign(words.en,{
+  reviewQueueTitle:"Document review queue",reviewQueueFilter:"Review state",reviewQueueLoad:"Load review queue",
+  reviewQueueHint:"Last loaded historical evidence for the current inventory, not live verification. Read and AI-denied files are counted without names. An unobserved document or unlisted tag remains unknown, not cleared. No source content is read by this query.",
+  review_queue_all:"All visible files",review_queue_read_or_ai_denied:"Read or AI denied",review_queue_not_observed:"Not observed",review_queue_awaiting_review:"Awaiting human review",review_queue_S2:"S2",review_queue_S3:"S3",review_queue_S4:"S4",
+  reviewQueuePath:"Document",reviewQueueCoverage:"Observation",reviewQueueShown:"Matching results shown",reviewQueueResultLimit:"Result limit reached; narrow the filter",reviewQueueUnknown:"Unknown"
+});
+Object.assign(words.es,{
+  reviewQueueTitle:"Cola de revisión documental",reviewQueueFilter:"Estado de revisión",reviewQueueLoad:"Cargar cola de revisión",
+  reviewQueueHint:"Últimas evidencias históricas cargadas del inventario vigente, no verificación en vivo. Los archivos con lectura o IA denegada se cuentan sin mostrar sus nombres. Sin observación o etiqueta no indicada significa desconocido, no autorizado. Esta consulta no lee el contenido de los archivos.",
+  review_queue_all:"Todos los archivos visibles",review_queue_read_or_ai_denied:"Lectura o IA denegada",review_queue_not_observed:"Sin observación",review_queue_awaiting_review:"Pendiente de revisión humana",review_queue_S2:"S2",review_queue_S3:"S3",review_queue_S4:"S4",
+  reviewQueuePath:"Documento",reviewQueueCoverage:"Observación",reviewQueueShown:"Coincidencias mostradas",reviewQueueResultLimit:"Límite de resultados alcanzado; acota el filtro",reviewQueueUnknown:"Desconocido"
+});

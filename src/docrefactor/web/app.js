@@ -142,6 +142,8 @@ async function api(path, body) {
   const epoch=sessionEpoch, scope=scopeEpoch;
   const options = {credentials:"same-origin",cache:"no-store"};
   if(body!==undefined){options.method="POST";options.headers={"Content-Type":"application/json","X-CSRF-Token":csrf};options.body=JSON.stringify(body);}
+  if(body!==undefined&&(["/api/evidence/record","/api/evidence/review"].includes(path)||
+     /^\/api\/extraction-batches\/[^/]+\/step$/.test(path)))batchUI.clearReviewQueue();
   const response=await fetch(path,options);
   const data=await response.json();
   if(epoch!==sessionEpoch)throw new Error("session_changed");

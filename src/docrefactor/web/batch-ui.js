@@ -3,14 +3,48 @@
 export function createBatchUI({$,t,make,api,analysis,run,renderJob,getScanId,getOperation,getJob}) {
   const maxSelection=96; // Retain the HTTP 4096-byte body boundary.
   let stamp=0,selection=new Map(),proposal=null,current=null,jobs=[],graph=null;
+  let queue=null,queueEpoch=0;
   const root=()=>Number($("root").value);
   const context=()=>({stamp,root:root(),scan:getScanId()});
   const valid=c=>c.stamp===stamp&&c.root===root()&&c.scan===getScanId();
   const base="/api/extraction-batches";
   const path=id=>base+"/"+encodeURIComponent(id);
   function invalidateProposal(){proposal=null;}
+  function clearReviewQueue(){
+    queueEpoch++;queue=null;renderReviewQueue();
+  }
   function clear(){
-    stamp++;selection=new Map();proposal=null;current=null;jobs=[];graph=null;render();
+    stamp++;selection=new Map();proposal=null;current=null;jobs=[];graph=null;
+    clearReviewQueue();$("review-queue-filter").value="all";render();
+  }
+  function renderReviewQueue(){
+    $("review-queue-table").hidden=!queue;
+    $("review-queue-summary").textContent=queue?
+      t("graphExamined")+": "+queue.examined_files+" · "+
+      t(queue.examined_all_observed_files?"graphAllObserved":"graphLimit")+" · "+
+      Object.entries(queue.counts).map(([key,value])=>t("review_queue_"+key)+": "+value).join(" · ")+" · "+
+      t("reviewQueueShown")+": "+queue.items.length+"/"+queue.matched_in_examined+
+      (queue.result_limit_reached?" · "+t("reviewQueueResultLimit"):""):"";
+    $("review-queue-items").replaceChildren(...(queue?.items||[]).map(item=>{
+      const row=document.createElement("tr");
+      row.append(make("td",item.relative_path,"context-text"),
+        make("td",t("review_queue_"+item.review_state)),
+        make("td",item.observation_status?t(item.observation_status):t("reviewQueueUnknown")),
+        make("td",Object.entries(item.tags).map(([key,value])=>t("tag_"+key)+": "+t("tag_"+value)).join(" · ")||t("noPositiveTags"),"context-text"));
+      return row;
+    }));
+  }
+  async function loadReviewQueue(){
+    await analysis(async()=>{
+      clearReviewQueue();
+      const c=context(),epoch=queueEpoch,filter=$("review-queue-filter").value;
+      const result=await api("/api/review-queue?"+new URLSearchParams({
+        root:String(c.root),scan_id:c.scan,filter_by:filter}));
+      if(valid(c)&&epoch===queueEpoch&&filter===$("review-queue-filter").value&&
+         result.root_index===c.root&&result.scan_id===c.scan&&result.filter===filter){
+        queue=result;renderReviewQueue();
+      }
+    });
   }
   function selectedBody(){return {scan_id:getScanId(),root:root(),items:[...selection.keys()]};}
   function selectionButton(item,scan,index){
@@ -27,6 +61,7 @@ export function createBatchUI({$,t,make,api,analysis,run,renderJob,getScanId,get
     return button;
   }
   function render(){
+    renderReviewQueue();
     $("batch-selection-count").textContent=t("batchSelected")+": "+selection.size+" / "+maxSelection;
     $("batch-selection").replaceChildren(...[...selection.values()].map(name=>make("li",name)));
     for(const button of document.querySelectorAll(".batch-selection-action"))
@@ -71,6 +106,8 @@ export function createBatchUI({$,t,make,api,analysis,run,renderJob,getScanId,get
     $("batch-step").disabled=blocked||!current?.resume_allowed;
     $("batch-cancel").disabled=busy||current?.state!=="active";
     $("graph-coverage-load").disabled=busy||!getScanId();
+    $("review-queue-load").disabled=blocked;
+    $("review-queue-filter").disabled=blocked;
   }
   function upsert(job){
     const {items,...summary}=job;
@@ -137,5 +174,7 @@ export function createBatchUI({$,t,make,api,analysis,run,renderJob,getScanId,get
   $("batch-step").addEventListener("click",()=>run(()=>advance(false)));
   $("batch-cancel").addEventListener("click",()=>run(()=>advance(true)));
   $("graph-coverage-load").addEventListener("click",()=>run(coverage));
-  return {clear,render,updateControls,selectionButton};
+  $("review-queue-filter").addEventListener("change",clearReviewQueue);
+  $("review-queue-load").addEventListener("click",()=>run(loadReviewQueue));
+  return {clear,render,updateControls,selectionButton,clearReviewQueue};
 }

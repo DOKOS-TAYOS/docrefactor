@@ -1,0 +1,95 @@
+"""Historical review queue: scope, latest evidence, corrections and limits."""
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from docrefactor import review_queue
+from docrefactor.core import AuditError, load_config
+from docrefactor.demo import CONFIG, initialize
+from docrefactor.evidence import record, review
+from docrefactor.inventory import item_id, scan, source_id
+
+
+class ReviewQueueTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.workspace = Path(temp.name).resolve() / "workspace"
+        initialize(self.workspace, synthetic=True)
+        self.path = self.workspace / "docrefactor.toml"
+        self.cfg = load_config(self.path)
+        self.scan = scan(self.cfg)["scan_id"]
+        self.first = self.identity("engineering/project-a/report.txt")
+        self.second = self.identity("engineering/project-b/report.txt")
+
+    def identity(self, path: str) -> str:
+        return item_id(source_id(self.cfg.roots[0]), path)
+
+    def test_latest_observation_and_correction(self) -> None:
+        first = record(self.cfg, self.first, confirmed=True)
+        record(self.cfg, self.second, confirmed=True)
+        initial = review(self.cfg, self.first, first["evidence_digest"], "S3",
+                         confirmed=True, tags={"credentials": "suspected"})
+        revised = review(self.cfg, self.first, first["evidence_digest"], "S4",
+                         confirmed=True, previous_review_id=initial["review"]["review_id"],
+                         tags={"credentials": "present"})
+        with patch("docrefactor.evidence.extract_in_snapshot") as reader:
+            result = review_queue.query(self.cfg, filter_by="S4", tag="credentials", tag_state="present")
+            self.assertEqual(result["counts"], {
+                "read_or_ai_denied": 0, "not_observed": 3, "awaiting_review": 1,
+                "S2": 0, "S3": 0, "S4": 1,
+            })
+            self.assertEqual(len(result["items"]), 1)
+            self.assertEqual(result["items"][0]["review_id"], revised["review"]["review_id"])
+            self.assertEqual(result["items"][0]["tags"], {"credentials": "present"})
+            self.assertFalse(result["clearance_verified"])
+            self.assertFalse(result["source_contents_read"])
+            self.assertFalse(result["state_modified"])
+            self.assertFalse(result["egress_authorized"])
+            self.assertNotIn("Fictional engineering report", json.dumps(result))
+            self.assertEqual(review_queue.query(self.cfg, tag="credentials", tag_state="suspected")["items"], [])
+            reader.assert_not_called()
+        record(self.cfg, self.first, confirmed=True)
+        result = review_queue.query(self.cfg, filter_by="awaiting_review")
+        self.assertEqual(result["matched_in_examined"], 2)
+        self.assertTrue(all(item["review_id"] is None and item["tags"] == {} for item in result["items"]))
+
+    def test_bounds_and_stale_scan(self) -> None:
+        result = review_queue.query(self.cfg, file_limit=2, limit=1)
+        self.assertEqual(result["examined_files"], 2)
+        self.assertFalse(result["examined_all_observed_files"])
+        self.assertTrue(result["result_limit_reached"])
+        self.assertEqual(result["matched_in_examined"], 2)
+        self.assertEqual(len(result["items"]), 1)
+        for kwargs in ({"limit": 0}, {"file_limit": True}, {"filter_by": "cleared"},
+                       {"tag": "credentials", "tag_state": "absent"},
+                       {"tag_state": "present"}, {"root_index": 1}):
+            with self.subTest(kwargs=kwargs), self.assertRaisesRegex(AuditError, "invalid_review_queue_request"):
+                review_queue.query(self.cfg, **kwargs)
+        scan(self.cfg)
+        with self.assertRaisesRegex(AuditError, "stale_evidence_scan"):
+            review_queue.query(self.cfg, scan_id=self.scan)
+
+    def test_read_and_ai_denied_before_evidence_lookup(self) -> None:
+        self.path.write_text(CONFIG + '\n[[deny]]\noperation="read"\nkind="exact"\n'
+                             'pattern="engineering/project-a/report.txt"\n'
+                             '[[deny]]\noperation="ai"\nkind="exact"\n'
+                             'pattern="engineering/project-b/report.txt"\n', encoding="utf-8")
+        self.cfg = load_config(self.path)
+        scan(self.cfg)
+        record(self.cfg, self.second, confirmed=True)
+        with patch("docrefactor.review_queue._latest", wraps=review_queue._latest) as lookup:
+            result = review_queue.query(self.cfg)
+        self.assertEqual(result["counts"]["read_or_ai_denied"], 2)
+        self.assertEqual(result["examined_files"], 5)
+        self.assertEqual(len(result["items"]), 3)
+        self.assertNotIn(self.first, json.dumps(result))
+        self.assertNotIn(self.second, json.dumps(result))
+        self.assertNotIn("engineering/project-a/report.txt", json.dumps(result))
+        self.assertNotIn("engineering/project-b/report.txt", json.dumps(result))
+        self.assertNotIn(self.first, [call.args[-1] for call in lookup.call_args_list])
+        self.assertNotIn(self.second, [call.args[-1] for call in lookup.call_args_list])

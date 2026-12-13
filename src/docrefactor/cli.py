@@ -16,7 +16,7 @@ from .core import AuditError, Capabilities, load_config
 from .demo import initialize
 from .duplicates import duplicates
 from .extraction import extract, extraction_capabilities
-from . import extraction_batch
+from . import extraction_batch, review_queue
 from .evidence import dependencies, get_evidence, record, review, review_history, review_capabilities, graph_coverage
 from .versions import candidates, compare_content, designate
 from .inventory import report, scan
@@ -161,6 +161,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     graph_parser.add_argument("--root", type=int, default=0)
     graph_parser.add_argument("--scan-id")
     graph_parser.add_argument("--limit", type=int, default=10000)
+    queue_parser = sub.add_parser("review-queue", help="bounded historical document review queue")
+    queue_parser.add_argument("path", type=Path)
+    queue_parser.add_argument("--root", type=int, default=0)
+    queue_parser.add_argument("--scan-id")
+    queue_parser.add_argument("--filter", choices=sorted(review_queue.FILTERS), default="all")
+    queue_parser.add_argument("--tag", choices=sorted(review_queue.TAG_CODES))
+    queue_parser.add_argument("--tag-state", choices=sorted(review_queue.TAG_STATES))
+    queue_parser.add_argument("--file-limit", type=int, default=review_queue.MAX_FILES)
+    queue_parser.add_argument("--limit", type=int, default=review_queue.MAX_RESULTS)
     collection_parser = sub.add_parser("collection-preview", help="blocked historical AI-collection assessment")
     collection_parser.add_argument("path", type=Path)
     collection_parser.add_argument("scan_id")
@@ -578,6 +587,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                 result = extraction_batch.list_batches(config, root_index=args.root)
             elif args.command == "graph-coverage":
                 result = graph_coverage(config, root_index=args.root, scan_id=args.scan_id, limit=args.limit)
+            elif args.command == "review-queue":
+                result = review_queue.query(config, root_index=args.root, scan_id=args.scan_id,
+                                            filter_by=args.filter, tag=args.tag, tag_state=args.tag_state,
+                                            file_limit=args.file_limit, limit=args.limit)
             elif args.command == "extraction-batch-preview":
                 result = extraction_batch.preview(config, args.scan_id, args.item, root_index=args.root)
             elif args.command == "extraction-batch-start":
