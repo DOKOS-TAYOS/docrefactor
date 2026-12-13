@@ -73,7 +73,11 @@ export function createEvidenceUI({$, t, make, metric, api, analysis, run, render
     const rows=data.references.map(ref=>{
       const row=document.createElement("tr");row.append(make("td",ref.line===0?t("documentRelationship"):String(ref.line)),make("td",t(ref.status)),make("td",ref.target_item_id||"—"));return row;
     });
-    if(!rows.length){const row=document.createElement("tr"),td=make("td",t(data.reference_coverage==="not_evaluated"?"noReferenceCoverage":"noReferences"));td.colSpan=3;row.append(td);rows.push(row);}
+    if(!rows.length){
+      const key=data.reference_coverage==="not_evaluated"?"noReferenceCoverage":
+        data.reference_coverage==="limited_office_external_relationships"?"noOfficeRelationships":"noReferences";
+      const row=document.createElement("tr"),td=make("td",t(key));td.colSpan=3;row.append(td);rows.push(row);
+    }
     $("extraction-references").replaceChildren(...rows);
   }
   async function extractItem(item,snapshot,root,trigger){

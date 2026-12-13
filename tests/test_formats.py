@@ -40,7 +40,7 @@ def sample_docx() -> bytes:
     return office_bytes("docx", {
         "word/document.xml": f'<w:document xmlns:w="{W}"><w:body><w:p><w:r><w:t>pass</w:t></w:r><w:r><w:t>word=fictional-secret</w:t></w:r></w:p></w:body></w:document>',
         "word/header1.xml": f'<w:hdr xmlns:w="{W}"><w:p><w:r><w:t>test@example.invalid</w:t></w:r></w:p></w:hdr>',
-        "word/_rels/document.xml.rels": f'<Relationships xmlns="{REL}"><Relationship Id="r1" TargetMode="External" Target="https://example.invalid/?token=fictional-link"/></Relationships>',
+        "word/_rels/document.xml.rels": f'<Relationships xmlns="{REL}"><Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" TargetMode="External" Target="https://example.invalid/?token=fictional-link"/></Relationships>',
         "word/styles.xml": "<styles/>",
     })
 
@@ -92,7 +92,8 @@ class FormatTests(unittest.TestCase):
         self.assertEqual(result["signals"]["email_pattern"], 1)
         self.assertEqual(result["format_details"], {"units_seen": 2, "units_with_text": 2,
                                                     "external_relationships": 1, "omitted_parts": 1})
-        self.assertEqual(result["references"], [])
+        self.assertEqual(result["references"], [
+            {"line": 0, "status": "absolute_or_external_unresolved"}])
         self.assertEqual(result["reference_coverage"], "limited_office_external_relationships")
         self.assertFalse(result["egress_authorized"])
         self.assertNotIn("fictional", json.dumps(result))
