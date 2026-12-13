@@ -1962,12 +1962,26 @@ pattern=".secret"
     def test_batch_reload_explicit_steps_and_root_session_cleanup(self) -> None:
         with self.browser_case(active=False, two_roots=True) as (page, token, dialogs, outside, _):
             self.login(page, token)
+            page.locator("#review-queue-filter").select_option("not_observed")
+            page.locator("#review-queue-load").click()
+            first = page.locator("#review-queue-items tr").filter(
+                has_text="engineering/project-a/report.txt")
+            first.get_by_role("button", name="Add to batch").click()
+            expect(page.locator("#batch-selection-count")).to_contain_text("1 / 96")
+            expect(first.get_by_role("button", name="Remove from batch")).to_be_focused()
+            first.get_by_role("button", name="Remove from batch").click()
+            expect(page.locator("#batch-selection-count")).to_contain_text("0 / 96")
+            first.get_by_role("button", name="Add to batch").click()
+            expect(page.locator("#batch-digest")).to_be_empty()
+            expect(page.locator("#batch-progress")).to_be_empty()
+            self.assertEqual(dialogs, [])
             page.locator("#term").fill("report.txt")
             page.locator("#search-form").get_by_role("button", name="Search", exact=True).click()
             expect(page.locator("#entries")).to_contain_text("engineering/project-a/report.txt")
             expect(page.locator("#entries")).to_contain_text("engineering/project-b/report.txt")
-            page.locator("#entries tr").filter(has_text="engineering/project-a/report.txt").get_by_role(
-                "button", name="Add to batch").click()
+            expect(page.locator("#entries tr").filter(
+                has_text="engineering/project-a/report.txt").get_by_role(
+                    "button", name="Remove from batch")).to_be_visible()
             page.locator("#entries tr").filter(has_text="engineering/project-b/report.txt").get_by_role(
                 "button", name="Add to batch").click()
             expect(page.locator("#batch-selection-count")).to_contain_text("2 / 96")
@@ -1997,6 +2011,7 @@ pattern=".secret"
             expect(queue.locator("tr")).to_have_count(2)
             expect(queue).to_contain_text("engineering/project-a/report.txt")
             expect(queue).to_contain_text("engineering/project-b/report.txt")
+            expect(queue.get_by_role("button", name="Add to batch")).to_have_count(0)
             expect(page.locator("#review-queue-summary")).to_contain_text("Matching results shown: 2/2")
             page.locator("#review-queue-filter").select_option("S4")
             expect(queue).to_be_empty()
