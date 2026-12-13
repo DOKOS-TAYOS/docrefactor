@@ -162,6 +162,34 @@ class ApiTests(unittest.TestCase):
             self.assertIsNone(limited["engineering"]["descendant_summary"])
         self.assertEqual(self.request("/api/tree?root=1&summaries=true")[0], 409)
 
+    def test_review_queue_scope_requires_authentication_and_known_parent(self) -> None:
+        from urllib.parse import urlencode
+
+        for relative in ("literal_%/deep/a.txt", "literal_X/b.txt", "literal_%0/c.txt"):
+            target = self.workspace / "copy" / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text("fictional", encoding="utf-8")
+        url = "/api/review-queue?" + urlencode({"parent": "literal_%"})
+        self.assertEqual(self.request(url)[0], 401)
+        self.login()
+        status, _, body = self.request("/api/scan", "POST", {})
+        self.assertEqual(status, 200)
+        scan_id = json.loads(body)["scan_id"]
+        status, _, body = self.request(url + "&scan_id=" + scan_id)
+        self.assertEqual(status, 200, body)
+        result = json.loads(body)
+        self.assertEqual(result["parent"], "literal_%")
+        self.assertEqual([item["relative_path"] for item in result["items"]],
+                         ["literal_%/deep/a.txt"])
+        self.assertFalse(result["source_contents_read"])
+        status, _, body = self.request("/api/review-queue?parent=nonexistent")
+        self.assertEqual(status, 409)
+        self.assertEqual(json.loads(body)["error"], "unknown_review_queue_directory")
+        self.assertEqual(self.request("/api/scan", "POST", {})[0], 200)
+        status, _, body = self.request(url + "&scan_id=" + scan_id)
+        self.assertEqual(status, 409)
+        self.assertEqual(json.loads(body)["error"], "stale_evidence_scan")
+
     def test_duplicate_confirmation_and_no_write_endpoint(self) -> None:
         self.login()
         status, _, inventory = self.request("/api/scan", "POST", {})
