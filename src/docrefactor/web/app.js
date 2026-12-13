@@ -160,12 +160,12 @@ function showLogin(){
   for(const id of ["root","policy-root","compare-root","compare-base","compare-target","metrics","entries","duplicate-results","policy-rules"])$(id).replaceChildren();
   evidenceUI.setCapabilities(null,null);batchUI.setReviewCapabilities(null);policyData=null;$("policy-revision").textContent="";$("policy-pattern").value="";clearProposal();clearComparison();clearEvidence();
   renderEfficiency(null);$("coverage").textContent="";$("issues").textContent="";$("path").textContent=".";
-  $("duplicate-panel").hidden=true;$("more").hidden=true;loginControls();msg("");
+  $("duplicate-panel").hidden=true;$("more").hidden=true;setInventoryLoading(false);loginControls();msg("");
 }
 function showWorkspace(){mapMode="outline";selectView("explore-title");$("workspace").hidden=false;$("login").hidden=true;}
 function metric(label,value){const node=make("div","","metric");node.append(make("span",t(label)),make("strong",String(value)));return node;}
 function renderEfficiency(data){const node=$("metadata-efficiency");node.hidden=!data?.metadata_efficiency;node.textContent=data?.metadata_efficiency?t("efficiencyHint")+": "+Object.entries(data.metadata_efficiency).map(([k,v])=>t(k)+": "+v.toLocaleString(lang)).join(" · "):"";}
-function renderReport(data){renderEfficiency(data);lastReport=data;$("metrics").replaceChildren(metric("files",data.counts.file||0),metric("folders",data.counts.directory||0),metric("bytes",data.logical_file_bytes.toLocaleString(lang)),metric("status",t(data.status)));$("coverage").textContent="ACL: "+t("unknown")+" · "+t("unknown")+" (content)";$("issues").textContent=t("issues")+": "+(Object.entries(data.issues).map(([k,v])=>k+": "+v).join(" · ")||"0");}
+function renderReport(data){renderEfficiency(data);lastReport=data;$("metrics").replaceChildren(metric("files",data.counts.file||0),metric("folders",data.counts.directory||0),metric("bytes",data.logical_file_bytes.toLocaleString(lang)),metric("status",t(data.status)));$("coverage").textContent="ACL: "+t("unknown")+" · "+t("unknown")+" ("+t("coverageContent")+")";$("issues").textContent=t("issues")+": "+(Object.entries(data.issues).map(([k,v])=>k+": "+v).join(" · ")||"0");}
 async function refresh(){
   const epoch=sessionEpoch, scope=scopeEpoch;
   clearMap();diagnosticsUI.clear();batchUI.clear();taxonomyUI.clear();planUI.clear();
@@ -175,7 +175,7 @@ async function refresh(){
     if(epoch!==sessionEpoch||scope!==scopeEpoch)return;
     lastReport=null;scanId=null;viewEpoch++;$("more").hidden=true;clearEvidence();
     renderEfficiency(null);$("metrics").replaceChildren(make("p",t("noScan")));$("entries").replaceChildren();
-    $("coverage").textContent="";$("issues").textContent="";msg(error.message);
+    $("coverage").textContent="";$("issues").textContent="";setInventoryLoading(false);msg(error.message);
   }
 }
 async function setup(){
@@ -194,14 +194,29 @@ async function setup(){
   }finally{if(epoch===sessionEpoch){operation=null;renderJob();}}
 }
 function clearResults(){clearMap();diagnosticsUI.clear();parent=".";term="";after=null;$("term").value="";$("duplicate-panel").hidden=true;$("duplicate-results").replaceChildren();clearEvidence();}
+function setInventoryLoading(loading){
+  $("inventory-loading").hidden=!loading;
+  $("entries").setAttribute("aria-busy",String(loading));
+}
 async function loadPage(reset){
   const view=++viewEpoch;
-  if(reset){clearMap();diagnosticsUI.clear();after=null;$("entries").replaceChildren();}
-  $("more").hidden=true;
+  if(reset){
+    clearMap();diagnosticsUI.clear();after=null;$("entries").replaceChildren();
+    $("path").textContent=term?t("search")+": "+term:parent;
+  }
+  $("more").hidden=true;setInventoryLoading(true);
   const params=new URLSearchParams({root:$("root").value,limit:"100",after:after||"",summaries:"true"});
   if(scanId)params.set("scan_id",scanId);
   if(term)params.set("term",term);else params.set("parent",parent);
-  const data=await api((term?"/api/search":"/api/tree")+"?"+params.toString());
+  let data;
+  try{
+    data=await api((term?"/api/search":"/api/tree")+"?"+params.toString());
+  }catch(error){
+    if(view!==viewEpoch)return;
+    throw error;
+  }finally{
+    if(view===viewEpoch)setInventoryLoading(false);
+  }
   if(view!==viewEpoch)return;
   scanId=data.scan_id;after=data.next_after;
   $("path").textContent=term?t("search")+": "+term:parent;

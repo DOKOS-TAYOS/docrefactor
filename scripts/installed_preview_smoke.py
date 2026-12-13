@@ -6,6 +6,7 @@ or production workspace. The child process is always reaped.
 from __future__ import annotations
 
 import http.client
+import hashlib
 from importlib import metadata
 import json
 import os
@@ -241,10 +242,85 @@ def installed_task_smoke(root: Path) -> dict[str, object]:
             "independent_holdout_verified": False, "human_acceptance": False}
 
 
+def installed_representative_smoke(root: Path) -> dict[str, object]:
+    """Installed CLI setup-to-plan journey on a separate fictional source."""
+    require(sys.prefix != sys.base_prefix, "isolated_environment_required")
+    working = root / "distribution-smoke"
+
+    def cli(*args: str, expected: int = 0) -> dict:
+        completed = subprocess.run(
+            [sys.executable, "-I", "-m", "docrefactor", *args],
+            cwd=working, stdin=subprocess.DEVNULL, capture_output=True, timeout=30, check=False,
+        )
+        require(completed.returncode == expected and len(completed.stdout) <= MAX_RESPONSE,
+                "installed_representative_cli_failed")
+        return json.loads(completed.stdout)
+
+    cli("demo", "representative", "--representative")
+    source = (working / "representative" / "copy").resolve(strict=True)
+    manifest = json.loads((source.parent / "manifest.json").read_text(encoding="utf-8"))
+    require(manifest["profile"] == "representative-v1"
+            and len(manifest["files"]) == 19 and len(manifest["directories"]) == 8,
+            "installed_representative_manifest")
+
+    def fingerprint() -> tuple[list[str], list[tuple[str, int, str]]]:
+        directories = ["."] + sorted(p.relative_to(source).as_posix()
+                                     for p in source.rglob("*") if p.is_dir())
+        files = [(p.relative_to(source).as_posix(), p.stat().st_mtime_ns,
+                  hashlib.sha256(p.read_bytes()).hexdigest())
+                 for p in sorted(source.rglob("*")) if p.is_file()]
+        return directories, files
+
+    before = fingerprint()
+    require(sorted(before[0]) == manifest["directories"]
+            and sorted(row[0] for row in before[1]) == manifest["files"],
+            "installed_representative_ground_truth")
+    destination = str(working / "selected-workspace")
+    selection = cli("source-preview", destination, "--root", str(source))
+    cli("source-create", destination, "--root", str(source),
+        "--selection-digest", selection["selection_digest"], "--confirm")
+    config = str(Path(destination) / "docrefactor.toml")
+    report = cli("scan", config)
+    require(report["status"] == "completed" and report["counts"]["file"] == 19,
+            "installed_representative_inventory")
+    hits = cli("search", config, "notes.md")["items"]
+    require({item["relative_path"] for item in hits} ==
+            {"engineering/project-a/notes.md", "engineering/project-b/notes.md"},
+            "installed_representative_search")
+    rule = ["--rule", ".md=records"]
+    draft = cli("taxonomy-revision-preview", config, *rule)
+    revision = cli("taxonomy-revision-approve", config, *rule,
+                   "--approval-digest", draft["approval_digest"], "--confirm")
+    binding = ["--expected-scope", report["scope_digest"], "--scan-id", report["scan_id"],
+               "--revision-id", str(revision["revision"]["id"]), "--target", "records=empty"]
+    collision = cli("plan-preview", config, *binding)
+    require(collision["validation"]["blocker_counts"]["candidate_target_collision"] == 2,
+            "installed_representative_collision")
+    item = next(item for item in hits if item["relative_path"] == "engineering/project-b/notes.md")
+    binding += ["--rename", item["item_id"] + "=notes-project-b.md"]
+    preview = cli("plan-preview", config, *binding)
+    require("candidate_target_collision" not in preview["validation"]["blocker_counts"],
+            "installed_representative_collision_unresolved")
+    saved = cli("plan-save", config, *binding, "--revision-digest", preview["revision_digest"],
+                "--confirm")
+    require(saved["plan_persisted"] is True and saved["execution_authorized"] is False
+            and saved["source_writes"] is False, "installed_representative_plan_guard")
+    paired = cli("plan-tree", config, "--revision-digest", saved["revision_digest"], "--parent", "empty")
+    require(paired["before"] == [] and {item["relative_path"] for item in paired["after"]} ==
+            {"empty/notes.md", "empty/notes-project-b.md", "empty/links.md",
+             "empty/index.md", "empty/checklist.md"},
+            "installed_representative_paired_tree")
+    require(fingerprint() == before, "installed_representative_source_changed")
+    return {"selected_source_verified": True, "files": 19, "collision_resolved": True,
+            "saved_blocked_plan_verified": True, "paired_tree_verified": True,
+            "source_fingerprint_unchanged": True, "human_acceptance": False}
+
+
 def main() -> int:
     try:
         result = smoke(Path.cwd())
         result["installed_task_benchmarks"] = installed_task_smoke(Path.cwd())
+        result["representative_journey"] = installed_representative_smoke(Path.cwd())
     except (OSError, ValueError, KeyError, TypeError, RuntimeError,
             subprocess.SubprocessError, http.client.HTTPException) as exc:
         # Never echo credential, response body, command line or path.

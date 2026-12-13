@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 import os
+import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -106,3 +107,35 @@ class StartupTests(unittest.TestCase):
                     self.assertEqual(run.call_args.kwargs["host"], "127.0.0.1")
                     self.assertFalse(run.call_args.kwargs["access_log"])
                     self.assertFalse(run.call_args.kwargs["proxy_headers"])
+
+    def test_serve_demo_creates_only_fresh_fictional_workspace(self) -> None:
+        from docrefactor.cli import main
+        try:
+            from docrefactor import server
+            import uvicorn
+        except ModuleNotFoundError as error:
+            if error.name not in {"fastapi", "pydantic", "starlette", "uvicorn"}:
+                raise
+            self.skipTest("optional server dependencies not installed")
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp).resolve() / "fictional-mvp"
+            with patch.object(server, "startup_token", side_effect=AuditError("generated_token_requires_private_terminal")):
+                with self.assertRaisesRegex(AuditError, "generated_token_requires_private_terminal"):
+                    server.serve_demo(path, 8765)
+                self.assertFalse(path.exists())
+            with patch.object(server, "startup_token", return_value="b" * 64) as token, patch.object(server, "display_generated_token") as display, patch.object(uvicorn, "run") as run:
+                self.assertEqual(main(["serve-demo", str(path)]), 0)
+                token.assert_called_once_with(setup=False, generate=True)
+                display.assert_called_once_with("b" * 64, 8765, setup=False)
+                run.assert_called_once()
+                self.assertEqual(run.call_args.kwargs["host"], "127.0.0.1")
+                self.assertFalse(run.call_args.kwargs["access_log"])
+                self.assertFalse(run.call_args.kwargs["proxy_headers"])
+                self.assertTrue((path / "manifest.json").is_file())
+                self.assertFalse((path / ".docrefactor").exists())
+                original = (path / "docrefactor.toml").read_bytes()
+                with self.assertRaises(FileExistsError):
+                    server.serve_demo(path, 8765)
+                self.assertEqual((path / "docrefactor.toml").read_bytes(), original)
+                run.assert_called_once()
+                display.assert_called_once()

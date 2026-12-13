@@ -22,6 +22,7 @@ from starlette.types import ASGIApp
 
 from .core import AuditError, Config, load_config
 from .startup import display_generated_token, startup_token
+from .demo import initialize
 from .duplicates import duplicates
 from .extraction import extract, extraction_capabilities
 from . import extraction_batch, taxonomy, plans, review_queue
@@ -572,14 +573,31 @@ def create_app(config_path: Path, token: str, port: int = 8765) -> ASGIApp:
     return LocalGuard(app, port)
 
 
-def serve(config_path: Path, port: int, *, generate_token: bool = False) -> None:
+def _run_local(app: ASGIApp, port: int) -> None:
     import uvicorn
 
-    token = startup_token(setup=False, generate=generate_token)
-    app = create_app(config_path, token, port)
-    if generate_token:
-        display_generated_token(token, port, setup=False)
     uvicorn.run(
         app, host="127.0.0.1", port=port, access_log=False,
         proxy_headers=False, ws="none", limit_concurrency=16, timeout_keep_alive=5,
     )
+
+
+def serve(config_path: Path, port: int, *, generate_token: bool = False) -> None:
+    token = startup_token(setup=False, generate=generate_token)
+    app = create_app(config_path, token, port)
+    if generate_token:
+        display_generated_token(token, port, setup=False)
+    _run_local(app, port)
+
+
+def serve_demo(workspace: Path, port: int) -> None:
+    """Create only a new fictional workspace; never scan or discover real paths."""
+    import uvicorn  # noqa: F401 - require the server runtime before creating anything
+
+    if not 1024 <= port <= 65535:
+        raise AuditError("invalid_port")
+    token = startup_token(setup=False, generate=True)
+    initialize(workspace, synthetic=True, representative=True)
+    app = create_app(workspace / "docrefactor.toml", token, port)
+    display_generated_token(token, port, setup=False)
+    _run_local(app, port)
