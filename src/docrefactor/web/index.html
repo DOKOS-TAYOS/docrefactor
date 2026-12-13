@@ -228,11 +228,17 @@
               <option value="S4" data-t="label_S4">S4</option>
             </select>
           </label>
+          <label><span data-t="reviewQueueTag">Positive review tag</span>
+            <select id="review-queue-tag"><option value="" data-t="reviewQueueAnyTag">No tag filter</option></select>
+          </label>
+          <label><span data-t="reviewQueueTagState">Tag finding</span>
+            <select id="review-queue-tag-state" disabled><option value="" data-t="reviewQueueAnyTagState">Any positive finding</option></select>
+          </label>
           <button type="button" class="secondary" id="review-queue-load" data-t="reviewQueueLoad">Load review queue</button>
         </div>
         <p id="review-queue-summary" role="status" class="sub"></p>
         <div class="table-wrap" id="review-queue-table" hidden>
-          <table><thead><tr><th data-t="reviewQueuePath">Document</th><th data-t="reviewQueueFilter">Review state</th><th data-t="reviewQueueCoverage">Observation</th><th data-t="orthogonalTags">Independent review tags</th><th data-t="batchTitle">Extraction batches</th></tr></thead><tbody id="review-queue-items"></tbody></table>
+          <table><thead><tr><th data-t="reviewQueuePath">Document</th><th data-t="reviewQueueFilter">Review state</th><th data-t="reviewQueueCoverage">Observation</th><th data-t="orthogonalTags">Independent review tags</th><th data-t="analysisAction">Analysis</th></tr></thead><tbody id="review-queue-items"></tbody></table>
         </div>
       </section>
       <section class="panel">

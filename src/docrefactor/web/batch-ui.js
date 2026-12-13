@@ -1,6 +1,6 @@
 // Explicit selection, digest-bound approval and one confirmed checkpoint.
 // No implicit processing; stale UI responses never repopulate another root.
-export function createBatchUI({$,t,make,api,analysis,run,renderJob,getScanId,getOperation,getJob}) {
+export function createBatchUI({$,t,make,api,analysis,run,renderJob,getScanId,getOperation,getJob,openSaved}) {
   const maxSelection=96; // Retain the HTTP 4096-byte body boundary.
   let stamp=0,selection=new Map(),proposal=null,current=null,jobs=[],graph=null;
   let queue=null,queueEpoch=0;
@@ -16,12 +16,29 @@ export function createBatchUI({$,t,make,api,analysis,run,renderJob,getScanId,get
   function clear(){
     stamp++;selection=new Map();proposal=null;current=null;jobs=[];graph=null;
     clearReviewQueue();$("review-queue-filter").value="all";
-    $("review-queue-parent").value=".";render();
+    $("review-queue-parent").value=".";
+    $("review-queue-tag").value="";$("review-queue-tag-state").value="";render();
+    updateControls(getOperation()!==null,getJob()?.state==="active");
+  }
+  function setReviewCapabilities(capabilities){
+    for(const [id,values,anyKey] of [
+      ["review-queue-tag",capabilities?.tag_codes||[],"reviewQueueAnyTag"],
+      ["review-queue-tag-state",capabilities?.tag_states||[],"reviewQueueAnyTagState"]
+    ]){
+      const option=(value,key)=>{
+        const node=make("option",t(key));node.value=value;node.dataset.t=key;return node;
+      };
+      $(id).replaceChildren(option("",anyKey),...values.map(value=>option(value,"tag_"+value)));
+    }
+    clearReviewQueue();
+    updateControls(getOperation()!==null,getJob()?.state==="active");
   }
   function renderReviewQueue(){
     $("review-queue-table").hidden=!queue;
     $("review-queue-summary").textContent=queue?
       t("reviewQueueFolder")+": "+queue.parent+" · "+
+      (queue.tag?t("reviewQueueTag")+": "+t("tag_"+queue.tag)+" / "+
+        t(queue.tag_state?"tag_"+queue.tag_state:"reviewQueueAnyTagState")+" · ":"")+
       t("graphExamined")+": "+queue.examined_files+" · "+
       t(queue.examined_all_observed_files?"graphAllObserved":"graphLimit")+" · "+
       Object.entries(queue.counts).map(([key,value])=>t("review_queue_"+key)+": "+value).join(" · ")+" · "+
@@ -34,8 +51,20 @@ export function createBatchUI({$,t,make,api,analysis,run,renderJob,getScanId,get
         make("td",item.observation_status?t(item.observation_status):t("reviewQueueUnknown")),
         make("td",Object.entries(item.tags).map(([key,value])=>t("tag_"+key)+": "+t("tag_"+value)).join(" · ")||t("noPositiveTags"),"context-text"));
       const action=make("td","");
-      if(item.review_state==="not_observed")
+      if(item.review_state==="not_observed"){
         action.append(selectionButton(item,queue.scan_id,queue.root_index));
+      }else{
+        const c=context(),epoch=queueEpoch,scan=queue.scan_id,index=queue.root_index;
+        const button=make("button",t("savedEvidence"),"queue-evidence-action secondary");
+        button.type="button";
+        button.disabled=Boolean(getOperation()||getJob()?.state==="active")||!getScanId();
+        button.addEventListener("click",()=>{
+          if(getOperation()||getJob()?.state==="active"||!valid(c)||epoch!==queueEpoch||
+             scan!==getScanId()||index!==root())return;
+          run(()=>openSaved(item,scan,index,button));
+        });
+        action.append(button);
+      }
       row.append(action);
       return row;
     }));
@@ -44,11 +73,16 @@ export function createBatchUI({$,t,make,api,analysis,run,renderJob,getScanId,get
     await analysis(async()=>{
       clearReviewQueue();
       const c=context(),epoch=queueEpoch,filter=$("review-queue-filter").value,
-        parent=$("review-queue-parent").value;
-      const result=await api("/api/review-queue?"+new URLSearchParams({
-        root:String(c.root),scan_id:c.scan,parent,filter_by:filter}));
+        parent=$("review-queue-parent").value,tag=$("review-queue-tag").value,
+        tagState=$("review-queue-tag-state").value;
+      const params=new URLSearchParams({root:String(c.root),scan_id:c.scan,parent,filter_by:filter});
+      if(tag)params.set("tag",tag);
+      if(tag&&tagState)params.set("tag_state",tagState);
+      const result=await api("/api/review-queue?"+params);
       if(valid(c)&&epoch===queueEpoch&&filter===$("review-queue-filter").value&&
          parent===$("review-queue-parent").value&&result.parent===parent&&
+         tag===$("review-queue-tag").value&&tagState===$("review-queue-tag-state").value&&
+         (result.tag||"")===tag&&(result.tag_state||"")===tagState&&
          result.root_index===c.root&&result.scan_id===c.scan&&result.filter===filter){
         queue=result;renderReviewQueue();
       }
@@ -111,6 +145,8 @@ export function createBatchUI({$,t,make,api,analysis,run,renderJob,getScanId,get
     const blocked=busy||active||!getScanId();
     for(const button of document.querySelectorAll(".batch-selection-action"))
       button.disabled=blocked||(!selection.has(button.dataset.itemId)&&selection.size>=maxSelection);
+    for(const button of $("review-queue-items").querySelectorAll(".queue-evidence-action"))
+      button.disabled=blocked;
     $("batch-clear").disabled=busy||!selection.size;
     $("batch-preview").disabled=blocked||!selection.size;
     $("batch-start").disabled=blocked||!proposal||!proposal.items.some(item=>item.status==="pending");
@@ -123,6 +159,9 @@ export function createBatchUI({$,t,make,api,analysis,run,renderJob,getScanId,get
     $("review-queue-load").disabled=blocked;
     $("review-queue-filter").disabled=blocked;
     $("review-queue-parent").disabled=blocked;
+    $("review-queue-tag").disabled=blocked||$("review-queue-tag").options.length<=1;
+    $("review-queue-tag-state").disabled=blocked||!$("review-queue-tag").value||
+      $("review-queue-tag-state").options.length<=1;
   }
   function upsert(job){
     const {items,...summary}=job;
@@ -191,6 +230,10 @@ export function createBatchUI({$,t,make,api,analysis,run,renderJob,getScanId,get
   $("graph-coverage-load").addEventListener("click",()=>run(coverage));
   $("review-queue-filter").addEventListener("change",clearReviewQueue);
   $("review-queue-parent").addEventListener("input",clearReviewQueue);
+  $("review-queue-tag").addEventListener("change",()=>{
+    $("review-queue-tag-state").value="";clearReviewQueue();renderJob();
+  });
+  $("review-queue-tag-state").addEventListener("change",clearReviewQueue);
   $("review-queue-load").addEventListener("click",()=>run(loadReviewQueue));
-  return {clear,render,updateControls,selectionButton,clearReviewQueue};
+  return {clear,render,updateControls,selectionButton,clearReviewQueue,setReviewCapabilities};
 }

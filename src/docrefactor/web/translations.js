@@ -631,6 +631,7 @@ Object.assign(words.en,{
   reviewQueueTitle:"Document review queue",reviewQueueFilter:"Review state",reviewQueueLoad:"Load review queue",
   reviewQueueHint:"Last loaded historical evidence for the current inventory, not live verification. Read and AI-denied files are counted without names. An unobserved document or unlisted tag remains unknown, not cleared. No source content is read by this query.",
   review_queue_all:"All visible files",review_queue_read_or_ai_denied:"Read or AI denied",review_queue_not_observed:"Not observed",review_queue_awaiting_review:"Awaiting human review",review_queue_S2:"S2",review_queue_S3:"S3",review_queue_S4:"S4",
+  reviewQueueTag:"Positive review tag",reviewQueueTagState:"Tag finding",reviewQueueAnyTag:"No tag filter",reviewQueueAnyTagState:"Any positive finding",
   reviewQueueFolder:"Folder",reviewQueueFolderHint:"Use a recorded relative folder path, or . for the entire source. Limits and counts apply to the selected folder and its descendants.",
   reviewQueuePath:"Document",reviewQueueCoverage:"Observation",reviewQueueShown:"Matching results shown",reviewQueueResultLimit:"Result limit reached; narrow the filter",reviewQueueUnknown:"Unknown"
 });
@@ -638,6 +639,7 @@ Object.assign(words.es,{
   reviewQueueTitle:"Cola de revisión documental",reviewQueueFilter:"Estado de revisión",reviewQueueLoad:"Cargar cola de revisión",
   reviewQueueHint:"Últimas evidencias históricas cargadas del inventario vigente, no verificación en vivo. Los archivos con lectura o IA denegada se cuentan sin mostrar sus nombres. Sin observación o etiqueta no indicada significa desconocido, no autorizado. Esta consulta no lee el contenido de los archivos.",
   review_queue_all:"Todos los archivos visibles",review_queue_read_or_ai_denied:"Lectura o IA denegada",review_queue_not_observed:"Sin observación",review_queue_awaiting_review:"Pendiente de revisión humana",review_queue_S2:"S2",review_queue_S3:"S3",review_queue_S4:"S4",
+  reviewQueueTag:"Etiqueta de revisión positiva",reviewQueueTagState:"Observación de etiqueta",reviewQueueAnyTag:"Sin filtro de etiqueta",reviewQueueAnyTagState:"Cualquier observación positiva",
   reviewQueueFolder:"Carpeta",reviewQueueFolderHint:"Usa una ruta de carpeta relativa registrada, o . para todo el origen. Los límites y recuentos se aplican a la carpeta elegida y sus descendientes.",
   reviewQueuePath:"Documento",reviewQueueCoverage:"Observación",reviewQueueShown:"Coincidencias mostradas",reviewQueueResultLimit:"Límite de resultados alcanzado; acota el filtro",reviewQueueUnknown:"Desconocido"
 });
