@@ -952,4 +952,20 @@ This independently verified dry run reads the anchored backup and restored copy,
 PYTHONPATH=src python scripts/local_prepared_move.py --rollback-workspace /path/to/workspace --forward-approval FORWARD_DIGEST
 ```
 
-Preview and confirm this inverse action using its own current `approval_digest`. It reconciles the actual ordered prefix, verifies the original intent and anchored backup, and rolls back only completed operations in reverse order, never overwriting intervening files. Repeat inverse only after a fresh preview. If an interruption leaves no complete intent or the journal/namespace is inconsistent, retain the outputs and inspect manually; do not delete the journal or retry forward blindly. The same exact recovery closure from PR #129 is unchanged; retain compatible code for persistent records. This is a limited experimental local capability, not general execution authority, directory metadata preservation, hostile-process isolation, Windows support or release acceptance. Independent WSL validation of v1 in PR #130 passed all nine move/recovery tests without omissions. V2 native validation is pending. The backup/restore code closure remains unchanged. Keep the exact v1 checkout at `7734c8f5a0a8e66858882a5f177d536e32833690` for rollback of existing v1 journals; v2 does not migrate or reinterpret them.
+Preview and confirm this inverse action using its own current `approval_digest`. It reconciles the actual ordered prefix, verifies the original intent and anchored backup, and rolls back only completed operations in reverse order, never overwriting intervening files. Repeat inverse only after a fresh preview. If an interruption leaves no complete intent or the journal/namespace is inconsistent, retain the outputs and inspect manually; do not delete the journal or retry forward blindly. The same exact recovery closure from PR #129 is unchanged; retain compatible code for persistent records. This is a limited experimental local capability, not general execution authority, directory metadata preservation, hostile-process isolation, Windows support or release acceptance. Independent WSL validation of v1 in PR #130 passed all nine move/recovery tests without omissions. V2 validation in PR #131 passed 9 prepared-move and 4 prepared-copy tests on clean WSL without omissions, including both native Markdown cases. The backup/restore code closure remains unchanged. Keep the exact v1 checkout at `7734c8f5a0a8e66858882a5f177d536e32833690` for rollback of existing v1 journals; v2 does not migrate or reinterpret them.
+
+### Diagnose prepared-copy recovery artifacts
+
+```bash
+PYTHONPATH=src python scripts/local_prepared_status.py --workspace /path/to/workspace
+```
+
+This Linux checkout-only diagnostic observes fixed private backup, restore and journal artifact names and metadata, not record contents or source documents. It distinguishes missing, incomplete, present and unexpected artifact layouts. A receipt's presence is **not** proof that a backup, restore or movement is verified. It never derives an anchor from a record, creates an output, confirms an action or repairs a journal. Retain all incomplete or unexpected outputs.
+
+If a complete intent is present and the original forward approval is retained independently, request the existing isolated rollback preview:
+
+```bash
+PYTHONPATH=src python scripts/local_prepared_status.py --workspace /path/to/workspace --forward-approval FORWARD_DIGEST
+```
+
+A successful preview checks the current actual prefix and returns a fresh `rollback_approval_digest`, not execution authority. Use the existing separate rollback command for any explicit confirmation. No original copy or application database is needed for rollback preview. Refusal, missing anchors, incompatible checkout or missing native isolation require retaining outputs; never infer a verified state from names or replay forward. Windows is explicitly unsupported.

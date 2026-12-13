@@ -12,6 +12,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import local_prepared_copy as recovery
 import local_prepared_move as command
+import local_prepared_status as status
 import prepared_move_worker as move
 import prepared_dependencies as dependencies
 from docrefactor import local_namespace, plans
@@ -181,8 +182,11 @@ class PreparedMoveTests(unittest.TestCase):
         self.copy.rename(offline)
         (self.workspace / ".docrefactor").rename(self.workspace / "offline-state")
         rollback = command.rollback_request(self.workspace, approval)
-        choice = command.run(rollback)
-        restored_result = command.run(rollback, choice["approval_digest"], confirmed=True)
+        diagnostics = status.inspect_workspace(self.workspace, approval)
+        self.assertEqual(diagnostics["artifact_state"], "forward_receipt_present")
+        self.assertTrue(diagnostics["rollback_preview_verified"], diagnostics)
+        self.assertFalse(diagnostics["execution_authorized"])
+        restored_result = command.run(rollback, diagnostics["rollback_approval_digest"], confirmed=True)
         self.assertEqual(restored_result["status"], "verified_rollback", restored_result)
         self.assertEqual(self.snapshot(restored), before)
         self.assertEqual(self.snapshot(offline), original)
