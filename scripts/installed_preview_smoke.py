@@ -71,6 +71,62 @@ def stop(child: subprocess.Popen) -> None:
         child.wait(timeout=10)
 
 
+def installed_review_smoke(port: int, cookie: str, csrf: str, item: str) -> None:
+    """Explicit synthetic review and correction through the installed server."""
+    def get(path: str) -> dict:
+        status, _, raw = request(port, path, cookie=cookie)
+        require(status == 200, "installed_review_query_failed")
+        return json.loads(raw)
+
+    def post(path: str, body: dict) -> dict:
+        status, _, raw = request(port, path, payload=body, cookie=cookie, csrf=csrf)
+        require(status == 200, "installed_review_write_failed")
+        return json.loads(raw)
+
+    route = "/api/review-queue?parent=engineering/project-a"
+    before = get(route)
+    require(before["counts"]["not_observed"] == 3
+            and before["tag_summary"]["reviewed_documents"] == 0,
+            "installed_review_initial_state")
+    body = {"item_id": item, "scan_id": before["scan_id"], "confirmed": True}
+    require(request(port, "/api/evidence/record", payload=body, cookie=cookie)[0] == 403,
+            "installed_review_csrf_guard")
+    require(request(port, "/api/evidence/record", payload={**body, "confirmed": False},
+                    cookie=cookie, csrf=csrf)[0] == 409, "installed_review_confirmation_guard")
+    observation = post("/api/evidence/record", body)
+    pending = get(route + "&filter_by=awaiting_review")
+    require([row["item_id"] for row in pending["items"]] == [item],
+            "installed_review_pending_state")
+    review_body = {**body, "evidence_digest": observation["evidence_digest"],
+                   "label": "S3", "tags": {"credentials": "suspected"}}
+    first = post("/api/evidence/review", review_body)["review"]
+    positive = get(route + "&tag=credentials&tag_state=suspected")
+    require([row["item_id"] for row in positive["items"]] == [item]
+            and positive["tag_summary"]["counts"]["credentials"] == {"suspected": 1, "present": 0},
+            "installed_review_initial_finding")
+    correction = {**review_body, "previous_review_id": first["review_id"],
+                  "label": "S4", "tags": {"credentials": "present"}}
+    second = post("/api/evidence/review", correction)["review"]
+    require(request(port, "/api/evidence/review", payload=correction,
+                    cookie=cookie, csrf=csrf)[0] == 409, "installed_review_stale_correction")
+    result = get(route + "&filter_by=S4&tag=credentials&tag_state=present")
+    require([row["item_id"] for row in result["items"]] == [item]
+            and result["items"][0]["review_id"] == second["review_id"]
+            and result["tag_summary"]["reviewed_documents"] == 1
+            and result["tag_summary"]["documents_with_positive_tags"] == 1
+            and result["tag_summary"]["counts"]["credentials"] == {"suspected": 0, "present": 1}
+            and result["source_contents_read"] is False
+            and result["state_modified"] is False
+            and result["clearance_verified"] is False
+            and result["egress_authorized"] is False,
+            "installed_review_corrected_finding")
+    require(get("/api/review-queue?parent=engineering/project-b")["tag_summary"]["reviewed_documents"] == 0
+            and get(route + "&tag=credentials&tag_state=suspected")["items"] == [],
+            "installed_review_scope_or_revision")
+    require(get("/api/evidence/reviews?item_id=" + item)["items"] == [first, second],
+            "installed_review_history")
+
+
 def smoke(root: Path) -> dict[str, object]:
     require(sys.prefix != sys.base_prefix, "isolated_environment_required")
     root = root.resolve(strict=True)
@@ -133,6 +189,8 @@ def smoke(root: Path) -> dict[str, object]:
                 "installed_report_failed")
         status, _, raw = request(port, "/api/search?term=notes.md", cookie=cookie)
         require(status == 200 and len(json.loads(raw)["items"]) == 1, "installed_search_failed")
+        item = json.loads(raw)["items"][0]["item_id"]
+        installed_review_smoke(port, cookie, csrf, item)
         require(request(port, "/api/logout", payload={}, cookie=cookie)[0] == 403,
                 "csrf_guard_failed")
         require(request(port, "/api/logout", payload={}, cookie=cookie, csrf=csrf)[0] == 200,
@@ -146,6 +204,7 @@ def smoke(root: Path) -> dict[str, object]:
     return {"status": "verified", "served_assets": len(ASSETS) + 1,
             "loopback_http_verified": True, "session_lifecycle_verified": True,
             "source_fingerprint_unchanged": True, "child_reaped": True,
+            "scoped_review_and_correction_verified": True,
             "human_acceptance": False}
 
 

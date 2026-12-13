@@ -69,3 +69,7 @@ This increment replaces import-only confidence in the installed audit server wit
 ### Exact-head evidence, PR #68
 
 PR #68 accepted at `3082b3ccee2ac305e7cf4e00f323ab87730cd6da` (CI 47892315100, 12/12; Distribution 47892315094, 2/2), merged at `0bf7ba73c1357aef2d4986cfb4a9e049628625bd`. Linux job 146885559043 and Windows job 146885559900 independently reported verified actual installed audit CLI loopback startup, 11 served resources, session lifecycle, unchanged fixed-demo fingerprint and reaped child. Both completed the 100k-file checkpoint. No human acceptance, setup-server actual launch, release or source operation.
+
+## Current installed historical review journey (2026-12-13)
+
+Extend the existing installed loopback smoke to exercise the exact fictional review lifecycle and scoped positive findings through the wheel, including explicit confirmation/CSRF refusals and stale correction refusal. Check historical-only flags, separate folder scope, immutable history and unchanged source bytes, then existing session revocation and child cleanup. No additional job, dependency, network endpoint, product authority or artifact publishing. The existing path-filtered distribution workflow reruns its clean offline installation and 100k scale evidence. Exact-head results pending. This does not replace independent operator acceptance or native execution proof.
