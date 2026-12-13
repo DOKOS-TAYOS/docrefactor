@@ -1,6 +1,6 @@
 // Explicit selection, digest-bound approval and one confirmed checkpoint.
 // No implicit processing; stale UI responses never repopulate another root.
-export function createBatchUI({$,t,make,api,analysis,run,renderJob,getScanId,getOperation,getJob}) {
+export function createBatchUI({$,t,make,api,analysis,run,renderJob,getScanId,getOperation,getJob,openSaved}) {
   const maxSelection=96; // Retain the HTTP 4096-byte body boundary.
   let stamp=0,selection=new Map(),proposal=null,current=null,jobs=[],graph=null;
   let queue=null,queueEpoch=0;
@@ -18,6 +18,7 @@ export function createBatchUI({$,t,make,api,analysis,run,renderJob,getScanId,get
     clearReviewQueue();$("review-queue-filter").value="all";
     $("review-queue-parent").value=".";
     $("review-queue-tag").value="";$("review-queue-tag-state").value="";render();
+    updateControls(getOperation()!==null,getJob()?.state==="active");
   }
   function setReviewCapabilities(capabilities){
     for(const [id,values,anyKey] of [
@@ -30,6 +31,7 @@ export function createBatchUI({$,t,make,api,analysis,run,renderJob,getScanId,get
       $(id).replaceChildren(option("",anyKey),...values.map(value=>option(value,"tag_"+value)));
     }
     clearReviewQueue();
+    updateControls(getOperation()!==null,getJob()?.state==="active");
   }
   function renderReviewQueue(){
     $("review-queue-table").hidden=!queue;
@@ -49,8 +51,20 @@ export function createBatchUI({$,t,make,api,analysis,run,renderJob,getScanId,get
         make("td",item.observation_status?t(item.observation_status):t("reviewQueueUnknown")),
         make("td",Object.entries(item.tags).map(([key,value])=>t("tag_"+key)+": "+t("tag_"+value)).join(" · ")||t("noPositiveTags"),"context-text"));
       const action=make("td","");
-      if(item.review_state==="not_observed")
+      if(item.review_state==="not_observed"){
         action.append(selectionButton(item,queue.scan_id,queue.root_index));
+      }else{
+        const c=context(),epoch=queueEpoch,scan=queue.scan_id,index=queue.root_index;
+        const button=make("button",t("savedEvidence"),"queue-evidence-action secondary");
+        button.type="button";
+        button.disabled=Boolean(getOperation()||getJob()?.state==="active")||!getScanId();
+        button.addEventListener("click",()=>{
+          if(getOperation()||getJob()?.state==="active"||!valid(c)||epoch!==queueEpoch||
+             scan!==getScanId()||index!==root())return;
+          run(()=>openSaved(item,scan,index,button));
+        });
+        action.append(button);
+      }
       row.append(action);
       return row;
     }));
@@ -131,6 +145,8 @@ export function createBatchUI({$,t,make,api,analysis,run,renderJob,getScanId,get
     const blocked=busy||active||!getScanId();
     for(const button of document.querySelectorAll(".batch-selection-action"))
       button.disabled=blocked||(!selection.has(button.dataset.itemId)&&selection.size>=maxSelection);
+    for(const button of $("review-queue-items").querySelectorAll(".queue-evidence-action"))
+      button.disabled=blocked;
     $("batch-clear").disabled=busy||!selection.size;
     $("batch-preview").disabled=blocked||!selection.size;
     $("batch-start").disabled=blocked||!proposal||!proposal.items.some(item=>item.status==="pending");

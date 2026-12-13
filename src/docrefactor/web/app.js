@@ -22,7 +22,7 @@ const organizationUI = createOrganizationUI(controllerServices);
 const evidenceUI = createEvidenceUI(controllerServices);
 const versionsUI = createVersionsUI(controllerServices);
 const diagnosticsUI = createDiagnosticsUI({...controllerServices,getParent:()=>parent,getTerm:()=>term});
-const batchUI = createBatchUI(controllerServices);
+const batchUI = createBatchUI({...controllerServices,openSaved:evidenceUI.openSaved});
 const taxonomyUI = createTaxonomyUI(controllerServices);
 const planUI = createPlanUI(controllerServices);
 const {clearOrganization, renderOrganization, renderAnswer} = organizationUI;
