@@ -106,17 +106,32 @@ def appcontainer(native: Native, stack: ExitStack) -> tuple[c.c_void_p, str, Pat
     return sid, text, path
 
 
+def token_scope(native: Native, token: w.HANDLE) -> None:
+    # Each observation has its own diagnostic. TokenIsAppContainer is a
+    # documented nonzero DWORD, TokenCapabilities is TOKEN_GROUPS (first
+    # DWORD is GroupCount), and TokenElevation is a TOKEN_ELEVATION DWORD.
+    # Do not log capability identities or other token contents.
+    for kind, category in ((29, "identity"), (30, "capabilities"), (20, "elevation")):
+        raw = native.token_data(token, kind)
+        require(len(raw) >= 4, "appcontainer_token_" + category + "_invalid")
+        value = c.c_uint32.from_buffer_copy(raw).value
+        if kind == 29:
+            require(value != 0, "appcontainer_identity_missing")
+        elif kind == 30:
+            require(value == 0, "appcontainer_capabilities_present")
+        else:
+            require(value == 0, "appcontainer_elevation_present")
+
+
 def verify_child_token(native: Native, process: Process, expected_sid: c.c_void_p,
                        stack: ExitStack) -> None:
     token = w.HANDLE()
     require(bool(native.open_token(process.process, 8, c.byref(token))),
             "appcontainer_token_unavailable")
     stack.callback(native.close, token)
-    for kind, expected in ((29, 1), (30, 0), (20, 0)):
-        raw = native.token_data(token, kind)
-        require(len(raw) >= 4 and w.DWORD.from_buffer(raw).value == expected,
-                "appcontainer_token_scope_unconfirmed")
+    token_scope(native, token)
     raw = native.token_data(token, 31)
+    require(len(raw) >= c.sizeof(c.c_void_p), "appcontainer_sid_invalid")
     actual = c.cast(raw, c.POINTER(c.c_void_p))[0]
     equal = bind(c.WinDLL("advapi32"), "EqualSid", [c.c_void_p, c.c_void_p])
     require(bool(actual) and bool(equal(actual, expected_sid)), "appcontainer_sid_changed")
@@ -132,8 +147,8 @@ def launch(native: Native, sid: c.c_void_p, args: list[str], cwd: Path) -> None:
     update = bind(kernel, "UpdateProcThreadAttribute",
                   [ptr, w.DWORD, size_t, ptr, size_t, ptr, ptr])
     delete = bind(kernel, "DeleteProcThreadAttributeList", [ptr], None)
-    create = bind(kernel, "CreateProcessW",
-                  [w.LPCWSTR, w.LPWSTR, ptr, ptr, w.BOOL, w.DWORD, ptr,
+    create = bind(c.WinDLL("advapi32", use_last_error=True), "CreateProcessAsUserW",
+                  [w.HANDLE, w.LPCWSTR, w.LPWSTR, ptr, ptr, w.BOOL, w.DWORD, ptr,
                    w.LPCWSTR, c.POINTER(StartupEx), c.POINTER(Process)])
     resume = bind(kernel, "ResumeThread", [w.HANDLE], w.DWORD)
     size = size_t()
@@ -143,6 +158,14 @@ def launch(native: Native, sid: c.c_void_p, args: list[str], cwd: Path) -> None:
     require(bool(init(memory, 1, 0, c.byref(size))), "appcontainer_attributes_unavailable")
     with ExitStack() as stack:
         stack.callback(delete, memory)
+        # Reuse the established restricted-worker token contract. Never
+        # start from an elevated runner token or enable a missing privilege.
+        primary = native.token(stack, 0xB)
+        restricted = w.HANDLE()
+        require(bool(native.restrict(primary, 5, 0, None, 0, None, 0, None,
+                                     c.byref(restricted))), "restricted_token_unavailable")
+        stack.callback(native.close, restricted)
+        native.non_elevated(restricted)
         capabilities = SecurityCapabilities(sid, None, 0, 0)
         require(bool(update(memory, 0, 0x00020009, c.byref(capabilities),
                             c.sizeof(capabilities), None, None)),
@@ -152,9 +175,16 @@ def launch(native: Native, sid: c.c_void_p, args: list[str], cwd: Path) -> None:
         startup.attributes = c.cast(memory, ptr)
         process = Process()
         command = c.create_unicode_buffer(subprocess.list2cmdline(args))
-        require(bool(create(args[0], command, None, None, False, 0x08080004, None,
-                            str(cwd), c.byref(startup), c.byref(process))),
-                "appcontainer_launch_unavailable")
+        # No inherited CI environment (tokens, credentials, repository
+        # paths). A fixed system directory and private profile suffice.
+        environment = c.create_unicode_buffer("\0".join(
+            key + "=" + value for key, value in sorted({
+                "SystemRoot": os.environ["SystemRoot"], "WINDIR": os.environ["WINDIR"],
+                "TEMP": str(cwd), "TMP": str(cwd),
+            }.items(), key=lambda item: item[0].casefold())) + "\0\0")
+        require(bool(create(restricted, args[0], command, None, None, False, 0x08080404,
+                            environment, str(cwd), c.byref(startup), c.byref(process))),
+                "appcontainer_restricted_launch_unavailable")
         stack.callback(native.close, process.process)
         stack.callback(native.close, process.thread)
         try:
