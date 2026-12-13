@@ -15,11 +15,13 @@ export function createBatchUI({$,t,make,api,analysis,run,renderJob,getScanId,get
   }
   function clear(){
     stamp++;selection=new Map();proposal=null;current=null;jobs=[];graph=null;
-    clearReviewQueue();$("review-queue-filter").value="all";render();
+    clearReviewQueue();$("review-queue-filter").value="all";
+    $("review-queue-parent").value=".";render();
   }
   function renderReviewQueue(){
     $("review-queue-table").hidden=!queue;
     $("review-queue-summary").textContent=queue?
+      t("reviewQueueFolder")+": "+queue.parent+" · "+
       t("graphExamined")+": "+queue.examined_files+" · "+
       t(queue.examined_all_observed_files?"graphAllObserved":"graphLimit")+" · "+
       Object.entries(queue.counts).map(([key,value])=>t("review_queue_"+key)+": "+value).join(" · ")+" · "+
@@ -37,10 +39,12 @@ export function createBatchUI({$,t,make,api,analysis,run,renderJob,getScanId,get
   async function loadReviewQueue(){
     await analysis(async()=>{
       clearReviewQueue();
-      const c=context(),epoch=queueEpoch,filter=$("review-queue-filter").value;
+      const c=context(),epoch=queueEpoch,filter=$("review-queue-filter").value,
+        parent=$("review-queue-parent").value;
       const result=await api("/api/review-queue?"+new URLSearchParams({
-        root:String(c.root),scan_id:c.scan,filter_by:filter}));
+        root:String(c.root),scan_id:c.scan,parent,filter_by:filter}));
       if(valid(c)&&epoch===queueEpoch&&filter===$("review-queue-filter").value&&
+         parent===$("review-queue-parent").value&&result.parent===parent&&
          result.root_index===c.root&&result.scan_id===c.scan&&result.filter===filter){
         queue=result;renderReviewQueue();
       }
@@ -108,6 +112,7 @@ export function createBatchUI({$,t,make,api,analysis,run,renderJob,getScanId,get
     $("graph-coverage-load").disabled=busy||!getScanId();
     $("review-queue-load").disabled=blocked;
     $("review-queue-filter").disabled=blocked;
+    $("review-queue-parent").disabled=blocked;
   }
   function upsert(job){
     const {items,...summary}=job;
@@ -175,6 +180,7 @@ export function createBatchUI({$,t,make,api,analysis,run,renderJob,getScanId,get
   $("batch-cancel").addEventListener("click",()=>run(()=>advance(true)));
   $("graph-coverage-load").addEventListener("click",()=>run(coverage));
   $("review-queue-filter").addEventListener("change",clearReviewQueue);
+  $("review-queue-parent").addEventListener("input",clearReviewQueue);
   $("review-queue-load").addEventListener("click",()=>run(loadReviewQueue));
   return {clear,render,updateControls,selectionButton,clearReviewQueue};
 }
