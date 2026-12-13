@@ -78,6 +78,50 @@ class DuplicateTests(unittest.TestCase):
         scan(self.cfg)
         self.assertEqual(plans.current(self.cfg)["status"], "stale")
 
+    def test_duplicate_archival_impact_does_not_redirect_equal_files(self) -> None:
+        from docrefactor import plans
+        from docrefactor.evidence import record
+        from docrefactor.query import page
+
+        (self.folder / "archive-links.md").write_text(
+            "[Retained](report.txt)\n[Archive](report-copy.txt)\n", encoding="utf-8")
+        inputs, ids = self._archival_inputs()
+        note = next(row["item_id"] for row in page(self.cfg, 0, term="archive-links.md")["items"]
+                    if row["relative_path"].endswith("/archive-links.md"))
+        record(self.cfg, note, confirmed=True)
+        proposal = plans.preview(self.cfg, [], **inputs, confirm_duplicate_read=True)
+        saved = plans.save(self.cfg, [], proposal["revision_digest"], confirmed=True,
+                           **inputs, confirm_duplicate_read=True)
+        with patch("docrefactor.duplicates.verified_open") as reader:
+            report = plans.preflight(self.cfg, saved["revision_digest"], confirmed=True)
+            reader.assert_not_called()
+        impact = report["retirement_impact"]
+        self.assertEqual(impact["keep_item_id"], inputs["duplicate_keep_item_id"])
+        self.assertEqual(impact["kind"], "duplicate")
+        self.assertEqual(impact["status"], "partial")
+        self.assertEqual(impact["counts"], {
+            "incoming_from_retained": 0, "incoming_from_selected": 0,
+            "incoming_from_other": 1, "incoming_from_unmoved_changed": 1,
+            "outgoing_to_retained": 0, "outgoing_to_retained_changed": 0,
+        })
+        operation = report["operations"][0]
+        self.assertEqual(operation["item_id"], ids["engineering/project-a/report-copy.txt"])
+        self.assertEqual(operation["dependency_impact"]["archival_edges"], impact["counts"])
+        self.assertIn("historical_reference_relation_changed", operation["blockers"])
+        for flag in ("reference_redirect_authorized", "dependency_absence_proven",
+                     "archive_authorized"):
+            self.assertFalse(impact[flag])
+        self.assertFalse(report["source_content_read"])
+        self.assertFalse(report["execution_authorized"])
+        self.assertEqual(report["actionable_count"], 0)
+        with patch("docrefactor.plans.MAX_DEPENDENCY_EDGES", 0):
+            limited = plans.preflight(self.cfg, saved["revision_digest"], confirmed=True)
+        self.assertEqual(limited["retirement_impact"]["status"], "incomplete")
+        self.assertNotIn("counts", limited["retirement_impact"])
+        self.assertEqual(limited["retirement_impact"]["observed_candidates"], 0)
+        self.assertTrue((self.folder / "report-copy.txt").exists())
+        self.assertFalse((self.root / "empty/report-copy.txt").exists())
+
     def test_duplicate_archival_refuses_non_sibling_keep_and_limits(self) -> None:
         from docrefactor import plans
 
