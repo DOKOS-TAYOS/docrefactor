@@ -203,7 +203,22 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
       if(request===folderEpoch){folderBusy=false;renderJob();}
     }
   }
+  function renderHandoff(){
+    // A handoff is an observation of the last loaded/saved draft only.
+    // Never infer native eligibility, generate commands or dispatch a worker.
+    const visible=Boolean(saved()&&manual()&&display.root_index===root()&&
+      display.scan_id===getScanId()&&display.scope_digest===getScopeDigest()&&
+      typeof display.revision_digest==="string"&&/^[0-9a-f]{64}$/.test(display.revision_digest));
+    $("plan-handoff").hidden=!visible;
+    $("plan-handoff-digest").value=visible?display.revision_digest:"";
+    $("plan-handoff-summary").textContent=visible?
+      t(display.version_retirement?"planHandoffVersion":display.duplicate_retirement?"planHandoffDuplicate":"planHandoffManual")+
+      " · "+t("planSelected")+": "+(display.placement.candidates.length-display.excluded_item_ids.length):"";
+    $("plan-handoff-limit").hidden=!visible||
+      (display.placement.candidates.length>=1&&display.placement.candidates.length<=2&&!display.excluded_item_ids.length&&root()===0);
+  }
   function renderNextAction(){
+    renderHandoff();
     $("plan-next-action").textContent=!loaded?"":t(dirty?"planNextPreview":proposal?"planNextReview":saved()?"planNextCompare":manualMode()?"planManualHint":taxonomy?.status==="current_historical"?"planNextAssign":"planNextClassify");
     $("plan-review-section").hidden=!display;
     $("plan-review-section").classList.toggle("stale-preview",dirty);

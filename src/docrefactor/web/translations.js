@@ -603,3 +603,26 @@ Object.assign(words.es,{
   plan_archive_incoming_from_other:"Entrantes desde otros documentos",plan_archive_incoming_from_unmoved_changed:"Relaciones entrantes modificadas desde documentos no movidos",
   plan_archive_outgoing_to_retained:"Salientes hacia el documento conservado",plan_archive_outgoing_to_retained_changed:"Relaciones salientes modificadas hacia el documento conservado"
 });
+
+Object.assign(words.en,{
+  planHandoffTitle:"Continue in a trusted Linux terminal",planHandoffDigest:"Saved revision digest",
+  planHandoffCaution:"This is the last loaded or saved blocked draft, not execution approval or proof of native eligibility. The browser does not move files. Recheck the current revision in the terminal.",
+  planHandoffManual:"Manual draft",planHandoffDuplicate:"Duplicate archival draft",planHandoffVersion:"Version archival draft",
+  planHandoffLimit:"The experimental profile requires one or two selected moves, no exclusions and a single private copy root. This draft is outside at least one of those bounds.",
+  planHandoffStep1:"Use a fresh fictional private copy and the exact compatible checkout. Record its code fingerprints and this revision digest independently.",
+  planHandoffStep2:"Preview and separately confirm backup, then restore. Retain the verified anchors independently.",
+  planHandoffStep3:"Review the standalone restored-copy scope and preview the forward operation. Preserve the approval digest before any separate confirmation.",
+  planHandoffStep4:"Use recovery status and a fresh inverse preview if needed. Never retry forward blindly or delete incomplete records.",
+  planHandoffGuide:"Follow the current operator guide (docs/OPERATOR_GUIDE_ES.md, M1 journey) for the commands and limits. Native Windows execution is unavailable. No action is started here."
+});
+Object.assign(words.es,{
+  planHandoffTitle:"Continuar en una terminal Linux de confianza",planHandoffDigest:"Digest de la revisión guardada",
+  planHandoffCaution:"Este es el último borrador bloqueado cargado o guardado, no una aprobación de ejecución ni una prueba de admisión nativa. El navegador no mueve archivos. Recomprueba la revisión vigente en la terminal.",
+  planHandoffManual:"Borrador manual",planHandoffDuplicate:"Borrador de archivo de duplicados",planHandoffVersion:"Borrador de archivo de versiones",
+  planHandoffLimit:"El perfil experimental exige uno o dos movimientos seleccionados, sin exclusiones y una única raíz de copia privada. Este borrador incumple al menos uno de esos límites.",
+  planHandoffStep1:"Usa una copia privada ficticia nueva y el checkout compatible exacto. Conserva sus huellas de código y este digest de revisión de forma independiente.",
+  planHandoffStep2:"Previsualiza y confirma por separado el backup y después la restauración. Conserva las anclas verificadas de forma independiente.",
+  planHandoffStep3:"Revisa el alcance de la derivada independiente y previsualiza la operación forward. Conserva su digest de aprobación antes de cualquier confirmación separada.",
+  planHandoffStep4:"Consulta el estado de recuperación y una nueva previsualización inversa si es necesario. Nunca repitas forward a ciegas ni borres registros incompletos.",
+  planHandoffGuide:"Sigue la guía de operación vigente (docs/OPERATOR_GUIDE_ES.md, recorrido M1) para los comandos y límites. No se admite ejecución nativa en Windows. Aquí no se inicia ninguna acción."
+});
