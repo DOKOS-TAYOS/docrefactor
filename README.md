@@ -969,3 +969,5 @@ PYTHONPATH=src python scripts/local_prepared_status.py --workspace /path/to/work
 ```
 
 A successful preview checks the current actual prefix and returns a fresh `rollback_approval_digest`, not execution authority. Use the existing separate rollback command for any explicit confirmation. No original copy or application database is needed for rollback preview. Refusal, missing anchors, incompatible checkout or missing native isolation require retaining outputs; never infer a verified state from names or replay forward. Windows is explicitly unsupported.
+
+The Windows hosted native recovery regression also exercises an internally generated variable three-document collection and a saved two-operation blocked manual plan. The independent controller observes the full SACL only for its own fresh fictional files, with already assigned read-only authority. Backup is anchored and restored without the original source or planning database. This is a generated CI experiment, not a local Windows prepared-copy command or production isolation claim; native evidence for this case is pending.
