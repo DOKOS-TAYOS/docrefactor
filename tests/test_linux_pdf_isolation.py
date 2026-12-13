@@ -114,6 +114,23 @@ class LinuxPdfIsolationTests(PdfPolicyFixture):
         self.assertEqual((observed, rejected), (5, 3))
         self.assertEqual(run_worker(b"", "text", isolation=PDF_ISOLATION_PROFILE), run_worker(b"", "text"))
 
+    def test_remote_link_observation_under_native_isolation(self) -> None:
+        from docrefactor.isolated_pdf_worker import remote_link_fixture
+
+        raw = remote_link_fixture((b"(linked.pdf)", b"(../missing.pdf)",
+                                   b"<< /F (unsupported.pdf) >>"))
+        expected = run_worker(raw, "pdf")
+        self.assertEqual(expected["references"], [
+            {"line": 0, "target": "linked.pdf"},
+            {"line": 0, "target": "../missing.pdf"},
+            {"line": 0, "target": "?"},
+        ])
+        self.assertEqual(run_worker(raw, "pdf", isolation=PDF_ISOLATION_PROFILE), expected)
+        capped = remote_link_fixture((b"(linked.pdf)",) * 129)
+        result = run_worker(capped, "pdf", isolation=PDF_ISOLATION_PROFILE)
+        self.assertEqual(len(result["references"]), 128)
+        self.assertTrue(result["references_truncated"])
+
     def test_actual_pdf_batch_preserves_partial_coverage(self) -> None:
         item = self.items["sample.pdf"]
         selected = [item, self.items["sample.docx"]]

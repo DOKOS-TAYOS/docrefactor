@@ -513,7 +513,8 @@ def _dependency_impact(db: sqlite3.Connection, config: Config, root_index: int,
                     or type(data.get("references_truncated")) is not bool):
                 return {"status": "unavailable"}
             if data["reference_coverage"] not in {
-                "limited_inline_markdown", "limited_office_external_relationships"
+                "limited_inline_markdown", "limited_office_external_relationships",
+                "limited_pdf_remote_links"
             }:
                 coverage = "reference_not_evaluated"
             elif data["references_truncated"]:

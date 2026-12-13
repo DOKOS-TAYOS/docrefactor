@@ -2,7 +2,7 @@
 
 The pinned pypdf parser is warmed only on fixed fictional byte strings
 before confinement. No input-controlled library loading or filesystem access.
-PDF observations remain text-layer-only and partial.
+PDF observations remain partial: text layer and limited direct GoToR links.
 """
 from __future__ import annotations
 
@@ -32,18 +32,36 @@ def compressed_fixture() -> bytes:
     ])
 
 
+def remote_link_fixture(targets: tuple[bytes, ...] = (b"(fixture.pdf)",)) -> bytes:
+    """Independent fictional PDF, no external access or evaluated actions."""
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Annots ["
+        + b" ".join(f"{i} 0 R".encode() for i in range(4, 4 + len(targets))) + b"] >>",
+    ]
+    objects.extend(
+        b"<< /Type /Annot /Subtype /Link /Rect [20 20 40 40] "
+        b"/A << /S /GoToR /F " + target + b" /D [0 /Fit] >> >>"
+        for target in targets
+    )
+    return pdf_objects(objects)
+
+
 def warmup() -> tuple[tuple[bytes, dict[str, object]], ...]:
     for encoding in ("utf-8-sig", "ascii", "latin-1", "utf-16-be", "utf-16-le", "cp1252"):
         codecs.lookup(encoding)
     json.dumps(analyze_bytes(b"[fixture](file.txt)", True), ensure_ascii=True)
     fixtures = []
     for raw, expected_count in ((pdf(visible=True), 1), (pdf(visible=False), 0),
-                                (compressed_fixture(), 1)):
+                                (compressed_fixture(), 1), (remote_link_fixture(), 0)):
         result = analyze_format(raw, "pdf")
         if ("error" in result or result["signals"]["credential_assignment"] != expected_count
                 or result["format_details"]["units_seen"] != 1):
             raise AuditError("pdf_isolation_warmup_failed")
         fixtures.append((raw, result))
+    if fixtures[-1][1]["references"] != [{"line": 0, "target": "fixture.pdf"}]:
+        raise AuditError("pdf_isolation_warmup_failed")
     return tuple(fixtures)
 
 

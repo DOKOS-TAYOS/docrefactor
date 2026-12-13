@@ -75,7 +75,8 @@ export function createEvidenceUI({$, t, make, metric, api, analysis, run, render
     });
     if(!rows.length){
       const key=data.reference_coverage==="not_evaluated"?"noReferenceCoverage":
-        data.reference_coverage==="limited_office_external_relationships"?"noOfficeRelationships":"noReferences";
+        data.reference_coverage==="limited_office_external_relationships"?"noOfficeRelationships":
+        data.reference_coverage==="limited_pdf_remote_links"?"noPdfRemoteLinks":"noReferences";
       const row=document.createElement("tr"),td=make("td",t(key));td.colSpan=3;row.append(td);rows.push(row);
     }
     $("extraction-references").replaceChildren(...rows);

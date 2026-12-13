@@ -745,7 +745,7 @@ pattern=".secret"
             expect(page.locator("#extraction-format-details")).to_contain_text("Partial Office XML coverage")
             expect(page.locator("#extraction-format-details")).to_contain_text("Unresolved relationships")
             expect(page.locator("#extraction-coverage")).to_contain_text("Limited Office external relationship observation")
-            expect(page.locator("#extraction-references")).to_contain_text("Package relationship")
+            expect(page.locator("#extraction-references")).to_contain_text("Document relationship")
             expect(page.locator("#extraction-references")).to_contain_text("Absolute/external unresolved")
             expect(page.locator("#extraction-panel")).not_to_contain_text("fictional-link")
             expect(page.locator("#format-capabilities")).to_contain_text(".docx")

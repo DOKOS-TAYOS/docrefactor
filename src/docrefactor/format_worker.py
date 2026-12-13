@@ -22,6 +22,7 @@ MAX_RATIO = 200
 MAX_XML_DEPTH = 64
 MAX_XML_NODES = 100_000
 MAX_PDF_PAGES = 100
+MAX_PDF_ANNOTATIONS = 512
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 S = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 A = "http://schemas.openxmlformats.org/drawingml/2006/main"
@@ -255,6 +256,36 @@ def office(raw: bytes, adapter: str) -> dict[str, object]:
         raise FormatError("office_archive_invalid") from exc
 
 
+def pdf_remote_target(annotation: object) -> str | None:
+    """Observe a direct remote go-to link; never execute or traverse actions."""
+    from pypdf.generic import DictionaryObject, IndirectObject, NameObject, TextStringObject
+
+    def dereference(value: object) -> object:
+        return value.get_object() if isinstance(value, IndirectObject) else value
+
+    item = dereference(annotation)
+    if type(item) is not DictionaryObject or item.get("/Subtype") != NameObject("/Link"):
+        return None
+    action = dereference(item.get("/A"))
+    if type(action) is not DictionaryObject or action.get("/S") != NameObject("/GoToR"):
+        return None
+    # Deliberately do not traverse /Next, embedded file specifications,
+    # destinations, alternate OS filenames, or any other action.
+    filename = action.get("/F")
+    if type(filename) is not TextStringObject:
+        return "?"
+    target = str(filename)
+    if (not 1 <= len(target) <= 2048 or any(ord(ch) < 32 for ch in target)
+            or "#" in target or "\\" in target or "%" in target or "?" in target):
+        return "?"
+    # Absolute paths and URL-like strings stay unresolved in the controller.
+    if target.startswith("/") or ":" in target:
+        return target
+    if not target.lower().endswith(".pdf"):
+        return "?"
+    return target
+
+
 def pdf(raw: bytes) -> dict[str, object]:
     if sys.platform != "linux":
         raise FormatError("pdf_platform_unsupported")
@@ -272,13 +303,18 @@ def pdf(raw: bytes) -> dict[str, object]:
                                 xref_stream_maximum_entries=100_000)
         if reader.is_encrypted:
             raise FormatError("pdf_encrypted")
-        # No actions, attachments, annotations, links or form fields are read.
-        # The adapter is text-only; a scanned page is not evidence of no text.
+        # Text layer plus bounded direct GoToR link metadata only. No
+        # action execution, attachment/form/annotation content extraction,
+        # destination following or claim of complete reference coverage.
+        from pypdf.generic import ArrayObject, IndirectObject
         if len(reader.pages) > MAX_PDF_PAGES:
             raise FormatError("pdf_page_limit")
         parts = []
         captured = 0
         with_text = 0
+        references: list[dict[str, object]] = []
+        annotation_count = 0
+        truncated = False
         for page in reader.pages:
             contents = page.get_contents()
             if contents is not None and len(contents.get_data()) > MAX_PART_BYTES:
@@ -289,7 +325,32 @@ def pdf(raw: bytes) -> dict[str, object]:
                 raise FormatError("extracted_text_limit")
             with_text += int(bool(extracted.strip()))
             parts.append(extracted)
+            if truncated:
+                continue
+            annotations = page.get("/Annots")
+            if isinstance(annotations, IndirectObject):
+                annotations = annotations.get_object()
+            if annotations is None:
+                continue
+            if type(annotations) is not ArrayObject:
+                continue
+            for annotation in annotations:
+                if annotation_count >= MAX_PDF_ANNOTATIONS:
+                    truncated = True
+                    break
+                annotation_count += 1
+                target = pdf_remote_target(annotation)
+                if target is None:
+                    continue
+                if len(references) == MAX_LINKS:
+                    truncated = True
+                    break
+                references.append({"line": 0, "target": target})
         result = analyze_text("\n".join(parts), False)
+        if "error" in result:
+            return result
+        result["references"] = references
+        result["references_truncated"] = truncated
         result["format_details"] = {
             "units_seen": len(parts), "units_with_text": with_text,
             "external_relationships": None, "omitted_parts": None,
