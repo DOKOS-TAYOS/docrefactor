@@ -957,3 +957,21 @@ Preview and confirm this inverse action using its own current `approval_digest`.
 Office extraction also observes a bounded subset of declared external OPC relationships in DOCX, XLSX and PPTX, without opening targets. Relative simple URI paths are interpreted relative to the containing document and matched against the scoped historical inventory. External, unsupported and missing targets remain unresolved. The reference line value 0 denotes a package relationship, not a document-text line. Raw target strings are not persisted or returned to the operator. Partial coverage cannot prove absence, live preservation or execution authority; The optional pinned Linux PDF adapter also observes bounded direct remote go-to (GoToR) link declarations with simple string file specifications, without opening referenced PDFs or executing actions. Both formats use line 0 for a document-level relationship. The PDF destination page/anchor, other actions, embedded file specifications and complete graph coverage remain unverified.
 
 The saved duplicate/version archival draft inspection distinguishes historical incoming references from the retained document, selected archival documents (including self), and other documents. It reports changed relations from unmoved documents and outgoing links to the retained document. Equal bytes or a current-version designation never redirect an existing reference. If any candidate observation is unavailable or limited, aggregate counts are omitted. All observations are partial and all moves remain blocked.
+
+### Retain the exact prepared-copy code identity
+
+Before any experimental prepared-copy operation, record the clean checkout commit (`git rev-parse HEAD`) and, independently of the workspace, the exact code digests:
+
+```bash
+PYTHONPATH=src python -B scripts/local_prepared_code_identity.py
+```
+
+To compare a candidate checkout with independently retained fingerprints:
+
+```bash
+PYTHONPATH=src python -B scripts/local_prepared_code_identity.py --expected-recovery-code-digest RECOVERY_CODE_DIGEST --expected-movement-code-digest MOVEMENT_CODE_DIGEST
+```
+
+These are code fingerprints, **not** backup anchors, approval digests, or a proof of safe recovery. The command reads no workspace or records. A mismatch refuses; do not edit the records, substitute an approval or migrate silently. Use a separate clean checkout of the original commit, retaining all outputs.
+
+The earlier unchanged-closure statement for #130/#131 applied only to that increment. #134/#135 modified plans.py, evidence.py and extraction.py, all included in the prepared-copy recovery and movement code identities. #136 changes plans.py again. Old recovery records and journals must therefore remain paired with their original compatible checkout, even when the profile name has not changed. See [the compatibility ledger](docs/STATE_RECOVERY_AND_RETENTION.md#experimental-prepared-copy-code-identity-checkpoints). This diagnostic does not grant Windows execution support or broaden the experimental native profile.
