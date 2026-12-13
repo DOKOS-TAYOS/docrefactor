@@ -213,7 +213,11 @@
         <p id="graph-coverage-result" class="sub" role="status"></p>
         <h3 data-t="reviewQueueTitle">Document review queue</h3>
         <p class="sub" data-t="reviewQueueHint"></p>
+        <p id="review-queue-parent-hint" class="sub" data-t="reviewQueueFolderHint">Use a recorded relative folder path, or . for the entire source.</p>
         <div class="actions">
+          <label><span data-t="reviewQueueFolder">Folder</span>
+            <input id="review-queue-parent" type="text" value="." maxlength="2048" aria-describedby="review-queue-parent-hint">
+          </label>
           <label><span data-t="reviewQueueFilter">Review state</span>
             <select id="review-queue-filter">
               <option value="all" data-t="review_queue_all">All visible files</option>
