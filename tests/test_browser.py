@@ -10,8 +10,10 @@ import sys
 import tempfile
 import time
 import unittest
+from collections import deque
 from contextlib import contextmanager
 from pathlib import Path
+from urllib.parse import urlsplit
 from urllib.request import urlopen
 from typing import TYPE_CHECKING
 
@@ -29,6 +31,37 @@ except ModuleNotFoundError as error:
     if error.name != "playwright":
         raise
     sync_playwright = None
+
+
+def _diagnostic_route(url: str, origin: str) -> str:
+    """Only fixed route labels; never retain query values, IDs or arbitrary paths."""
+    if not url.startswith(origin + "/"):
+        return "external"
+    path = urlsplit(url).path
+    if path == "/":
+        return "document"
+    if re.fullmatch(r"/api/jobs/[^/]+/(step|cancel)", path):
+        return "/api/jobs/:id/" + path.rsplit("/", 1)[1]
+    if path in {"/api/session", "/api/login", "/api/logout", "/api/config",
+                "/api/report", "/api/tree", "/api/search", "/api/jobs",
+                "/api/jobs/start", "/api/scan", "/api/review-queue"}:
+        return path
+    return "other API" if path.startswith("/api/") else "asset"
+
+
+class BrowserDiagnosticTests(unittest.TestCase):
+    def test_route_labels_exclude_query_and_dynamic_segments(self) -> None:
+        origin = "http://127.0.0.1:1234"
+        for path, expected in (
+            ("/api/tree?parent=private&token=secret", "/api/tree"),
+            ("/api/jobs/private-id/step?token=secret", "/api/jobs/:id/step"),
+            ("/api/private-identifier", "other API"),
+            ("/private-document.txt", "asset"),
+            ("/", "document"),
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(_diagnostic_route(origin + path, origin), expected)
+        self.assertEqual(_diagnostic_route(origin + ".example/api/tree", origin), "external")
 
 
 @unittest.skipIf(sync_playwright is None, "optional browser test dependencies not installed")
@@ -169,8 +202,33 @@ pattern=".secret"
                                 dialog.accept()
 
                         page.on("dialog", accept)
-                        page.goto(url)
-                        yield page, token, dialogs, outside, malicious_name
+                        events = deque(maxlen=48)
+
+                        def response_event(response) -> None:
+                            route = _diagnostic_route(response.url, url)
+                            if route != "asset":
+                                events.append(f"HTTP {response.status} {route}")
+
+                        def failed_event(request) -> None:
+                            route = _diagnostic_route(request.url, url)
+                            reason = request.failure or ""
+                            code = reason if re.fullmatch(r"net::ERR_[A-Z0-9_]+", reason) else "failed"
+                            events.append(f"Request failure {route}: {code}")
+
+                        page.on("response", response_event)
+                        page.on("requestfailed", failed_event)
+                        page.on("pageerror", lambda _: events.append("JavaScript exception"))
+                        page.on("crash", lambda _: events.append("Browser page crashed"))
+                        try:
+                            page.goto(url)
+                            yield page, token, dialogs, outside, malicious_name
+                        except Exception as error:
+                            # Attach bounded synthetic-test diagnostics to the original
+                            # exception. Do not retry or relax the acceptance assertion.
+                            error.add_note(f"Local server exit status: {process.poll()!r}")
+                            error.add_note("Recent browser events (redacted route labels):\n"
+                                           + ("\n".join(events) if events else "No events captured"))
+                            raise
                     finally:
                         browser.close()
             finally:
