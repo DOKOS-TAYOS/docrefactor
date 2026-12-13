@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 from .core import plain_directory
@@ -23,17 +24,50 @@ FIXTURE = {
     "administration/registro.txt": "Synthetic administrative record\n",
 }
 
+# Preserve the original five-file pilot and its independent verifier.
+# This separate profile is entirely fictional, small and intentionally imperfect.
+REPRESENTATIVE_FIXTURE = {
+    **FIXTURE,
+    "engineering/project-a/design_v1.txt": "Approved fictional design revision one\n",
+    "engineering/project-a/design_v2.txt": "Later fictional draft, not approved\n",
+    "engineering/project-a/design_v3.txt": "Unreviewed fictional design alternative\n",
+    "engineering/project-a/links.md": "[Report](report.txt)\n[Missing](missing.txt)\n",
+    "engineering/project-b/notes.md": "# Fictional project B notes\n",
+    "engineering/project-b/design.txt": "Independent fictional design\n",
+    "administration/invoice-001.txt": "Fictional invoice one\n",
+    "administration/invoice-002.txt": "Fictional invoice two\n",
+    "administration/contracts/contract_v1.txt": "Fictional signed version\n",
+    "administration/contracts/contract_v2.txt": "Fictional draft version\n",
+    "administration/contracts/index.md": "[Contract](contract_v1.txt)\n",
+    "operations/checklist.md": "# Fictional operational checklist\n",
+    "operations/report.txt": "Distinct fictional operations report\n",
+    "operations/opaque.bin": "Fictional unsupported format\n",
+    "restricted/example.secret": "Fictional restricted placeholder\n",
+}
+REPRESENTATIVE_DENY = """
+[[deny]]
+operation = "scan"
+kind = "extension"
+pattern = ".secret"
+"""
 
-def initialize(path: Path, *, synthetic: bool = False) -> dict[str, object]:
+
+def initialize(path: Path, *, synthetic: bool = False,
+               representative: bool = False) -> dict[str, object]:
+    if representative and not synthetic:
+        raise ValueError("representative_demo_requires_synthetic")
     path = path.absolute()
     plain_directory(path.parent)
     path.mkdir(mode=0o700, exist_ok=False)
-    (path / "docrefactor.toml").write_text(CONFIG, encoding="utf-8")
+    (path / "docrefactor.toml").write_text(
+        CONFIG + (REPRESENTATIVE_DENY if representative else ""), encoding="utf-8",
+    )
     root = path / "copy"
     root.mkdir()
     if synthetic:
         directories = {"."}
-        for relative, content in FIXTURE.items():
+        fixture = REPRESENTATIVE_FIXTURE if representative else FIXTURE
+        for relative, content in fixture.items():
             target = root / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(content.encode("utf-8"))
@@ -44,14 +78,32 @@ def initialize(path: Path, *, synthetic: bool = False) -> dict[str, object]:
         (root / "empty").mkdir()
         directories.add("empty")
         manifest = {
-            "files": sorted(FIXTURE),
+            "files": sorted(fixture),
             "directories": sorted(directories),
-            "expected_file_bytes": sum(len(x.encode("utf-8")) for x in FIXTURE.values()),
+            "expected_file_bytes": sum(len(x.encode("utf-8")) for x in fixture.values()),
             "expected_sibling_equal": [
                 "engineering/project-a/report.txt",
                 "engineering/project-a/report-copy.txt",
             ],
         }
+        if representative:
+            # Timestamps are illustrative; only a human designation establishes
+            # current-version intent. The manifest is not execution authority.
+            for relative, seconds in (
+                ("engineering/project-a/design_v1.txt", 1_700_000_000),
+                ("engineering/project-a/design_v2.txt", 1_710_000_000),
+                ("engineering/project-a/design_v3.txt", 1_720_000_000),
+            ):
+                os.utime(root / relative, (seconds, seconds))
+            manifest.update({
+                "profile": "representative-v1",
+                "expected_scan_denied": ["restricted/example.secret"],
+                "unsupported_content": ["operations/opaque.bin"],
+                "example_current_version": "engineering/project-a/design_v1.txt",
+                "example_reference_source": "engineering/project-a/links.md",
+                "example_collision": ["engineering/project-a/notes.md",
+                                      "engineering/project-b/notes.md"],
+            })
         (path / "manifest.json").write_text(
             json.dumps(manifest, indent=2) + "\n", encoding="utf-8",
         )

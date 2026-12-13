@@ -645,3 +645,11 @@ Object.assign(words.es,{
   reviewQueueFolder:"Carpeta",reviewQueueFolderHint:"Usa una ruta de carpeta relativa registrada, o . para todo el origen. Los límites y recuentos se aplican a la carpeta elegida y sus descendientes.",
   reviewQueuePath:"Documento",reviewQueueCoverage:"Observación",reviewQueueShown:"Coincidencias mostradas",reviewQueueResultLimit:"Límite de resultados alcanzado; acota el filtro",reviewQueueUnknown:"Desconocido"
 });
+Object.assign(words.en,{
+  coverageContent:"content",inventoryLoading:"Loading recorded inventory…",
+  inventorySearchScope:"Search matches names and relative paths in the selected source, not document contents."
+});
+Object.assign(words.es,{
+  coverageContent:"contenido",inventoryLoading:"Cargando inventario registrado…",
+  inventorySearchScope:"La búsqueda compara nombres y rutas relativas del origen seleccionado, no el contenido de los documentos."
+});

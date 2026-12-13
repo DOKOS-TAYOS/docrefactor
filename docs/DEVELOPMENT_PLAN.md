@@ -10,7 +10,7 @@ The restricted pilot was accepted with reservations on 2026-12-13, baseline `bf1
 
 ## MVP-A — usability and stability (next)
 
-Deliver one guided installation-to-plan journey on Windows/Linux.
+Deliver one guided installation-to-plan journey on Windows/Linux. First increment: representative fictional startup, inventory loading/localization and preservation regressions; exact-head verification pending. Continue with the consolidated installed journey and existing authorized-root setup, not optional features.
 
 - Reuse the offline wheelhouse, authenticated loopback UI, guided source setup and existing inventory/review/plan controllers; reduce the number of manual launch steps without relaxing loopback, session, scope or private-state boundaries. Selection only from explicitly authorized trusted static read-only synthetic/copy roots; no unrestricted filesystem browser, new grants or automatic scanning of personal folders.
 - Address pilot reservations: reproduce the initial fixture_directory_changed refusal and first empty root search with a bounded investigation; fix confirmed causes, retain fail-closed behavior, never suppress failures or add blind retries. Translate known English term(s) in Spanish and improve the handoff between audit, review, classification and organization, not a visual redesign.

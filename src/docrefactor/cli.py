@@ -53,7 +53,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--version", action="version", version=__version__)
     sub = parser.add_subparsers(dest="command", required=True)
     for command in ("init", "demo", "check", "scan", "report"):
-        sub.add_parser(command).add_argument("path", type=Path)
+        command_parser = sub.add_parser(command)
+        command_parser.add_argument("path", type=Path)
+        if command == "demo":
+            command_parser.add_argument("--representative", action="store_true",
+                                        help="create the larger fictional MVP demonstration")
     hybrid = sub.add_parser("hybrid-rehearsal", help="fictional, offline consent and budget demonstration")
     hybrid.add_argument("--budget-units", type=int, default=0)
     hybrid.add_argument("--consent-digest")
@@ -379,6 +383,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     server_parser.add_argument("path", type=Path)
     server_parser.add_argument("--port", type=int, default=8765)
     server_parser.add_argument("--generate-token", action="store_true", help="Generate and show a fresh token in a private interactive terminal")
+    demo_server = sub.add_parser("serve-demo", help="create a fresh fictional MVP demo and start local audit")
+    demo_server.add_argument("path", type=Path, help="new demo workspace; never overwrite")
+    demo_server.add_argument("--port", type=int, default=8765)
     setup_parser = sub.add_parser("serve-setup")
     setup_parser.add_argument("path", type=Path)
     setup_parser.add_argument("--root", type=Path, action="append", required=True)
@@ -396,6 +403,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             serve_setup(args.path, args.root, args.port, max_depth=args.max_depth, max_entries=args.max_entries,
                         generate_token=args.generate_token)
             return 0
+        if args.command == "serve-demo":
+            try:
+                from .server import serve_demo
+            except ImportError as exc:
+                raise AuditError("install_server_extra") from exc
+            serve_demo(args.path, args.port)
+            return 0
         if args.command == "serve":
             try:
                 from .server import serve
@@ -404,7 +418,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             serve(args.path, args.port, generate_token=args.generate_token)
             return 0
         if args.command in {"init", "demo"}:
-            result = initialize(args.path, synthetic=args.command == "demo")
+            result = initialize(args.path, synthetic=args.command == "demo",
+                                representative=getattr(args, "representative", False))
         elif args.command == "hybrid-rehearsal":
             result = hybrid_gateway.rehearsal(args.budget_units, args.consent_digest, confirmed=args.confirm)
         elif args.command == "local-rehearsal":
