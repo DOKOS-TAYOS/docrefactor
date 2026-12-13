@@ -75,6 +75,8 @@ def forward_request(config_path: Path, revision: str, backup_anchor: str, restor
             "code_digest": _code_digest()}
     if "duplicate_retirement" in reviewed:
         request["duplicate_retirement"] = reviewed["duplicate_retirement"]
+    if "version_retirement" in reviewed:
+        request["version_retirement"] = reviewed["version_retirement"]
     return request
 
 
@@ -271,6 +273,9 @@ def run(request: dict, approval: str | None = None, *, confirmed: bool = False) 
         if "duplicate_retirement" in request:
             result["duplicate_archival_bound"] = True
             result["restored_duplicate_equality_verified"] = True
+        if "version_retirement" in request:
+            result["version_archival_bound"] = True
+            result["version_lineage_verified"] = False
     else:
         result["forward_approval"] = request["forward_approval"]
     return result

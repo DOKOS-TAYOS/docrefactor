@@ -19,8 +19,9 @@ from docrefactor.generated_recovery import GeneratedEntry, _validate_entry, sour
 from docrefactor.generated_recovery_record import decode_verified_record, digest, sha
 from docrefactor.linux_text_isolation import platform_supported
 from docrefactor.inventory import item_id
+from docrefactor import versions
 
-PROFILE = "prepared-standalone-text-move-v3"
+PROFILE = "prepared-standalone-text-move-v4"
 JOURNAL = "move-journal"
 INTENT = "intent.json"
 FORWARD_DONE = "forward-verified.json"
@@ -148,13 +149,64 @@ def verify_duplicate(review: dict, raw_by_path: dict[str, bytes]) -> None:
     require(expected == retirement["comparison_digest"], "duplicate_comparison_changed")
 
 
+def verify_version(review: dict, pairs: list[list[str]], rows: list[dict]) -> None:
+    """Rebuild the historical family from the anchored complete inventory.
+
+    The current designation was checked by the parent when reconstructing
+    the saved plan. This offline check binds its exact family and selected
+    paths; it neither infers lineage nor consults mutable planning state.
+    """
+    binding = review.get("version_retirement")
+    if binding is None:
+        return
+    require(review.get("duplicate_retirement") is None
+            and type(binding) is dict and set(binding) == {
+                "keep_item_id", "designation_id", "family_digest", "keep_path",
+                "lineage_verified", "content_verified", "archive_authorized", "source_id",
+            } and type(binding["designation_id"]) is int
+            and 1 <= binding["designation_id"] <= 2**53 - 1
+            and all(binding[key] is False for key in
+                    ("lineage_verified", "content_verified", "archive_authorized")),
+            "version_binding_invalid")
+    keep = binding["keep_path"]
+    require(type(keep) is str, "version_binding_invalid")
+    key = binding["source_id"]
+    parent = PurePosixPath(keep).parent
+    stem, suffix, _ = versions.name_key(keep)
+    members = []
+    for row in sorted(rows, key=lambda row: row["relative_path"]):
+        path = row["relative_path"]
+        if row["kind"] != "file" or PurePosixPath(path).parent != parent:
+            continue
+        name, ext, marked = versions.name_key(path)
+        if suffix and name == stem and ext == suffix:
+            members.append(versions._member({**row, "item_id": item_id(key, path)}, marked))
+    paths = {member["path"] for member in members}
+    require(2 <= len(members) <= versions.MAX_MEMBERS
+            and any(member["version_marker"] for member in members)
+            and keep in paths and binding["keep_item_id"] == item_id(key, keep)
+            and all(old in paths and old != keep and PurePosixPath(new).parent != parent
+                    for old, new in pairs),
+            "version_binding_invalid")
+    family = {
+        "scan_id": review["scan"], "scope_digest": review["scope"], "root_index": 0,
+        "family_key": versions._hash([key, str(parent), stem, suffix]),
+        "members": members, "status": "completed", "candidate_found": True,
+        "method": "explicit_filename_suffix_v1",
+        "lineage_verified": False, "content_verified": False, "automatic_current": False,
+        "eligible_for_removal": False, "archive_authorized": False,
+    }
+    require(versions._hash(family) == binding["family_digest"], "version_family_changed")
+
+
 def observe(stack: ExitStack, workspace: int, request: dict, *, initial: bool,
             journal: bool) -> tuple[dict, int, list[tuple[int, int]], int]:
     record, backups, parent = recovery._verified(
         stack, workspace, request["backup_anchor"], request["recovery_code_digest"], receipt=True)
     require(record["review_digest"] == request["backup_review_digest"]
             and record["review"]["revision"] == request["revision"]
-            and record["review"].get("duplicate_retirement") == request.get("duplicate_retirement"),
+            and record["review"].get("duplicate_retirement") == request.get("duplicate_retirement")
+            and record["review"].get("version_retirement") == request.get("version_retirement"),
             "plan_binding_changed")
     recovery._names(parent, BASE_NAMES | ({JOURNAL} if journal else set()))
     restored_record = recovery._read_record(stack, parent, "restored.json", request["restore_anchor"])
@@ -169,6 +221,7 @@ def observe(stack: ExitStack, workspace: int, request: dict, *, initial: bool,
     rows = record["review"]["rows"]
     files, dirs, _ = recovery.inventory(rows)
     pairs = selection(rows, request["moves"])
+    verify_version(record["review"], pairs, rows)
     duplicate_members = duplicate_paths(record["review"], pairs, files)
     duplicate_bytes: dict[str, bytes] = {}
     handles = {".": root}
