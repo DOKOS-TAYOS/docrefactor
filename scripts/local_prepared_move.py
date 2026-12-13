@@ -33,7 +33,8 @@ controller = base.controller
 namespace = base.namespace
 observation = base.observation
 CODE_FILES = base.CODE_FILES + ("scripts/local_generated_move.py",
-                               "scripts/local_prepared_move.py", "scripts/prepared_move_worker.py")
+                               "scripts/local_prepared_move.py", "scripts/prepared_move_worker.py",
+                               "scripts/prepared_dependencies.py")
 BOOT = ("import sys,runpy; p=sys.argv.pop(1); sys.path.insert(0,p.rsplit('/',1)[0]); "
         "runpy.run_path(p,run_name='local_prepared_move_controller')['_child'](*sys.argv[1:])")
 WORKER = ("import sys; p=sys.argv.pop(1); sys.path[:0]=[p+'/src',p+'/scripts']; "
@@ -258,7 +259,8 @@ def run(request: dict, approval: str | None = None, *, confirmed: bool = False) 
               "restored_copy_state_verified": confirmed,
               "forward_verified": confirmed and action == "forward",
               "rollback_verified": confirmed and action == "rollback",
-              "dependency_scope": "operator-declared-standalone-strict-ascii-text",
+              "dependency_scope": "operator-declared-standalone-utf8-markdown-prefix",
+              "supported_reference_preservation_verified": True,
               "complete_general_dependencies_verified": False}
     if action == "forward":
         result.update(plan_revision=request["revision"], moves=request["moves"],
