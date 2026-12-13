@@ -8,6 +8,7 @@ import importlib.util
 import json
 import os
 import posixpath
+import re
 import sqlite3
 import sys
 import uuid
@@ -24,7 +25,8 @@ from .linux_text_isolation import PROFILE as LINUX_TEXT_PROFILE, platform_suppor
 
 MAX_OUTPUT = 2 * 1024 * 1024
 WORKER_SECONDS = 10
-COMPLEX_ADAPTERS = frozenset({"docx", "xlsx", "pptx", "pdf"})
+OFFICE_ADAPTERS = frozenset({"docx", "xlsx", "pptx"})
+COMPLEX_ADAPTERS = OFFICE_ADAPTERS | {"pdf"}
 ADAPTERS = {".txt": "text", ".md": "markdown", ".markdown": "markdown",
             **{"." + name: name for name in COMPLEX_ADAPTERS}}
 ISOLATION_ADAPTERS = {
@@ -180,7 +182,9 @@ def run_worker(raw: bytes, adapter: str, *, isolation: str | None = None) -> dic
         raise AuditError("extraction_worker_failed")
     for ref in result["references"]:
         if (not isinstance(ref, dict) or set(ref) != {"line", "target"}
-                or type(ref["line"]) is not int or not 1 <= ref["line"] <= result["lines"]
+                or type(ref["line"]) is not int
+                or (ref["line"] != 0 if adapter in COMPLEX_ADAPTERS
+                    else not 1 <= ref["line"] <= result["lines"])
                 or not isinstance(ref["target"], str) or not 1 <= len(ref["target"]) <= 2048):
             raise AuditError("extraction_worker_failed")
     if adapter in COMPLEX_ADAPTERS:
@@ -189,8 +193,7 @@ def run_worker(raw: bytes, adapter: str, *, isolation: str | None = None) -> dic
                 or set(details) != {"units_seen", "units_with_text", "external_relationships", "omitted_parts"}
                 or any(type(details[k]) is not int or not 0 <= details[k] <= MAX_BYTES
                        for k in ("units_seen", "units_with_text"))
-                or details["units_with_text"] > details["units_seen"]
-                or result["references"] or result["references_truncated"]):
+                or details["units_with_text"] > details["units_seen"]):
             raise AuditError("extraction_worker_failed")
         for key in ("external_relationships", "omitted_parts"):
             value = details[key]
@@ -199,12 +202,19 @@ def run_worker(raw: bytes, adapter: str, *, isolation: str | None = None) -> dic
                     raise AuditError("extraction_worker_failed")
             elif type(value) is not int or not 0 <= value <= MAX_BYTES:
                 raise AuditError("extraction_worker_failed")
+        if adapter in OFFICE_ADAPTERS:
+            if (len(result["references"]) > details["external_relationships"]
+                    or (result["references_truncated"]
+                        and (len(result["references"]) != MAX_LINKS
+                             or details["external_relationships"] <= MAX_LINKS))):
+                raise AuditError("extraction_worker_failed")
     return result
 
 
 def resolve_reference(db: sqlite3.Connection, config: Config, scan_id: str,
                       source: str, root_index: int, relative: str,
-                      ref: dict[str, object]) -> dict[str, object]:
+                      ref: dict[str, object], *, office: bool = False,
+                      pdf: bool = False) -> dict[str, object]:
     target = str(ref["target"])
     result = {"line": ref["line"]}
     # Never fetch, open or echo the raw reference. It may contain credentials,
@@ -215,6 +225,18 @@ def resolve_reference(db: sqlite3.Connection, config: Config, scan_id: str,
         return {**result, "status": "absolute_or_external_unresolved"}
     if any(c in target for c in ("%", "\\", "?", "\x00")):
         return {**result, "status": "unsupported_reference_syntax"}
+    if office or pdf:
+        # External OPC relative URIs and simple PDF file specifications
+        # are relative to the containing document. Do not decode, guess
+        # a Windows path or interpret PDF filename fragments.
+        if pdf and ("#" in target or not target.lower().endswith(".pdf")):
+            return {**result, "status": "unsupported_reference_syntax"}
+        local = target.split("#", 1)[0]
+        if (re.fullmatch(r"[A-Za-z0-9._/-]+(?:#[A-Za-z0-9._-]+)?", target) is None
+                or any(not part or part.endswith(".") and part not in {".", ".."}
+                       for part in local.split("/"))
+                or local.split("/")[-1] in {".", ".."}):
+            return {**result, "status": "unsupported_reference_syntax"}
     path = posixpath.normpath(posixpath.join(posixpath.dirname(relative), target.split("#", 1)[0]))
     if path == ".." or path.startswith("../") or path.startswith("/"):
         return {**result, "status": "outside_scope"}
@@ -224,7 +246,7 @@ def resolve_reference(db: sqlite3.Connection, config: Config, scan_id: str,
     ).fetchone()
     if row is None:
         return {**result, "status": "not_observed"}
-    if (row["kind"] not in {"file", "directory"}
+    if (row["kind"] not in {"file", "directory"} or (pdf and row["kind"] != "file")
             or not config.allows("read", root_index, path, directory=row["kind"] == "directory",
                                  size=row["size"])):
         return {**result, "status": "restricted_or_unsupported"}
@@ -301,7 +323,8 @@ def extract_in_snapshot(db: sqlite3.Connection, config: Config, item_id: str, *,
         raw = read_exact(stream, row["size"])
     data = (run_worker(raw, adapter, isolation=worker_profile)
             if worker_profile is not None else run_worker(raw, adapter))
-    refs = [resolve_reference(db, config, scan_id, source, root_index, relative, ref)
+    refs = [resolve_reference(db, config, scan_id, source, root_index, relative, ref,
+                              office=adapter in OFFICE_ADAPTERS, pdf=adapter == "pdf")
             for ref in data["references"]]
     complex_format = adapter in COMPLEX_ADAPTERS
     coverage = (
@@ -327,7 +350,9 @@ def extract_in_snapshot(db: sqlite3.Connection, config: Config, item_id: str, *,
         "characters": data["characters"], "lines": data["lines"],
         "signals": data["signals"], "sensitivity": "unclassified",
         "sensitivity_coverage": "heuristic_only", "requires_human_review": True,
-        "reference_coverage": "limited_inline_markdown" if adapter == "markdown" else "not_evaluated",
+        "reference_coverage": ("limited_inline_markdown" if adapter == "markdown" else
+                               "limited_office_external_relationships" if adapter in OFFICE_ADAPTERS
+                               else "limited_pdf_remote_links" if adapter == "pdf" else "not_evaluated"),
         "references_truncated": data["references_truncated"], "references": refs,
         "inventory_status": snapshot["status"], "content_persisted": False,
         "external_access": False, "egress_authorized": False, "eligible_for_removal": False,

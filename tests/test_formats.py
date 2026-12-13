@@ -15,7 +15,8 @@ from unittest.mock import patch
 
 from docrefactor.core import AuditError, load_config
 from docrefactor.demo import CONFIG, initialize
-from docrefactor.evidence import record, review
+from docrefactor import plans
+from docrefactor.evidence import dependencies, graph_coverage, record, review
 from docrefactor.extraction import extract, extraction_capabilities, run_worker
 from docrefactor.format_worker import MAIN, W, S, A, REL, CT
 from docrefactor.inventory import scan
@@ -39,7 +40,7 @@ def sample_docx() -> bytes:
     return office_bytes("docx", {
         "word/document.xml": f'<w:document xmlns:w="{W}"><w:body><w:p><w:r><w:t>pass</w:t></w:r><w:r><w:t>word=fictional-secret</w:t></w:r></w:p></w:body></w:document>',
         "word/header1.xml": f'<w:hdr xmlns:w="{W}"><w:p><w:r><w:t>test@example.invalid</w:t></w:r></w:p></w:hdr>',
-        "word/_rels/document.xml.rels": f'<Relationships xmlns="{REL}"><Relationship Id="r1" TargetMode="External" Target="https://example.invalid/?token=fictional-link"/></Relationships>',
+        "word/_rels/document.xml.rels": f'<Relationships xmlns="{REL}"><Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" TargetMode="External" Target="https://example.invalid/?token=fictional-link"/></Relationships>',
         "word/styles.xml": "<styles/>",
     })
 
@@ -91,11 +92,84 @@ class FormatTests(unittest.TestCase):
         self.assertEqual(result["signals"]["email_pattern"], 1)
         self.assertEqual(result["format_details"], {"units_seen": 2, "units_with_text": 2,
                                                     "external_relationships": 1, "omitted_parts": 1})
-        self.assertEqual(result["references"], [])
-        self.assertEqual(result["reference_coverage"], "not_evaluated")
+        self.assertEqual(result["references"], [
+            {"line": 0, "status": "absolute_or_external_unresolved"}])
+        self.assertEqual(result["reference_coverage"], "limited_office_external_relationships")
         self.assertFalse(result["egress_authorized"])
         self.assertNotIn("fictional", json.dumps(result))
         self.assertEqual((self.root / "synthetic.docx").read_bytes(), raw)
+
+    def test_office_external_relationships_are_historical_edges(self) -> None:
+        kind = "docx"
+        def relation(number, target):
+            return (f'<Relationship Id="r{number}" '
+                    'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" '
+                    f'TargetMode="External" Target="{target}"/>')
+        targets = ["../targets/linked.txt", "https://example.invalid/?token=fictional-secret",
+                   "missing.txt", "../../outside.txt", "encoded%20name.txt",
+                   "relative.txt?query=fictional-secret"]
+        relationships = (f'<Relationships xmlns="{REL}">' +
+                         "".join(relation(i, target) for i, target in enumerate(targets)) +
+                         '<Relationship Id="internal" Target="styles.xml"/>' +
+                         "</Relationships>")
+        (self.root / "links").mkdir()
+        (self.root / "targets").mkdir()
+        (self.root / "targets/linked.txt").write_text("fictional", encoding="utf-8")
+        raw = office_bytes(kind, {"word/_rels/document.xml.rels": relationships})
+        item = self.prepare("links/owner.docx", raw)
+        target_id = next(x["item_id"] for x in page(self.cfg, 0, term="linked.txt")["items"]
+                         if x["relative_path"] == "targets/linked.txt")
+        result = record(self.cfg, item, confirmed=True)["observation"]
+        self.assertEqual(result["reference_coverage"], "limited_office_external_relationships")
+        self.assertEqual([ref["status"] for ref in result["references"]],
+                         ["observed_target", "absolute_or_external_unresolved", "not_observed",
+                          "outside_scope", "unsupported_reference_syntax",
+                          "unsupported_reference_syntax"])
+        self.assertTrue(all(ref["line"] == 0 for ref in result["references"]))
+        self.assertEqual(result["references"][0]["target_item_id"], target_id)
+        self.assertFalse(result["references_truncated"])
+        self.assertNotIn("fictional-secret", json.dumps(result))
+        self.assertNotIn("missing.txt", json.dumps(result))
+        incoming = dependencies(self.cfg, target_id)
+        self.assertEqual(len(incoming["items"]), 1)
+        self.assertEqual(incoming["items"][0]["source_item_id"], item)
+        self.assertFalse(incoming["absence_proven"])
+        coverage = graph_coverage(self.cfg)
+        self.assertEqual(coverage["counts"]["limited_reference_observed"], 1)
+        self.assertFalse(coverage["complete_graph"])
+        args = {"expected_scope": self.cfg.scope_digest,
+                "scan_id": result["scan_id"], "manual_moves": [target_id + "=empty/linked.txt"]}
+        preview = plans.preview(self.cfg, [], **args)
+        saved = plans.save(self.cfg, [], preview["revision_digest"], confirmed=True, **args)
+        preflight = plans.preflight(self.cfg, saved["revision_digest"], confirmed=True)
+        operation = preflight["operations"][0]
+        self.assertEqual(operation["dependency_impact"]["incoming_relation_changes"], 1)
+        self.assertIn("historical_reference_relation_changed", operation["blockers"])
+        self.assertFalse(preflight["complete_dependencies_verified"])
+        self.assertEqual(preflight["actionable_count"], 0)
+        self.assertEqual((self.root / "links/owner.docx").read_bytes(), raw)
+
+    def test_office_relationship_limits_and_package_part_scope(self) -> None:
+        for kind in ("docx", "xlsx", "pptx"):
+            main, _ = MAIN[kind]
+            prefix, _, name = main.rpartition("/")
+            path = prefix + "/_rels/" + name + ".rels"
+            entries = "".join(
+                f'<Relationship Id="r{i}" '
+                'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" '
+                f'TargetMode="External" Target="file-{i}.txt"/>' for i in range(129))
+            raw = office_bytes(kind, {
+                path: f'<Relationships xmlns="{REL}">{entries}</Relationships>',
+                "unowned/_rels/missing.xml.rels": f'<Relationships xmlns="{REL}">{entries}</Relationships>',
+                **({"xl/sharedStrings.xml": f'<sst xmlns="{S}"/>'} if kind == "xlsx" else
+                   {"ppt/slides/slide1.xml": f'<a:p xmlns:a="{A}"/>'} if kind == "pptx" else {}),
+            })
+            with self.subTest(kind=kind):
+                result = run_worker(raw, kind)
+                self.assertEqual(len(result["references"]), 128)
+                self.assertTrue(result["references_truncated"])
+                self.assertEqual(result["format_details"]["external_relationships"], 258)
+                self.assertEqual(result["references"][0], {"line": 0, "target": "file-0.txt"})
 
     def test_xlsx_hidden_sheet_formulas_and_pptx_notes(self) -> None:
         xlsx = office_bytes("xlsx", {
@@ -187,6 +261,36 @@ class FormatTests(unittest.TestCase):
         self.assertEqual(blank["format_details"]["units_with_text"], 0)
         with self.assertRaisesRegex(AuditError, "pdf_invalid"):
             run_worker(b"not a pdf", "pdf")
+
+    @unittest.skipUnless(sys.platform == "linux" and importlib.util.find_spec("pypdf"), "optional Linux PDF extra")
+    def test_pdf_remote_link_evidence_and_limits(self) -> None:
+        from docrefactor.isolated_pdf_worker import remote_link_fixture
+
+        (self.root / "linked.pdf").write_bytes(sample_pdf())
+        target_id = self.prepare("linked.pdf", sample_pdf())
+        raw = remote_link_fixture((
+            b"(linked.pdf)", b"(missing.pdf)", b"(../outside.pdf)",
+            b"(https://example.invalid/fictional-secret.pdf)",
+            b"(encoded%20name.pdf)", b"<< /F (unsupported.pdf) >>",
+        ))
+        item = self.prepare("owner.pdf", raw)
+        result = record(self.cfg, item, confirmed=True)["observation"]
+        self.assertEqual(result["reference_coverage"], "limited_pdf_remote_links")
+        self.assertEqual([edge["status"] for edge in result["references"]], [
+            "observed_target", "not_observed", "outside_scope",
+            "absolute_or_external_unresolved", "unsupported_reference_syntax",
+            "unsupported_reference_syntax"])
+        self.assertEqual(result["references"][0]["target_item_id"], target_id)
+        self.assertTrue(all(edge["line"] == 0 for edge in result["references"]))
+        self.assertNotIn("fictional-secret", json.dumps(result))
+        self.assertNotIn("missing.pdf", json.dumps(result))
+        self.assertFalse(result["references_truncated"])
+        self.assertEqual(dependencies(self.cfg, target_id)["items"][0]["source_item_id"], item)
+        self.assertFalse(graph_coverage(self.cfg)["complete_graph"])
+        self.assertEqual((self.root / "owner.pdf").read_bytes(), raw)
+        capped = run_worker(remote_link_fixture((b"(linked.pdf)",) * 129), "pdf")
+        self.assertEqual(len(capped["references"]), 128)
+        self.assertTrue(capped["references_truncated"])
 
     @unittest.skipUnless(sys.platform == "linux" and importlib.util.find_spec("pypdf"), "optional Linux PDF extra")
     def test_encrypted_pdf_rejected(self) -> None:
