@@ -180,3 +180,77 @@ L1 se aceptó con reservas de usabilidad; L2 y L3 se aceptaron exclusivamente pa
 Los nuevos benchmarks de desarrollo se ejecutan sin argumentos de rutas con `python -m docrefactor.inventory_task_benchmark` y `python -m docrefactor.workflow_task_benchmark` en la instalación revisada. Son ejemplos públicos de regresión, no el holdout. El commit de código de la PR #94 superó CI, investigación y distribución (20/20 trabajos). Consulta también la CI posterior a la integración antes de comenzar. La instalación local, la revisión independiente y la aceptación del piloto todavía no se han realizado.
 
 No se requiere generar muestras de clasificación nuevas para este checkpoint. La CI de distribución verifica la instalación desde wheel y los activos empaquetados; si aún no hay evidencia del commit vigente, utiliza el workflow existente Distribution and scale en main (ejecución manual). No repitas por separado el benchmark de 100k archivos en tu equipo. Una revisión de agente puede preparar evidencias técnicas, pero la decisión de aceptación corresponde al operador humano.
+
+## Recorrido M1 actual: auditoría, borrador y derivada reversible
+
+Vigente desde el roadmap 3.07. Sustituye las instrucciones históricas que indicaban que todas las operaciones de movimiento estaban sin implementar. La aceptación independiente de #140 cubre 28 pruebas nativas en WSL (sin fallos ni omisiones), no la aceptación humana de esta guía. Usa exclusivamente una demo nueva y datos ficticios. El ejecutor experimental solo funciona desde un checkout Linux compatible, no desde Windows nativo ni desde la interfaz web. La auditoría y el borrador permanecen de solo lectura.
+
+### 1. Preparar y guardar el borrador
+
+Desde el checkout de confianza, con Python y el entorno de la sección 1, comprueba el SHA y usa una ruta nueva, privada, absoluta, en un sistema de archivos local Linux (no un montaje de Windows). No reutilices una sesión de recuperación anterior. El directorio debe tener modo 0700, un solo origen copy y configuración sin restricciones ni políticas gestionadas. Deben existir las herramientas de aislamiento del README: unshare, setpriv y strace de confianza, kernel con namespaces de usuario sin privilegios y Landlock ABI 3+. Nunca ejecutes como root ni debilites la política del equipo para conseguir un resultado positivo.
+
+```bash
+git rev-parse HEAD
+git status --short
+PYTHONPATH=src python3 -m docrefactor generated-local-check
+```
+
+Un test de namespaces positivo no prueba el aislamiento de cada operación. Si el entorno no admite el perfil, conserva la evidencia y detente.
+
+Crea la demo como en la sección 1, utilizando una ruta nueva de tu elección. Por ejemplo, desde el checkout:
+
+```bash
+WS="$HOME/docrefactor-m1-demo"
+PYTHONPATH=src python3 -m docrefactor demo "$WS"
+PYTHONPATH=src python3 -m docrefactor check "$WS/docrefactor.toml"
+PYTHONPATH=src python3 -m docrefactor scan "$WS/docrefactor.toml"
+```
+
+Abre la interfaz local según la sección 1, usando esa configuración. En Organizar, elige Seleccionar archivos individuales. Para el caso ordinario, selecciona report.txt de engineering/project-b, como destino empty y conserva su nombre; para un caso de duplicados separado, elige report.txt de engineering/project-a como conservado y report-copy.txt como candidato a archivar en empty. Cada caso requiere su propio workspace nuevo, consentimiento explícito de lectura cuando proceda y borrador guardado. Para versiones utiliza otra demo ficticia con hermanos de nombre design_v1.txt, design_v2.txt y design_v3.txt creados antes de escanear, de contenido UTF-8 sencillo distinto; designa expresamente cuál conservar y selecciona uno o dos de los otros hacia una carpeta existente distinta. No se infiere que el documento más reciente sea el correcto.
+
+Previsualiza, guarda y verifica el borrador en los dos árboles. Selecciona solo uno o dos movimientos independientes, sin exclusiones, en carpetas existentes y nombres portables. No interpretes el borrador bloqueado como autorización. Detén el servidor antes del ciclo nativo. No rescanees ni cambies la configuración o designación entre backup y revisión de movimiento.
+
+```bash
+PYTHONPATH=src python3 -m docrefactor plan-current "$WS/docrefactor.toml"
+PYTHONPATH=src python3 -B scripts/local_prepared_code_identity.py
+```
+
+Conserva de forma privada e independiente del árbol de recuperación el SHA, los dos code_digests y revision_digest del borrador vigente. Estos valores tienen propósitos distintos. No derives aprobaciones ni anclas leyendo los archivos del journal. La colección íntegra debe admitir la gramática independiente TXT/Markdown del README (hasta 1 MiB por documento para movimiento, sin enlaces externos, imágenes, código ni sintaxis desconocida); el límite de recuperación es 32 archivos de hasta 16 MiB y 64 MiB total, pero no amplía el perfil de movimiento.
+
+### 2. Cuatro autorizaciones separadas
+
+Los siguientes comandos son previsualizaciones: ejecuta cada uno individualmente. Sustituye REVISION, BACKUP, RESTORE y FORWARD por los valores exactos obtenidos y conservados del paso correspondiente. No copies valores de otra operación. Para confirmar una etapa, repite exactamente su comando añadiendo --approval-digest DIGEST --confirm, con el approval_digest que devolvió esa previsualización, únicamente tras revisar qué acción y ámbito autoriza.
+
+| Etapa | Resultado que se debe conservar |
+|---|---|
+| Backup | verified_backup, backup_anchor |
+| Restore | verified_restore, restore_anchor |
+| Forward | guarda approval_digest antes de confirmar; verified_forward después |
+| Rollback | approval_digest nuevo del prefijo actual, verified_rollback después |
+
+```bash
+# Backup: preview.
+PYTHONPATH=src python3 scripts/local_prepared_copy.py --config "$WS/docrefactor.toml" --revision-digest REVISION
+# Restore: preview using the verified backup anchor.
+PYTHONPATH=src python3 scripts/local_prepared_copy.py --restore-workspace "$WS" --backup-anchor BACKUP
+# Forward: preview only if the standalone scope attestation is true.
+PYTHONPATH=src python3 scripts/local_prepared_move.py --config "$WS/docrefactor.toml" --revision-digest REVISION --backup-anchor BACKUP --restore-anchor RESTORE --standalone-copy
+# Inverse: preview using the independently retained forward approval.
+PYTHONPATH=src python3 scripts/local_prepared_move.py --rollback-workspace "$WS" --forward-approval FORWARD
+```
+
+La copia de entrada y el backup no son operandos del movimiento. El destino de la operación es únicamente prepared-recovery/restore. La restauración y el rollback no necesitan la copia de entrada ni la base de datos original; la revisión forward sí. La declaración standalone-copy solo es válida si la derivada está sin usar y no existen dependencias externas o implícitas. No presupongas que una cobertura parcial demuestra ausencia de dependencias. Nunca uses estos comandos en un origen real ni para una colección de formatos no admitidos.
+
+### 3. Si algo falla o se interrumpe
+
+```bash
+PYTHONPATH=src python3 scripts/local_prepared_status.py --workspace "$WS"
+PYTHONPATH=src python3 scripts/local_prepared_status.py --workspace "$WS" --forward-approval FORWARD
+```
+
+El primer comando solo observa marcadores privados; su presencia no demuestra verificación. El segundo, con una aprobación forward conservada fuera del workspace, solicita la previsualización nativa de rollback. Si devuelve rollback_preview_verified, revisa su nuevo digest y utiliza el comando separado de rollback, nunca la previsualización de forward. Si el estado es incompleto, incompatible o inesperado, conserva todos los outputs y el checkout original; no borres registros, no reconstruyas anclas a partir de ellos ni repitas forward. No hay migración de journal ni recuperación general ante pérdida de volumen o fallo de energía.
+
+### 4. Aceptación independiente de la experiencia
+
+En una sesión consolidada, comprueba la instalación limpia del paquete vigente y la guía de auditoría en Windows/Linux; realiza el recorrido nativo solo en Linux no root, con una demo nueva por caso. Registra el SHA, perfil y resultados de cada etapa; compara huellas de los archivos de entrada y backup antes/después, comprueba que la derivada cambia únicamente según el borrador y que el rollback restituye las ubicaciones. Incluye una negativa de referencia que cambiaría de identidad o destino ocupado, sin alterar los controles. Evalúa claridad del paso siguiente, teclado, foco, ampliación, traducción y rechazo sin necesidad de conocer la arquitectura interna. No hace falta repetir manualmente los benchmarks previos ni los 28 tests si el código compatible es idéntico y la CI vigente pasa. Informa de los pasos completados, omitidos, fallidos y confusos, tiempos aproximados y si aceptarías ese alcance experimental. No compartas rutas privadas, documentos, anclas ni tokens. La aceptación humana sigue pendiente; no es autorización de lanzamiento.
+
