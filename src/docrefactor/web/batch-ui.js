@@ -31,6 +31,10 @@ export function createBatchUI({$,t,make,api,analysis,run,renderJob,getScanId,get
         make("td",t("review_queue_"+item.review_state)),
         make("td",item.observation_status?t(item.observation_status):t("reviewQueueUnknown")),
         make("td",Object.entries(item.tags).map(([key,value])=>t("tag_"+key)+": "+t("tag_"+value)).join(" · ")||t("noPositiveTags"),"context-text"));
+      const action=make("td","");
+      if(item.review_state==="not_observed")
+        action.append(selectionButton(item,queue.scan_id,queue.root_index));
+      row.append(action);
       return row;
     }));
   }
@@ -54,9 +58,15 @@ export function createBatchUI({$,t,make,api,analysis,run,renderJob,getScanId,get
       (!selection.has(item.item_id)&&selection.size>=maxSelection);
     button.addEventListener("click",()=>{
       if(getOperation()||getJob()?.state==="active"||scan!==getScanId()||index!==root())return;
+      const restoreFocus=button.closest("#review-queue-items")&&document.activeElement===button;
       if(selection.has(item.item_id))selection.delete(item.item_id);
       else if(selection.size<maxSelection)selection.set(item.item_id,item.relative_path);
       invalidateProposal();render();renderJob();
+      if(restoreFocus){
+        const replacement=[...$("review-queue-items").querySelectorAll(".batch-selection-action")]
+          .find(node=>node.dataset.itemId===item.item_id);
+        replacement?.focus();
+      }
     });
     return button;
   }

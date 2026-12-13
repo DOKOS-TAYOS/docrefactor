@@ -1020,3 +1020,5 @@ docrefactor review-queue synthetic-demo/docrefactor.toml --filter S4 --tag crede
 ```
 
 The result examines at most 10,000 observed files in path order, returns up to 100 matches (use --file-limit and --limit to reduce bounds), distinguishes the examination and result limits, and reports historical partial coverage (exit 3). The authenticated GET /api/review-queue uses the same service (filter_by parameter). No source content read, state mutation, inference, clearance or removal permission. Results remain local; they contain permitted relative paths and human review findings. Narrow the filter for more specific results; this is not full-corpus search or an exhaustive review.
+
+Unobserved queue rows can be individually added to or removed from the same existing extraction-batch selection used by Explore. This only changes the browser's draft selection; it does not read or record content, approve a batch or start processing. The existing limit, explicit preview, exact approval, and per-file confirmation continue to apply. Reviewed and awaiting-review rows do not expose this shortcut. Changing source or signing out clears the selection.
