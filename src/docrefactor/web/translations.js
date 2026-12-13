@@ -586,3 +586,20 @@ Object.assign(words.es,{limited_office_external_relationships:"Observación limi
 
 Object.assign(words.en,{limited_pdf_remote_links:"Limited PDF remote-link observation",noPdfRemoteLinks:"No supported PDF remote-link declarations observed; coverage remains incomplete"});
 Object.assign(words.es,{limited_pdf_remote_links:"Observación limitada de enlaces remotos PDF",noPdfRemoteLinks:"No se han observado declaraciones de enlaces remotos PDF compatibles; la cobertura sigue siendo incompleta"});
+
+Object.assign(words.en,{
+  planRetirementImpact:"Archival reference impact",planRetirementKept:"Retained document",
+  planRetirementCaution:"Historical edges retain their original target identity. Equality or version designation does not redirect references. Missing edges do not prove absence; archival remains blocked.",
+  planRetirementObserved:"Candidates with bounded observations",planRetirementIncomplete:"Aggregate counts unavailable: one or more candidates could not be evaluated.",
+  plan_archive_incoming_from_retained:"Incoming from retained document",plan_archive_incoming_from_selected:"Incoming from selected archival documents (including self)",
+  plan_archive_incoming_from_other:"Incoming from other documents",plan_archive_incoming_from_unmoved_changed:"Changed incoming relations from unmoved documents",
+  plan_archive_outgoing_to_retained:"Outgoing to retained document",plan_archive_outgoing_to_retained_changed:"Changed outgoing relations to retained document"
+});
+Object.assign(words.es,{
+  planRetirementImpact:"Impacto del archivo en referencias",planRetirementKept:"Documento conservado",
+  planRetirementCaution:"Las referencias históricas conservan la identidad de su destino original. La igualdad o designación de versión no redirige referencias. La falta de aristas no demuestra ausencia; el archivo sigue bloqueado.",
+  planRetirementObserved:"Candidatos con observaciones acotadas",planRetirementIncomplete:"Recuentos agregados no disponibles: no se pudo evaluar uno o más candidatos.",
+  plan_archive_incoming_from_retained:"Entrantes desde el documento conservado",plan_archive_incoming_from_selected:"Entrantes desde documentos seleccionados para archivar (incluido el propio)",
+  plan_archive_incoming_from_other:"Entrantes desde otros documentos",plan_archive_incoming_from_unmoved_changed:"Relaciones entrantes modificadas desde documentos no movidos",
+  plan_archive_outgoing_to_retained:"Salientes hacia el documento conservado",plan_archive_outgoing_to_retained_changed:"Relaciones salientes modificadas hacia el documento conservado"
+});

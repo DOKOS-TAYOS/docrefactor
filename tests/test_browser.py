@@ -1254,8 +1254,12 @@ pattern=".secret"
             self.assertEqual(len(dialogs), before + 3)
             page.locator("#plan-load").click()
             expect(page.locator("#plan-categories")).to_contain_text("Duplicate archival draft")
+            page.locator("#plan-inspect").click()
+            expect(page.locator("#plan-inspection-results")).to_contain_text("Archival reference impact")
+            expect(page.locator("#plan-inspection-results")).to_contain_text("does not redirect references")
             page.locator("#lang").select_option("es")
             expect(page.locator("#plan-categories")).to_contain_text("Borrador de archivo de duplicados")
+            expect(page.locator("#plan-inspection-results")).to_contain_text("Impacto del archivo en referencias")
             self.assertEqual(outside, [])
 
     def test_saved_version_retirement_binding_is_preserved(self) -> None:

@@ -293,6 +293,21 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
         checklist.append(make("li",t(key)+": "+t("plan_check_unverified"),"context-text"));
       readiness.append(checklist);
       out.append(readiness);
+      const retirementImpact=inspection.retirement_impact;
+      if(retirementImpact){
+        const archive=make("div","","plan-readiness");
+        archive.append(make("h3",t("planRetirementImpact")),
+          make("p",t("planRetirementKept")+": "+retirementImpact.keep_path,"context-text"),
+          make("p",t("planRetirementCaution"),"sub"),
+          make("p",t("planRetirementObserved")+": "+retirementImpact.observed_candidates+"/"+retirementImpact.selected_candidates,"sub"));
+        if(retirementImpact.counts){
+          const counts=make("ul","");
+          for(const [key,value] of Object.entries(retirementImpact.counts))
+            counts.append(make("li",t("plan_archive_"+key)+": "+value,"context-text"));
+          archive.append(counts);
+        }else archive.append(make("p",t("planRetirementIncomplete"),"context-text"));
+        out.append(archive);
+      }
       const graph=inspection.historical_move_graph,layers=new Map();
       if(graph){
         graph.layers.forEach((items,index)=>items.forEach(item=>layers.set(item,index+1)));
@@ -321,6 +336,10 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
         if(impact.status==="partial"){
           for(const [key,value] of [["planIncomingEdges",impact.incoming_edges],["planIncomingChanges",impact.incoming_relation_changes],["planOutgoingEdges",impact.outgoing_resolved_edges],["planOutgoingChanges",impact.outgoing_relation_changes],["planUnresolvedEdges",impact.outgoing_unresolved_edges]])
             dep.append(make("div",t(key)+": "+value,"context-text"));
+          if(impact.archival_edges){
+            for(const [key,value] of Object.entries(impact.archival_edges))
+              dep.append(make("div",t("plan_archive_"+key)+": "+value,"context-text"));
+          }
           if(impact.outgoing_coverage)dep.append(make("div",t("planOutgoingCoverage")+": "+t("plan_coverage_"+impact.outgoing_coverage),"context-text"));
           else if(!impact.outgoing_observed)dep.append(make("div",t("planNoOutgoingObservation"),"context-text"));
         }
