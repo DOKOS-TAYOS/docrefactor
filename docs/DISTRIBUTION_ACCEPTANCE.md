@@ -73,3 +73,7 @@ PR #68 accepted at `3082b3ccee2ac305e7cf4e00f323ab87730cd6da` (CI 47892315100, 1
 ## Current installed historical review journey (2026-12-13)
 
 Extend the existing installed loopback smoke to exercise the exact fictional review lifecycle and scoped positive findings through the wheel, including explicit confirmation/CSRF refusals and stale correction refusal. Check historical-only flags, separate folder scope, immutable history and unchanged source bytes, then existing session revocation and child cleanup. No additional job, dependency, network endpoint, product authority or artifact publishing. The existing path-filtered distribution workflow reruns its clean offline installation and 100k scale evidence. Exact-head results pending. This does not replace independent operator acceptance or native execution proof.
+
+### Exact-head evidence, PR #149
+
+Head 738ed8674ad9f928618f761194da424cace3916b, CI 49141541374 (13/13), distribution 49141541392 (2/2), integrated at 09ad610e8a6bc871caea9ec6977be1ca64802bc2. Linux job 151167396059 wheel SHA-256 0661e0638cb955b6e86c8f6eb3fd408002892cf781d4fb6e0c5a2ebee3adb91f; Windows job 151167396292 wheel SHA-256 465d40e048ae7d2072b1621f16b06e95f1b13ba195475774c6ea6f80cde7e4f3. Both verified 13 installed assets, scoped review and correction, session lifecycle, unchanged source fingerprint, 20 exact inventory cases (8 exact refusals), 276 family pairs and 100,000-file scale. Build fingerprints are not authenticity or reproducibility proof. No human acceptance, native Windows execution, or release.

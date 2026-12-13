@@ -9,6 +9,7 @@ on:
       - 'scripts/distribution_evidence.py'
       - 'scripts/installed_preview_smoke.py'
       - 'scripts/l1_demo_check.py'
+      - 'docs/PILOT_START_ES.md'
       - 'scripts/dependency_inventory.py'
       - 'tests/test_distribution_evidence.py'
   pull_request:
@@ -19,6 +20,7 @@ on:
       - 'scripts/distribution_evidence.py'
       - 'scripts/installed_preview_smoke.py'
       - 'scripts/l1_demo_check.py'
+      - 'docs/PILOT_START_ES.md'
       - 'scripts/dependency_inventory.py'
       - 'tests/test_distribution_evidence.py'
   workflow_dispatch:
@@ -93,3 +95,39 @@ jobs:
           cd distribution-smoke
           "$PY" -I -m docrefactor.scale_benchmark synthetic-100k --files 100000 --modify-every 100
           "$PY" -I -c "import json,pathlib; r=json.loads(pathlib.Path('synthetic-100k/scale-result.json').read_text(encoding='utf-8')); assert r['status']=='completed' and r['files']==100000 and r['modified_files']==1000 and r['manifest_verified'] and r['source_bytes_verified_after_analysis']; assert r['peak_memory_measured'] and r['process_peak_resident_bytes']>0 and r['phases']['initial_scan']['io_counter_delta']; print('scale_acceptance_verified',r['files'])"
+      - name: Prepare offline pilot evaluation bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib
+          from pathlib import Path
+          import shutil
+          import subprocess
+
+          target = Path("pilot-bundle")
+          target.mkdir()
+          wheelhouse = target / "wheelhouse"
+          wheelhouse.mkdir()
+          wheels = sorted(Path("wheelhouse").glob("*.whl"))
+          assert wheels and len([p for p in wheels if p.name.startswith("docrefactor-")]) == 1
+          hashes = []
+          for wheel in wheels:
+              assert wheel.is_file() and not wheel.is_symlink()
+              shutil.copyfile(wheel, wheelhouse / wheel.name)
+              hashes.append(hashlib.sha256(wheel.read_bytes()).hexdigest() + "  wheelhouse/" + wheel.name)
+          (target / "SHA256SUMS.txt").write_text("\n".join(hashes) + "\n", encoding="utf-8")
+          revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+          assert len(revision) == 40
+          (target / "REVISION.txt").write_text(revision + "\n", encoding="utf-8")
+          for source in ("docs/PILOT_START_ES.md", "scripts/l1_demo_check.py", "LICENSE"):
+              shutil.copyfile(source, target / Path(source).name)
+          PY
+      - name: Upload temporary pilot evaluation bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docrefactor-pilot-${{ matrix.os }}-py312
+          path: pilot-bundle/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0

@@ -2,7 +2,7 @@
 
 ## Current product gap review (roadmap 3.07)
 
-Baseline `04e035ce2cadeee55cc0295d6e47174b5333811f`, #140 exact head adae9efffc2f28a4a31cc73e0e0c7b553fc5d06b: CI 13/13, independent non-root WSL 28/28 with no failures/skips, identical integrated tree. Main CI 49124473469: 12/13 successful jobs at review; remaining jobs not yet accepted. This replaces the historical summary below for current assessment, not PRODUCT_SPECIFICATION. This is a requirements/evidence review, not an exhaustive audit. No percentage is inferred.
+Baseline `04e035ce2cadeee55cc0295d6e47174b5333811f`, #140 exact head adae9efffc2f28a4a31cc73e0e0c7b553fc5d06b: CI 13/13, independent non-root WSL 28/28 with no failures/skips, identical integrated tree. Main CI 49124473469 subsequently passed 13/13. Later #143–149 integrated historical review, folder/positive filters, direct evidence access and positive-findings aggregates; #149 installed journey and 100k scale verified on both platforms (CI 49141541374 13/13, distribution 49141541392 2/2), integrated at 09ad610e8a6bc871caea9ec6977be1ca64802bc2. This replaces the historical summary below for current assessment, not PRODUCT_SPECIFICATION. This is a requirements/evidence review, not an exhaustive audit. No percentage is inferred.
 
 | FR | Delivered and validated scope | Remaining work / acceptance | Priority |
 |---|---|---|---|
@@ -15,7 +15,7 @@ Baseline `04e035ce2cadeee55cc0295d6e47174b5333811f`, #140 exact head adae9efffc2
 | 07 | Linux bounded exact sibling duplicate archive and inverse, WSL accepted | General rights/dependency coverage, Windows executor, larger collections only after bounded review | M1 |
 | 08 | Explicit designation, bounded Linux version archive and offline inverse, WSL accepted | Native history/owner semantics, Windows and practical archive scope | M1/M4 |
 | 09 | TXT/Markdown, Office and optional isolated Linux PDF evidence; strict standalone text prefix preservation | Complete relevant dependencies beyond strict grammar, validated format-specific handling, unresolved/implicit/external coverage | M1/M2 |
-| 10 | Heuristic sensitivity/credential signals, scoped review and correction | Coverage/accuracy by format, class and locale, review burden, optional native labels | M2/M4 |
+| 10 | Heuristic sensitivity/credential signals, scoped historical review queue, positive findings aggregate and correction; installed journey verified | Coverage/accuracy by format, class and locale, review burden, optional native labels | M2/M4 |
 | 11 | Offline fictional gateway/budget/consent/revocation contracts | Actual projection/grants/provider dispatch/billing with separate consent | M4 |
 | 12 | Guided versioned organization declarations | Actual conversational onboarding and human acceptance | M2 |
 | 13 | Finite bilingual scoped query grammar and structured results | Useful scoped retrieval and natural-language analytics with safe orchestration | M2 |
