@@ -8,25 +8,24 @@ from __future__ import annotations
 
 import ctypes
 import os
-import re
 from contextlib import ExitStack
 from pathlib import PurePosixPath
 
 import generated_recovery_roundtrip as native
 import local_generated_move as moves_native
 import prepared_copy_worker as recovery
+import prepared_dependencies as dependencies
 from docrefactor.generated_recovery import GeneratedEntry, _validate_entry, source_revision_digest
 from docrefactor.generated_recovery_record import decode_verified_record, digest, sha
 from docrefactor.linux_text_isolation import platform_supported
 
-PROFILE = "prepared-standalone-text-move-v1"
+PROFILE = "prepared-standalone-text-move-v2"
 JOURNAL = "move-journal"
 INTENT = "intent.json"
 FORWARD_DONE = "forward-verified.json"
 ROLLBACK_DONE = "rollback-verified.json"
 BASE_NAMES = {"backup", recovery.RECORD, recovery.RECEIPT, "restore", "restored.json"}
-TEXT_LIMIT = 1024 * 1024
-TEXT_CHARS = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 \t\r\n.,;!?'"
+TEXT_LIMIT = dependencies.TEXT_LIMIT
 
 
 def require(ok: bool, code: str) -> None:
@@ -45,22 +44,18 @@ def selection(rows: list[dict], pairs: list[list[str]]) -> list[list[str]]:
         _validate_entry(GeneratedEntry(new, 0, "0" * 64, "0" * 64))
         require(old in files and old not in sources and new.casefold() not in occupied
                 and new.casefold() not in targets and str(PurePosixPath(new).parent) in dirs
-                and PurePosixPath(old).suffix == PurePosixPath(new).suffix == ".txt",
+                and PurePosixPath(old).suffix == PurePosixPath(new).suffix
+                and PurePosixPath(old).suffix in dependencies.EXTENSIONS,
                 "selection_invalid")
         sources.add(old)
         targets.add(new.casefold())
-    require(all(PurePosixPath(path).suffix == ".txt" for path in files),
+    require(all(PurePosixPath(path).suffix in dependencies.EXTENSIONS for path in files),
             "unsupported_dependency_format")
     return pairs
 
 
 def check_text(raw: bytes) -> None:
-    # Deliberately narrow standalone prose profile. No path, URL, markup,
-    # structured identifier syntax, controls, unknown encoding or truncation.
-    # This is not a detector of arbitrary semantic or external dependencies.
-    require(len(raw) <= TEXT_LIMIT and not raw.translate(None, TEXT_CHARS)
-            and re.search(rb"\.[^ \t\r\n]", raw) is None,
-            "unsupported_dependency_syntax")
+    dependencies.references("document.txt", raw)
 
 
 class Ruleset(ctypes.Structure):
@@ -154,6 +149,7 @@ def observe(stack: ExitStack, workspace: int, request: dict, *, initial: bool,
     current = recovery._tree(stack, root, live_rows, source=False)
     sizes = {row["relative_path"]: row["size"] for row in rows}
     identities = {}
+    references = {}
     for path in files:
         fd = current[projected.get(path, path)]
         entry = record["entries"][path]
@@ -166,11 +162,12 @@ def observe(stack: ExitStack, workspace: int, request: dict, *, initial: bool,
                 "restored_file_changed")
         require(not (initial or path not in moving) or revision == restored["output_revision"],
                 "restored_revision_changed")
-        check_text(raw)
+        references[path] = dependencies.references(path, raw)
         identities[path] = _stable(fd) if path in moving else revision
     binding = {"profile": PROFILE, "request": request, "principal": native.principal(),
                "directories": {name: native.identity(fd) for name, fd in handles.items()},
-               "files": identities}
+               "files": identities,
+               "dependency_digest": dependencies.preservation(references, pairs, set(dirs))}
     return binding, prefix, parents, parent
 
 

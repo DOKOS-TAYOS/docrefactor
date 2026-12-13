@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import local_prepared_copy as recovery
 import local_prepared_move as command
 import prepared_move_worker as move
+import prepared_dependencies as dependencies
 from docrefactor import local_namespace, plans
 from docrefactor.core import load_config
 from docrefactor.demo import initialize
@@ -43,6 +44,7 @@ class PreparedMoveTests(unittest.TestCase):
         proposal = plans.preview(self.cfg, [], **args)
         saved = plans.save(self.cfg, [], proposal["revision_digest"], confirmed=True, **args)
         self.revision = saved["revision_digest"]
+        self.saved_id = saved["id"]
         self.root = self.workspace / "prepared-recovery"
 
     def snapshot(self, root: Path) -> dict:
@@ -191,6 +193,51 @@ class PreparedMoveTests(unittest.TestCase):
                          "verified_rollback")
         self.assertEqual(self.snapshot(restored), before)
 
+    def _markdown_plan(self, *, preserve: bool) -> None:
+        (self.copy / "first.txt").write_text("Información técnica y revisión.\n", encoding="utf-8")
+        (self.copy / "nested/guide.md").write_text(
+            "# Guía\n\n- [Información](../first.txt)\n", encoding="utf-8")
+        self.scan = scan(self.cfg)["scan_id"]
+        key = source_id(self.cfg.roots[0])
+        old, new = (("nested/guide.md", "empty/guide.md") if preserve
+                    else ("first.txt", "nested/renamed.txt"))
+        args = {"expected_scope": self.cfg.scope_digest, "scan_id": self.scan,
+                "previous_id": self.saved_id, "manual_moves": [
+                    item_id(key, old) + "=" + new,
+                    item_id(key, "second.txt") + "=nested/second.txt"]}
+        proposal = plans.preview(self.cfg, [], **args)
+        saved = plans.save(self.cfg, [], proposal["revision_digest"], confirmed=True, **args)
+        self.revision = saved["revision_digest"]
+
+    def test_native_markdown_preserves_relative_reference_and_inverse(self) -> None:
+        self._markdown_plan(preserve=True)
+        request = self.prepare_native()
+        original = self.snapshot(self.copy)
+        restored = self.root / "restore"
+        before = self.snapshot(restored)
+        approval = command.run(request)["approval_digest"]
+        result = command.run(request, approval, confirmed=True)
+        self.assertEqual(result["status"], "verified_forward")
+        self.assertTrue(result["supported_reference_preservation_verified"])
+        guide = restored / "empty/guide.md"
+        self.assertEqual(guide.read_bytes(), before["nested/guide.md"][0])
+        self.assertTrue((guide.parent / "../first.txt").samefile(restored / "first.txt"))
+        rollback = command.rollback_request(self.workspace, approval)
+        choice = command.run(rollback)
+        self.assertEqual(command.run(rollback, choice["approval_digest"], confirmed=True)["status"],
+                         "verified_rollback")
+        self.assertEqual(self.snapshot(restored), before)
+        self.assertEqual(self.snapshot(self.copy), original)
+
+    def test_native_markdown_changed_reference_refused(self) -> None:
+        self._markdown_plan(preserve=False)
+        request = self.prepare_native()
+        before = self.snapshot(self.root / "restore")
+        with self.assertRaisesRegex(RuntimeError, "native_phase_unconfirmed"):
+            command.run(request)
+        self.assertFalse((self.root / move.JOURNAL).exists())
+        self.assertEqual(self.snapshot(self.root / "restore"), before)
+
     def test_native_changed_target_blocks_before_intent(self) -> None:
         request = self.prepare_native()
         preview = command.run(request)
@@ -202,6 +249,39 @@ class PreparedMoveTests(unittest.TestCase):
             command.run(request, preview["approval_digest"], confirmed=True)
         self.assertFalse((self.root / move.JOURNAL).exists())
         self.assertEqual(self.snapshot(restored), before)
+
+
+
+class DependencyGrammarTests(unittest.TestCase):
+    def test_utf8_and_markdown_subset(self) -> None:
+        self.assertEqual(dependencies.references("plain.txt", "Información útil. ¿Sí?\n".encode()), [])
+        self.assertEqual(dependencies.references("guide.md", "# Guía\n\n- [Documento](nested/a.txt)\n".encode()),
+                         ["nested/a.txt"])
+        for raw in (b"![Image](a.txt)", b"[Ref][id]", b"[id]: a.txt", b"    [Code](a.txt)",
+                    b"[X](https://example.test)", b"[X](a.txt#anchor)", b"[X](a%20b.txt)",
+                    b"[X](a.txt \"title\")", b"\\[X](a.txt)", b"<a href='a.txt'>X</a>",
+                    b"See a.txt", b"\xff", b"Text \xe2\x80\xae", b"---\n"):
+            with self.subTest(raw=raw), self.assertRaisesRegex(RuntimeError, "unsupported_dependency_syntax"):
+                dependencies.references("guide.md", raw)
+
+    def test_reference_identity_at_every_prefix(self) -> None:
+        files = {"a/guide.md": ["../target.txt"], "target.txt": [], "other.txt": []}
+        dirs = {".", "a", "b"}
+        moves = [["a/guide.md", "b/guide.md"], ["other.txt", "b/other.txt"]]
+        self.assertRegex(dependencies.preservation(files, moves, dirs), r"^[0-9a-f]{64}$")
+        with self.assertRaisesRegex(RuntimeError, "dependency_resolution_changed"):
+            dependencies.preservation(files, [["target.txt", "b/target.txt"]], dirs)
+        # Both endpoints moving could preserve the final relative link, but
+        # the intermediate state would be broken and therefore is refused.
+        together = {"a/guide.md": ["target.txt"], "a/target.txt": []}
+        with self.assertRaisesRegex(RuntimeError, "dependency_resolution_changed"):
+            dependencies.preservation(together, [["a/guide.md", "b/guide.md"],
+                                                  ["a/target.txt", "b/target.txt"]], dirs)
+        for link, reason in (("../../target.txt", "dependency_outside_scope"),
+                             ("missing/../target.txt", "dependency_unresolved"),
+                             ("../TARGET.txt", "dependency_unresolved")):
+            with self.subTest(link=link), self.assertRaisesRegex(RuntimeError, reason):
+                dependencies.preservation({"a/guide.md": [link], "target.txt": []}, [], dirs)
 
 
 if __name__ == "__main__":
