@@ -22,7 +22,8 @@ def checked_selection(selection: dict) -> dict:
     if type(selection) is not dict:
         raise AuditError("local_plan_selection_changed")
     result = bridge.selection_preview(selection.get("source_path"), selection.get("target_path"),
-                                      batch=selection.get("profile") == bridge.BATCH_PROFILE)
+                                      batch=selection.get("profile") == bridge.BATCH_PROFILE,
+                                      origin_plan_digest=selection.get("origin_plan_digest"))
     if result != selection:
         raise AuditError("local_plan_selection_changed")
     return result
@@ -52,6 +53,7 @@ def _link(config: Config, manifest: GeneratedManifest, selection: dict,
         config, manifest, source=selection["source_path"], target=selection["target_path"],
         selection_digest=selection["selection_digest"], revision_digest=revision,
         manifest_digest=manifest.digest, batch=selection.get("profile") == bridge.BATCH_PROFILE,
+        origin_plan_digest=selection.get("origin_plan_digest"),
     )
 
 
