@@ -1,6 +1,6 @@
 # Recorrido MVP-A: demo representativa y arranque local
 
-Estado: candidato de desarrollo, pendiente de CI y evaluación independiente. Solo datos ficticios y copias estáticas expresamente autorizadas. No se habilita ninguna operación sobre documentos originales.
+MVP-A cerrado técnicamente con #153; la evaluación consolidada del MVP distribuido sigue pendiente. Para una instalación offline desde el artefacto de prueba, sigue primero MVP_TRIAL_ES.md en lugar de instalar desde Internet. Solo datos ficticios y copias estáticas expresamente autorizadas. No se habilita ninguna operación sobre documentos originales.
 
 ## Arranque
 
