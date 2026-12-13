@@ -341,7 +341,8 @@ def graph_coverage(config: Config, *, root_index: int = 0,
             data = json.loads(evidence["payload_json"])
             partial_content += int(data["status"] != "completed")
             if data["reference_coverage"] not in {
-                "limited_inline_markdown", "limited_office_external_relationships"
+                "limited_inline_markdown", "limited_office_external_relationships",
+                "limited_pdf_remote_links"
             }:
                 counts["reference_not_evaluated"] += 1
             elif data["references_truncated"]:

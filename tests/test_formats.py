@@ -263,6 +263,36 @@ class FormatTests(unittest.TestCase):
             run_worker(b"not a pdf", "pdf")
 
     @unittest.skipUnless(sys.platform == "linux" and importlib.util.find_spec("pypdf"), "optional Linux PDF extra")
+    def test_pdf_remote_link_evidence_and_limits(self) -> None:
+        from docrefactor.isolated_pdf_worker import remote_link_fixture
+
+        (self.root / "linked.pdf").write_bytes(sample_pdf())
+        target_id = self.prepare("linked.pdf", sample_pdf())
+        raw = remote_link_fixture((
+            b"(linked.pdf)", b"(missing.pdf)", b"(../outside.pdf)",
+            b"(https://example.invalid/fictional-secret.pdf)",
+            b"(encoded%20name.pdf)", b"<< /F (unsupported.pdf) >>",
+        ))
+        item = self.prepare("owner.pdf", raw)
+        result = record(self.cfg, item, confirmed=True)["observation"]
+        self.assertEqual(result["reference_coverage"], "limited_pdf_remote_links")
+        self.assertEqual([edge["status"] for edge in result["references"]], [
+            "observed_target", "not_observed", "outside_scope",
+            "absolute_or_external_unresolved", "unsupported_reference_syntax",
+            "unsupported_reference_syntax"])
+        self.assertEqual(result["references"][0]["target_item_id"], target_id)
+        self.assertTrue(all(edge["line"] == 0 for edge in result["references"]))
+        self.assertNotIn("fictional-secret", json.dumps(result))
+        self.assertNotIn("missing.pdf", json.dumps(result))
+        self.assertFalse(result["references_truncated"])
+        self.assertEqual(dependencies(self.cfg, target_id)["items"][0]["source_item_id"], item)
+        self.assertFalse(graph_coverage(self.cfg)["complete_graph"])
+        self.assertEqual((self.root / "owner.pdf").read_bytes(), raw)
+        capped = run_worker(remote_link_fixture((b"(linked.pdf)",) * 129), "pdf")
+        self.assertEqual(len(capped["references"]), 128)
+        self.assertTrue(capped["references_truncated"])
+
+    @unittest.skipUnless(sys.platform == "linux" and importlib.util.find_spec("pypdf"), "optional Linux PDF extra")
     def test_encrypted_pdf_rejected(self) -> None:
         from pypdf import PdfWriter
 
