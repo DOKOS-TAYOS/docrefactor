@@ -2,7 +2,7 @@
 
 Only fixed synthetic parser initialization occurs before confinement.
 The syscall allowlist is identical to the text-only profile. No PDF,
-external relationships, archive extraction, or candidate library imports.
+relationship traversal, archive extraction, or candidate library imports.
 """
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ def synthetic_archives() -> tuple[tuple[str, bytes], ...]:
         entries = {
             "[Content_Types].xml": f'<Types xmlns="{CT}"><Override PartName="/{main}" ContentType="{mime}"/></Types>',
             main: "<root/>", text_part: text,
-            "_rels/.rels": f'<Relationships xmlns="{REL}"><Relationship Id="r1" TargetMode="External" Target="https://example.invalid"/></Relationships>',
+            "_rels/.rels": f'<Relationships xmlns="{REL}"><Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" TargetMode="External" Target="fixture.txt"/></Relationships>',
         }
         stream = io.BytesIO()
         with zipfile.ZipFile(stream, "w") as archive:
@@ -57,7 +57,8 @@ def warmup() -> tuple[tuple[str, bytes, dict[str, object]], ...]:
     for adapter, raw in synthetic_archives():
         result = analyze_format(raw, adapter)
         if ("error" in result or result["signals"]["credential_assignment"] != 1
-                or result["format_details"]["external_relationships"] != 1):
+                or result["format_details"]["external_relationships"] != 1
+                or result["references"] != [{"line": 0, "target": "fixture.txt"}]):
             raise AuditError("office_isolation_warmup_failed")
         fixtures.append((adapter, raw, result))
     return tuple(fixtures)

@@ -13,7 +13,7 @@ import sys
 import zipfile
 from xml.parsers import expat
 
-from .text_worker import MAX_BYTES, analyze_text
+from .text_worker import MAX_BYTES, MAX_LINKS, analyze_text
 
 MAX_PARTS = 256
 MAX_PART_BYTES = 2 * 1024**2
@@ -27,6 +27,11 @@ S = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 A = "http://schemas.openxmlformats.org/drawingml/2006/main"
 REL = "http://schemas.openxmlformats.org/package/2006/relationships"
 CT = "http://schemas.openxmlformats.org/package/2006/content-types"
+OFFICE_REL_TYPES = (
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/",
+    "http://purl.oclc.org/ooxml/officeDocument/relationships/",
+)
+XML_BASE = "http://www.w3.org/XML/1998/namespace|base"
 MAIN = {
     "docx": ("word/document.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"),
     "xlsx": ("xl/workbook.xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"),
@@ -43,7 +48,9 @@ class FormatError(Exception):
     """Fixed diagnostic category; never embed document text or paths."""
 
 
-def parse_xml(raw: bytes, adapter: str) -> tuple[str, int, set[tuple[str, str]]]:
+def parse_xml(raw: bytes, adapter: str, *,
+              references: list[dict[str, object]] | None = None
+              ) -> tuple[str, int, set[tuple[str, str]]]:
     """Stream recognized text/relationship metadata, rejecting all DTDs."""
     try:
         text = raw.decode("utf-8-sig", errors="strict")
@@ -59,6 +66,7 @@ def parse_xml(raw: bytes, adapter: str) -> tuple[str, int, set[tuple[str, str]]]
     fragments: list[str] = []
     external = 0
     types: set[tuple[str, str]] = set()
+    relationship_root = False
     allowed = {
         "docx": {W + "|t", W + "|delText", W + "|instrText", W + "|delInstrText"},
         "xlsx": {S + "|t", S + "|v", S + "|f"},
@@ -76,14 +84,33 @@ def parse_xml(raw: bytes, adapter: str) -> tuple[str, int, set[tuple[str, str]]]
         fragments.append(value)
 
     def start(name: str, attrs: dict[str, str]) -> None:
-        nonlocal depth, nodes, external
+        nonlocal depth, nodes, external, relationship_root
         depth += 1
+        if depth == 1:
+            relationship_root = name == REL + "|Relationships" and XML_BASE not in attrs
         nodes += 1
         if depth > MAX_XML_DEPTH or nodes > MAX_XML_NODES:
             raise FormatError("office_xml_structure_limit")
         stack.append(name in allowed)
         if name == REL + "|Relationship" and attrs.get("TargetMode", "").casefold() == "external":
             external += 1
+            # Only a declared external target in a conventional relationships
+            # part is an observation. Do not follow internal package links,
+            # execute relationship actions or infer use by a document element.
+            target = attrs.get("Target", "")
+            kind = attrs.get("Type", "")
+            if (references is not None and relationship_root and depth == 2
+                    and attrs.get("TargetMode") == "External"
+                    and XML_BASE not in attrs and attrs.get("Id")
+                    and any(kind.startswith(prefix) and len(kind) > len(prefix)
+                            for prefix in OFFICE_REL_TYPES)
+                    and len(references) <= MAX_LINKS):
+                # Empty/overlong targets remain unsupported rather than being
+                # truncated into a different path. The bounded placeholder
+                # can only resolve to unsupported_reference_syntax.
+                if not 1 <= len(target) <= 2048 or any(ord(ch) < 32 for ch in target):
+                    target = "?"
+                references.append({"line": 0, "target": target})
         if name == CT + "|Override":
             types.add((attrs.get("PartName", ""), attrs.get("ContentType", "")))
         if adapter == "docx" and name in {W + "|tab", W + "|br", W + "|cr"}:
@@ -160,6 +187,22 @@ def read_part(archive: zipfile.ZipFile, entry: zipfile.ZipInfo) -> bytes:
     return raw
 
 
+def relationship_part(name: str, entries: dict[str, zipfile.ZipInfo]) -> bool:
+    """Check the conventional OPC relationship-part name and owner existence."""
+    if name == "_rels/.rels":
+        return True
+    parent, separator, leaf = name.rpartition("/")
+    if not separator or not leaf.endswith(".rels") or leaf == ".rels":
+        return False
+    if parent == "_rels":
+        owner = leaf[:-5]
+    elif parent.endswith("/_rels"):
+        owner = parent[:-6] + "/" + leaf[:-5]
+    else:
+        return False
+    return owner in entries
+
+
 def office(raw: bytes, adapter: str) -> dict[str, object]:
     try:
         with zipfile.ZipFile(io.BytesIO(raw)) as archive:
@@ -178,13 +221,15 @@ def office(raw: bytes, adapter: str) -> dict[str, object]:
             seen = 0
             with_text = 0
             external = 0
+            references: list[dict[str, object]] = []
             inspected = {"[Content_Types].xml"}
             for name in sorted(entries):
                 selected = PARTS[adapter].fullmatch(name) is not None
                 if not selected and not name.endswith(".rels"):
                     continue
-                extracted, relationships, _ = parse_xml(read_part(archive, entries[name]),
-                                                         adapter if selected else "")
+                extracted, relationships, _ = parse_xml(
+                    read_part(archive, entries[name]), adapter if selected else "",
+                    references=references if relationship_part(name, entries) else None)
                 inspected.add(name)
                 external += relationships
                 if selected:
@@ -197,6 +242,10 @@ def office(raw: bytes, adapter: str) -> dict[str, object]:
             if not seen:
                 raise FormatError("office_no_supported_text_parts")
             result = analyze_text("\n".join(parts), False)
+            if "error" in result:
+                return result
+            result["references"] = references[:MAX_LINKS]
+            result["references_truncated"] = len(references) > MAX_LINKS
             result["format_details"] = {
                 "units_seen": seen, "units_with_text": with_text,
                 "external_relationships": external, "omitted_parts": len(entries) - len(inspected),
