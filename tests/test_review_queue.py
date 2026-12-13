@@ -43,6 +43,9 @@ class ReviewQueueTests(unittest.TestCase):
                 "read_or_ai_denied": 0, "not_observed": 3, "awaiting_review": 1,
                 "S2": 0, "S3": 0, "S4": 1,
             })
+            self.assertEqual(result["tag_summary"]["reviewed_documents"], 1)
+            self.assertEqual(result["tag_summary"]["documents_with_positive_tags"], 1)
+            self.assertEqual(result["tag_summary"]["counts"]["credentials"], {"present": 1, "suspected": 0})
             self.assertEqual(len(result["items"]), 1)
             self.assertEqual(result["items"][0]["review_id"], revised["review"]["review_id"])
             self.assertEqual(result["items"][0]["tags"], {"credentials": "present"})
@@ -56,6 +59,8 @@ class ReviewQueueTests(unittest.TestCase):
         record(self.cfg, self.first, confirmed=True)
         result = review_queue.query(self.cfg, filter_by="awaiting_review")
         self.assertEqual(result["matched_in_examined"], 2)
+        self.assertEqual(result["tag_summary"]["reviewed_documents"], 0)
+        self.assertEqual(result["tag_summary"]["counts"]["credentials"], {"present": 0, "suspected": 0})
         self.assertTrue(all(item["review_id"] is None and item["tags"] == {} for item in result["items"]))
 
     def test_bounds_and_stale_scan(self) -> None:
@@ -81,10 +86,14 @@ class ReviewQueueTests(unittest.TestCase):
                              'pattern="engineering/project-b/report.txt"\n', encoding="utf-8")
         self.cfg = load_config(self.path)
         scan(self.cfg)
-        record(self.cfg, self.second, confirmed=True)
+        denied = record(self.cfg, self.second, confirmed=True)
+        review(self.cfg, self.second, denied["evidence_digest"], "S4", confirmed=True,
+               tags={"credentials": "present"})
         with patch("docrefactor.review_queue._latest", wraps=review_queue._latest) as lookup:
             result = review_queue.query(self.cfg)
         self.assertEqual(result["counts"]["read_or_ai_denied"], 2)
+        self.assertEqual(result["tag_summary"]["counts"]["credentials"], {"present": 0, "suspected": 0})
+        self.assertEqual(result["tag_summary"]["reviewed_documents"], 0)
         self.assertEqual(result["examined_files"], 5)
         self.assertEqual(len(result["items"]), 3)
         self.assertNotIn(self.first, json.dumps(result))
@@ -137,3 +146,26 @@ class ReviewQueueTests(unittest.TestCase):
         result = review_queue.query(self.cfg, parent="engineering")
         self.assertGreater(result["counts"]["read_or_ai_denied"], 0)
         self.assertEqual(result["items"], [])
+
+    def test_tag_summary_scope_overlap_and_result_filters(self) -> None:
+        first = record(self.cfg, self.first, confirmed=True)
+        second = record(self.cfg, self.second, confirmed=True)
+        review(self.cfg, self.first, first["evidence_digest"], "S3", confirmed=True,
+               tags={"credentials": "suspected", "personal_data": "present"})
+        review(self.cfg, self.second, second["evidence_digest"], "S4", confirmed=True,
+               tags={"credentials": "present"})
+        with patch("docrefactor.evidence.extract_in_snapshot") as reader:
+            summary = review_queue.query(self.cfg, filter_by="S2", limit=1)["tag_summary"]
+            self.assertEqual(summary["scope"], "examined_permitted_files_before_result_filters")
+            self.assertEqual(summary["reviewed_documents"], 2)
+            self.assertEqual(summary["documents_with_positive_tags"], 2)
+            self.assertEqual(summary["counts"]["credentials"], {"present": 1, "suspected": 1})
+            self.assertEqual(summary["counts"]["personal_data"], {"present": 1, "suspected": 0})
+            self.assertEqual(set(summary["counts"]), review_queue.TAG_CODES)
+            self.assertEqual(summary, review_queue.query(self.cfg, tag="credentials", limit=1)["tag_summary"])
+            scoped = review_queue.query(self.cfg, parent="engineering/project-a")["tag_summary"]
+            self.assertEqual(scoped["reviewed_documents"], 1)
+            self.assertEqual(scoped["counts"]["credentials"], {"present": 0, "suspected": 1})
+            limited = review_queue.query(self.cfg, parent="engineering/project-a", file_limit=1)["tag_summary"]
+            self.assertEqual(limited["reviewed_documents"], 0)  # notes.md precedes report.txt
+            reader.assert_not_called()
