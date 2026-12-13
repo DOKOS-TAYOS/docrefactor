@@ -1009,3 +1009,14 @@ For the current operator sequence rather than historical examples, follow the [c
 ### Browser handoff for a saved manual draft
 
 A visible read-only handoff panel presents the last loaded or saved revision digest, operation kind and selected count, with the separate Linux terminal steps and explicit experimental limits. It clears on editing, preview, scope change or session reset. It is not a native eligibility check, approval, shell command generator or execution endpoint; recheck the current revision using the existing terminal workflow. The existing native closure is unchanged. See the [operator journey](docs/OPERATOR_GUIDE_ES.md#recorrido-m1-actual-auditoría-borrador-y-derivada-reversible).
+
+### Historical document review queue
+
+In Extraction batches, load the review queue and filter by unobserved, awaiting human review or S2/S3/S4. The list is based on the latest saved observation and its latest exact review; a new observation supersedes the previous review. Read/AI-denied files are counted without paths or evidence. No unlisted tag implies absence or clearance. The CLI also accepts the existing tag vocabulary and positive state:
+
+```sh
+docrefactor review-queue synthetic-demo/docrefactor.toml --filter awaiting_review
+docrefactor review-queue synthetic-demo/docrefactor.toml --filter S4 --tag credentials --tag-state present
+```
+
+The result examines at most 10,000 observed files in path order, returns up to 100 matches (use --file-limit and --limit to reduce bounds), distinguishes the examination and result limits, and reports historical partial coverage (exit 3). The authenticated GET /api/review-queue uses the same service (filter_by parameter). No source content read, state mutation, inference, clearance or removal permission. Results remain local; they contain permitted relative paths and human review findings. Narrow the filter for more specific results; this is not full-corpus search or an exhaustive review.

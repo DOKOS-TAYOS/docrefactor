@@ -211,6 +211,25 @@
         <p class="sub" data-t="graphCoverageHint">Counts describe a bounded historical observation, not a complete graph. Missing edges do not prove absence of dependencies.</p>
         <button id="graph-coverage-load" class="secondary" data-t="graphCoverageLoad">Load graph coverage</button>
         <p id="graph-coverage-result" class="sub" role="status"></p>
+        <h3 data-t="reviewQueueTitle">Document review queue</h3>
+        <p class="sub" data-t="reviewQueueHint"></p>
+        <div class="actions">
+          <label><span data-t="reviewQueueFilter">Review state</span>
+            <select id="review-queue-filter">
+              <option value="all" data-t="review_queue_all">All visible files</option>
+              <option value="not_observed" data-t="review_queue_not_observed">Not observed</option>
+              <option value="awaiting_review" data-t="review_queue_awaiting_review">Awaiting human review</option>
+              <option value="S2" data-t="label_S2">S2</option>
+              <option value="S3" data-t="label_S3">S3</option>
+              <option value="S4" data-t="label_S4">S4</option>
+            </select>
+          </label>
+          <button type="button" class="secondary" id="review-queue-load" data-t="reviewQueueLoad">Load review queue</button>
+        </div>
+        <p id="review-queue-summary" role="status" class="sub"></p>
+        <div class="table-wrap" id="review-queue-table" hidden>
+          <table><thead><tr><th data-t="reviewQueuePath">Document</th><th data-t="reviewQueueFilter">Review state</th><th data-t="reviewQueueCoverage">Observation</th><th data-t="orthogonalTags">Independent review tags</th></tr></thead><tbody id="review-queue-items"></tbody></table>
+        </div>
       </section>
       <section class="panel">
         <div class="heading"><h2 id="organization-title" tabindex="-1" data-t="organizationTitle">Organization context</h2>

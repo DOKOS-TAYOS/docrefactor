@@ -24,7 +24,7 @@ from .core import AuditError, Config, load_config
 from .startup import display_generated_token, startup_token
 from .duplicates import duplicates
 from .extraction import extract, extraction_capabilities
-from . import extraction_batch, taxonomy, plans
+from . import extraction_batch, taxonomy, plans, review_queue
 from .evidence import dependencies, get_evidence, record, review, review_history, review_capabilities, graph_coverage
 from .versions import candidates, compare_content, designate
 from .inventory import report, scan
@@ -484,6 +484,16 @@ def create_app(config_path: Path, token: str, port: int = 8765) -> ASGIApp:
                            limit: int = 10_000) -> dict[str, object]:
         sessions.authenticate(request)
         return graph_coverage(config(), root_index=root, scan_id=scan_id, limit=limit)
+
+    @app.get("/api/review-queue")
+    def historical_review_queue(request: Request, root: int = 0, scan_id: str | None = None,
+                                filter_by: str = "all", tag: str | None = None,
+                                tag_state: str | None = None, file_limit: int = review_queue.MAX_FILES,
+                                limit: int = review_queue.MAX_RESULTS) -> dict[str, object]:
+        sessions.authenticate(request)
+        return review_queue.query(config(), root_index=root, scan_id=scan_id,
+                                  filter_by=filter_by, tag=tag, tag_state=tag_state,
+                                  file_limit=file_limit, limit=limit)
 
     @app.post("/api/evidence/record")
     def record_evidence(body: EvidenceRequest, request: Request) -> dict[str, object]:

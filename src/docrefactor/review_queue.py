@@ -1,0 +1,102 @@
+"""Bounded local review queue over the latest historical inventory.
+
+Never opens source documents, infers labels, or grants clearance.
+"""
+from __future__ import annotations
+
+import json
+
+from .core import AuditError, Config
+from .evidence import LABELS, TAG_CODES, TAG_STATES, _latest, _latest_review, _latest_scan, _review_data
+from .inventory import select_scan, source_id
+from .storage import database
+
+MAX_FILES = 10_000
+MAX_RESULTS = 100
+FILTERS = frozenset({"all", "not_observed", "awaiting_review", *LABELS})
+
+
+def query(config: Config, *, root_index: int = 0, scan_id: str | None = None,
+          filter_by: str = "all", tag: str | None = None, tag_state: str | None = None,
+          file_limit: int = MAX_FILES, limit: int = MAX_RESULTS) -> dict[str, object]:
+    """Return bounded historical paths and exact latest review status only."""
+    if (type(root_index) is not int or not 0 <= root_index < len(config.roots)
+            or type(filter_by) is not str or filter_by not in FILTERS
+            or (tag is not None and (type(tag) is not str or tag not in TAG_CODES))
+            or (tag_state is not None and (tag is None or type(tag_state) is not str
+                                           or tag_state not in TAG_STATES))
+            or type(file_limit) is not int or not 1 <= file_limit <= MAX_FILES
+            or type(limit) is not int or not 1 <= limit <= MAX_RESULTS):
+        raise AuditError("invalid_review_queue_request")
+    source = source_id(config.roots[root_index])
+    counts = dict.fromkeys(("read_or_ai_denied", "not_observed", "awaiting_review",
+                            "S2", "S3", "S4"), 0)
+    items: list[dict[str, object]] = []
+    matched = partial_content = 0
+    with database(config.state, create=False, config=config) as db:
+        current = _latest_scan(db, config, scan_id)
+        snapshot = select_scan(db, config, current)
+        rows = db.execute(
+            "SELECT item_id,relative_path,size FROM entries WHERE scan_id=? AND source_id=? "
+            "AND kind='file' ORDER BY relative_path LIMIT ?",
+            (current, source, file_limit + 1),
+        ).fetchall()
+        for row in rows[:file_limit]:
+            path = row["relative_path"]
+            if (not config.allows("read", root_index, path, directory=False, size=row["size"])
+                    or any(rule.operation == "ai" and rule.matches(
+                        root_index, path, directory=False, size=row["size"])
+                        for rule in config.policies)):
+                counts["read_or_ai_denied"] += 1
+                continue
+            observed = _latest(db, current, source, row["item_id"])
+            observation_status = None
+            tags: dict[str, str] = {}
+            review_id = evidence_id = None
+            state = "not_observed"
+            if observed is not None:
+                evidence_id = observed["id"]
+                try:
+                    observation_status = json.loads(observed["payload_json"])["status"]
+                    if observation_status not in ("completed", "partial"):
+                        raise ValueError
+                    latest = _latest_review(db, evidence_id)
+                    state = "awaiting_review"
+                    if latest is not None:
+                        data = _review_data(latest)
+                        state = data["label"]
+                        if state not in LABELS:
+                            raise ValueError
+                        tags = data["tags"]
+                        review_id = data["review_id"]
+                except (KeyError, TypeError, ValueError) as exc:
+                    raise AuditError("invalid_review_queue_evidence") from exc
+                partial_content += int(observation_status == "partial")
+            counts[state] += 1
+            if filter_by != "all" and state != filter_by:
+                continue
+            if tag is not None and (tag not in tags or
+                                    (tag_state is not None and tags[tag] != tag_state)):
+                continue
+            matched += 1
+            if len(items) < limit:
+                items.append({
+                    "item_id": row["item_id"], "relative_path": path,
+                    "review_state": state, "observation_status": observation_status,
+                    "evidence_id": evidence_id, "review_id": review_id, "tags": tags,
+                })
+        return {
+            "status": "partial", "scope_digest": config.scope_digest,
+            "scan_id": current, "root_index": root_index,
+            "inventory_status": snapshot["status"], "filter": filter_by,
+            "tag": tag, "tag_state": tag_state, "counts": counts,
+            "examined_files": min(len(rows), file_limit), "file_limit": file_limit,
+            "examined_all_observed_files": len(rows) <= file_limit,
+            "matched_in_examined": matched, "result_limit": limit,
+            "result_limit_reached": matched > len(items), "items": items,
+            "partial_content_observations": partial_content,
+            "coverage": "latest_historical_observations_only",
+            "unlisted_tag_state": "unknown", "clearance_verified": False,
+            "source_contents_read": False, "state_modified": False,
+            "egress_authorized": False, "eligible_for_removal": False,
+        }
