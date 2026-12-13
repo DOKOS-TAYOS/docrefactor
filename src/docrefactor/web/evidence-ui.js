@@ -71,9 +71,13 @@ export function createEvidenceUI({$, t, make, metric, api, analysis, run, render
     $("extraction-coverage").textContent=t("unclassified")+" · "+t("referenceCoverage")+": "+t(data.reference_coverage)+(data.references_truncated?" · "+t("truncated"):"");
     renderFormatDetails("extraction-format-details",data);
     const rows=data.references.map(ref=>{
-      const row=document.createElement("tr");row.append(make("td",String(ref.line)),make("td",t(ref.status)),make("td",ref.target_item_id||"—"));return row;
+      const row=document.createElement("tr");row.append(make("td",ref.line===0?t("documentRelationship"):String(ref.line)),make("td",t(ref.status)),make("td",ref.target_item_id||"—"));return row;
     });
-    if(!rows.length){const row=document.createElement("tr"),td=make("td",t(data.reference_coverage==="not_evaluated"?"noReferenceCoverage":"noReferences"));td.colSpan=3;row.append(td);rows.push(row);}
+    if(!rows.length){
+      const key=data.reference_coverage==="not_evaluated"?"noReferenceCoverage":
+        data.reference_coverage==="limited_office_external_relationships"?"noOfficeRelationships":"noReferences";
+      const row=document.createElement("tr"),td=make("td",t(key));td.colSpan=3;row.append(td);rows.push(row);
+    }
     $("extraction-references").replaceChildren(...rows);
   }
   async function extractItem(item,snapshot,root,trigger){
@@ -284,7 +288,7 @@ export function createEvidenceUI({$, t, make, metric, api, analysis, run, render
     $("dependency-neighbor-inspector").hidden=false;
     $("dependency-neighbor-path").textContent=neighbor.path||t("dependencyPathUnavailable")+" · "+id;
     $("dependency-neighbor-lines").replaceChildren(...neighbor.refs.map(ref=>
-      make("li",t("line")+" "+String(ref.line)+" · "+t(ref.status)+
+      make("li",(ref.line===0?t("documentRelationship"):t("line")+" "+String(ref.line))+" · "+t(ref.status)+
         (ref.fragment_unverified?" · "+t("dependencyFragment"):""))));
   }
   function renderDependencies(){
@@ -292,7 +296,7 @@ export function createEvidenceUI({$, t, make, metric, api, analysis, run, render
     if(!dependencyContext||!dependencyData)return;
     $("dependencies-panel").hidden=false;$("dependencies-name").textContent=dependencyContext.item.relative_path;
     const rows=dependencyData.items.map(ref=>{
-      const row=document.createElement("tr");row.append(make("td",ref.source_item_id),make("td",String(ref.line)),make("td",t(ref.status)),make("td",ref.target_item_id||"—"));return row;
+      const row=document.createElement("tr");row.append(make("td",ref.source_item_id),make("td",ref.line===0?t("documentRelationship"):String(ref.line)),make("td",t(ref.status)),make("td",ref.target_item_id||"—"));return row;
     });
     if(!rows.length){const row=document.createElement("tr"),td=make("td",t("noEdges"));td.colSpan=4;row.append(td);rows.push(row);}
     $("dependencies-entries").replaceChildren(...rows);$("dependencies-more").hidden=!dependencyData.next_after;
