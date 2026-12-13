@@ -165,6 +165,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     queue_parser.add_argument("path", type=Path)
     queue_parser.add_argument("--root", type=int, default=0)
     queue_parser.add_argument("--scan-id")
+    queue_parser.add_argument("--parent", default=".", help="observed relative directory (default: source root)")
     queue_parser.add_argument("--filter", choices=sorted(review_queue.FILTERS), default="all")
     queue_parser.add_argument("--tag", choices=sorted(review_queue.TAG_CODES))
     queue_parser.add_argument("--tag-state", choices=sorted(review_queue.TAG_STATES))
@@ -589,6 +590,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 result = graph_coverage(config, root_index=args.root, scan_id=args.scan_id, limit=args.limit)
             elif args.command == "review-queue":
                 result = review_queue.query(config, root_index=args.root, scan_id=args.scan_id,
+                                            parent=args.parent,
                                             filter_by=args.filter, tag=args.tag, tag_state=args.tag_state,
                                             file_limit=args.file_limit, limit=args.limit)
             elif args.command == "extraction-batch-preview":
