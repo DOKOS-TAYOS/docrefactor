@@ -33,7 +33,21 @@ export function createBatchUI({$,t,make,api,analysis,run,renderJob,getScanId,get
     clearReviewQueue();
     updateControls(getOperation()!==null,getJob()?.state==="active");
   }
+  function renderTagSummary(){
+    const summary=queue?.tag_summary;
+    $("review-tag-summary-panel").hidden=!summary;
+    $("review-tag-summary-counts").textContent=summary?
+      t("reviewTagReviewed")+": "+summary.reviewed_documents+" · "+
+      t("reviewTagDocuments")+": "+summary.documents_with_positive_tags:"";
+    $("review-tag-summary-items").replaceChildren(...Object.entries(summary?.counts||{}).map(([code,counts])=>{
+      const row=document.createElement("tr"),name=make("th",t("tag_"+code));
+      name.scope="row";row.dataset.tagCode=code;
+      row.append(name,make("td",String(counts.suspected)),make("td",String(counts.present)));
+      return row;
+    }));
+  }
   function renderReviewQueue(){
+    renderTagSummary();
     $("review-queue-table").hidden=!queue;
     $("review-queue-summary").textContent=queue?
       t("reviewQueueFolder")+": "+queue.parent+" · "+

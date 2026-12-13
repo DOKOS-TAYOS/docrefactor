@@ -237,6 +237,14 @@
           <button type="button" class="secondary" id="review-queue-load" data-t="reviewQueueLoad">Load review queue</button>
         </div>
         <p id="review-queue-summary" role="status" class="sub"></p>
+        <div id="review-tag-summary-panel" hidden>
+          <details>
+            <summary data-t="reviewTagSummary">Positive findings by tag</summary>
+            <p class="sub" data-t="reviewTagSummaryHint">Counts describe permitted examined files before result filters and limits. Tags can overlap; zero means no recorded finding, not absence of risk.</p>
+            <p class="sub" id="review-tag-summary-counts" role="status"></p>
+            <div class="table-wrap"><table><thead><tr><th scope="col" data-t="reviewQueueTag">Positive review tag</th><th scope="col" data-t="tag_suspected">Suspected</th><th scope="col" data-t="tag_present">Present</th></tr></thead><tbody id="review-tag-summary-items"></tbody></table></div>
+          </details>
+        </div>
         <div class="table-wrap" id="review-queue-table" hidden>
           <table><thead><tr><th data-t="reviewQueuePath">Document</th><th data-t="reviewQueueFilter">Review state</th><th data-t="reviewQueueCoverage">Observation</th><th data-t="orthogonalTags">Independent review tags</th><th data-t="analysisAction">Analysis</th></tr></thead><tbody id="review-queue-items"></tbody></table>
         </div>

@@ -47,6 +47,8 @@ def query(config: Config, *, root_index: int = 0, scan_id: str | None = None,
     counts = dict.fromkeys(("read_or_ai_denied", "not_observed", "awaiting_review",
                             "S2", "S3", "S4"), 0)
     items: list[dict[str, object]] = []
+    tag_counts = {code: dict.fromkeys(sorted(TAG_STATES), 0) for code in sorted(TAG_CODES)}
+    tagged_documents = 0
     matched = partial_content = 0
     with database(config.state, create=False, config=config) as db:
         current = _latest_scan(db, config, scan_id)
@@ -102,6 +104,10 @@ def query(config: Config, *, root_index: int = 0, scan_id: str | None = None,
                     raise AuditError("invalid_review_queue_evidence") from exc
                 partial_content += int(observation_status == "partial")
             counts[state] += 1
+            # Aggregate permitted latest human findings before result filters and caps.
+            tagged_documents += int(bool(tags))
+            for code, finding in tags.items():
+                tag_counts[code][finding] += 1
             if filter_by != "all" and state != filter_by:
                 continue
             if tag is not None and (tag not in tags or
@@ -119,6 +125,12 @@ def query(config: Config, *, root_index: int = 0, scan_id: str | None = None,
             "scan_id": current, "root_index": root_index, "parent": parent,
             "inventory_status": snapshot["status"], "filter": filter_by,
             "tag": tag, "tag_state": tag_state, "counts": counts,
+            "tag_summary": {
+                "scope": "examined_permitted_files_before_result_filters",
+                "reviewed_documents": sum(counts[label] for label in LABELS),
+                "documents_with_positive_tags": tagged_documents,
+                "counts": tag_counts,
+            },
             "examined_files": min(len(rows), file_limit), "file_limit": file_limit,
             "examined_all_observed_files": len(rows) <= file_limit,
             "matched_in_examined": matched, "result_limit": limit,
