@@ -174,8 +174,8 @@ async function refresh(){
   }catch(error){
     if(epoch!==sessionEpoch||scope!==scopeEpoch)return;
     lastReport=null;scanId=null;viewEpoch++;$("more").hidden=true;clearEvidence();
-    renderEfficiency(null);$("metrics").replaceChildren(make("p",t("noScan")));$("entries").replaceChildren();
-    $("coverage").textContent="";$("issues").textContent="";setInventoryLoading(false);msg(error.message);
+    renderEfficiency(null);$("metrics").replaceChildren(translated("p","noScan"));$("entries").replaceChildren();
+    $("coverage").textContent="";$("issues").textContent="";setInventoryLoading(false);msg(error.message==="no_scan_for_current_scope"?"":error.message);
   }
 }
 async function setup(){
@@ -349,8 +349,8 @@ function metricDescription(item){
   if(item.kind==="directory"){
     if(!summary)return {text:t("treeUnknownTotals"),title:t("treeUnknownTotals")};
     const lower=summary.complete?"":"≥",bytesLower=summary.bytes_complete?"":"≥";
-    const text=lower+summary.directories.toLocaleString(lang)+" "+t("treeDirs")+" · "+
-      lower+summary.files.toLocaleString(lang)+" "+t("treeFiles")+" · "+
+    const text=lower+summary.directories.toLocaleString(lang)+" "+t(summary.directories===1?"treeDir":"treeDirs")+" · "+
+      lower+summary.files.toLocaleString(lang)+" "+t(summary.files===1?"treeFile":"treeFiles")+" · "+
       bytesLower+sizeLabel(summary.logical_bytes)+" · "+t("treeDepth")+" "+lower+summary.max_depth;
     return {text,title:text+" · "+bytesLower+BigInt(summary.logical_bytes).toLocaleString(lang)+" B · "+t(summary.complete&&summary.bytes_complete?"treeRecordedTotals":"treeBoundedTotals")};
   }

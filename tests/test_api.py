@@ -102,6 +102,24 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.request("/api/session", "POST", {"token": self.token},
                                       origin="https://evil.example")[0], 403)
 
+    def test_report_before_first_scan_distinguishes_missing_state(self) -> None:
+        self.login()
+        state = self.workspace / ".docrefactor"
+        self.assertFalse(state.exists())
+        status, _, body = self.request("/api/report")
+        self.assertEqual(status, 409)
+        self.assertEqual(json.loads(body), {"error": "no_scan_for_current_scope"})
+        self.assertFalse(state.exists())
+        # An existing state directory with an absent DB is not a fresh setup.
+        state.mkdir(mode=0o700)
+        status, _, body = self.request("/api/report")
+        self.assertEqual(status, 409)
+        self.assertEqual(json.loads(body), {"error": "operation_failed"})
+        self.assertEqual(self.request("/api/scan", "POST", {})[0], 200)
+        status, _, body = self.request("/api/report")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["status"], "completed")
+
     def test_login_scan_tree_and_logout(self) -> None:
         self.login()
         self.assertEqual(self.request("/api/scan", "POST", {}, csrf=False)[0], 403)

@@ -320,7 +320,14 @@ def create_app(config_path: Path, token: str, port: int = 8765) -> ASGIApp:
     @app.get("/api/report")
     def get_report(request: Request) -> dict[str, object]:
         sessions.authenticate(request)
-        return report(config())
+        current = config()
+        try:
+            current.state.lstat()
+        except FileNotFoundError:
+            if current.managed_revision:
+                raise AuditError("stale_policy_revision")
+            raise AuditError("no_scan_for_current_scope")
+        return report(current)
 
     @app.get("/api/scoped-report")
     def inventory_scoped_report(request: Request, root: int = 0, scan_id: str | None = None,
