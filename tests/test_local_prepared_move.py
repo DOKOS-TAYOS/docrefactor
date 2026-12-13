@@ -469,6 +469,8 @@ class PreparedMoveTests(unittest.TestCase):
         self.assertEqual(observed["file_count"], 18)
         self.assertEqual(observed["moved_count"], 2)
         self.assertEqual(observed["unchanged_count"], 16)
+        self.assertEqual(observed["omitted_count"], 0)
+        self.assertEqual(observed["deleted_count"], 0)
         self.assertFalse(observed["source_reverified"])
         self.assertEqual({row["source"]: row["destination"] for row in observed["files"]},
                          {path: dict(pairs).get(path, path) for path in original})
@@ -478,8 +480,13 @@ class PreparedMoveTests(unittest.TestCase):
             self.assertEqual(after[row["destination"]], before[row["source"]])
         self.assertEqual(self.snapshot(self.copy), original)
         self.assertEqual(self.snapshot(self.root / "backup"), backup)
-        with self.assertRaises(RuntimeError):
+        # The authenticated receipt reader rejects a wrong anchor with
+        # ValueError, which the report CLI already handles as blocked.
+        with self.assertRaisesRegex(ValueError, "^backup_anchor_mismatch$"):
             mvp_report.inspect(self.workspace, "0" * 64)
+        self.assertEqual(self.snapshot(self.root / "restore"), after)
+        self.assertEqual(self.snapshot(self.copy), original)
+        self.assertEqual(self.snapshot(self.root / "backup"), backup)
         rollback = command.rollback_request(self.workspace, approval)
         choice = command.run(rollback)
         self.assertEqual(command.run(rollback, choice["approval_digest"], confirmed=True)["status"],
@@ -487,7 +494,7 @@ class PreparedMoveTests(unittest.TestCase):
         self.assertEqual(self.snapshot(self.root / "restore"), before)
         self.assertEqual(self.snapshot(self.copy), original)
         self.assertEqual(self.snapshot(self.root / "backup"), backup)
-        with self.assertRaises(RuntimeError):
+        with self.assertRaisesRegex(RuntimeError, "^prepared_move_forward_completion_unconfirmed$"):
             mvp_report.inspect(self.workspace, approval)
 
     def test_native_markdown_changed_reference_refused(self) -> None:
