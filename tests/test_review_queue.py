@@ -93,3 +93,47 @@ class ReviewQueueTests(unittest.TestCase):
         self.assertNotIn("engineering/project-b/report.txt", json.dumps(result))
         self.assertNotIn(self.first, [call.args[-1] for call in lookup.call_args_list])
         self.assertNotIn(self.second, [call.args[-1] for call in lookup.call_args_list])
+
+    def test_literal_subtree_limits_and_invalid_parents(self) -> None:
+        for directory in ("later_%", "later_%/nested", "later_X", "later_%_sibling"):
+            (self.cfg.roots[0] / directory).mkdir(exist_ok=True)
+        for relative in ("later_%/a.txt", "later_%/nested/b.txt",
+                         "later_X/c.txt", "later_%_sibling/d.txt"):
+            (self.cfg.roots[0] / relative).write_text("fictional", encoding="utf-8")
+        scan(self.cfg)
+        result = review_queue.query(self.cfg, parent="later_%", file_limit=2, limit=1)
+        self.assertEqual(result["parent"], "later_%")
+        self.assertEqual(result["examined_files"], 2)
+        self.assertTrue(result["examined_all_observed_files"])
+        self.assertTrue(result["result_limit_reached"])
+        self.assertEqual(result["matched_in_examined"], 2)
+        self.assertEqual(result["items"][0]["relative_path"], "later_%/a.txt")
+        nested = review_queue.query(self.cfg, parent="later_%/nested")
+        self.assertEqual([item["relative_path"] for item in nested["items"]],
+                         ["later_%/nested/b.txt"])
+        self.assertEqual(review_queue.query(self.cfg, parent="empty")["items"], [])
+        for parent in ("missing", "later_%/a.txt"):
+            with self.subTest(parent=parent), self.assertRaisesRegex(
+                    AuditError, "unknown_review_queue_directory"):
+                review_queue.query(self.cfg, parent=parent)
+        for parent in ("", "../later_%", "/later_%", "later_%/", "./later_%", True):
+            with self.subTest(parent=parent), self.assertRaisesRegex(
+                    AuditError, "invalid_relative_path"):
+                review_queue.query(self.cfg, parent=parent)
+
+    def test_restricted_directory_refuses_without_lookup(self) -> None:
+        self.path.write_text(CONFIG + '\n[[deny]]\noperation="read"\nkind="exact"\n'
+                             'pattern="engineering/project-a"\n'
+                             '[[deny]]\noperation="ai"\nkind="exact"\n'
+                             'pattern="engineering/project-b"\n', encoding="utf-8")
+        self.cfg = load_config(self.path)
+        scan(self.cfg)
+        with patch("docrefactor.review_queue._latest") as lookup:
+            for parent in ("engineering/project-a", "engineering/project-b", "missing"):
+                with self.subTest(parent=parent), self.assertRaisesRegex(
+                        AuditError, "unknown_review_queue_directory"):
+                    review_queue.query(self.cfg, parent=parent)
+            lookup.assert_not_called()
+        result = review_queue.query(self.cfg, parent="engineering")
+        self.assertGreater(result["counts"]["read_or_ai_denied"], 0)
+        self.assertEqual(result["items"], [])
