@@ -1,6 +1,10 @@
 # Product acceptance review: revision 3.07
 
-## Current product gap review (roadmap 3.07)
+## Restricted pilot decision (roadmap 4.1)
+
+Accepted with reservations on 2026-12-13 by the maintainer after the supplied agent-operated Windows 7/7 evaluation of `bf18db97547315f428d411c921b180614550a8f6`. [Closure evidence and reservations](DEVELOPMENT_STATUS.md#restricted-pilot-acceptance-2026-12-13). The restricted pilot is closed; the full product requirements below remain open wherever not independently demonstrated. The optional Linux reversible extension was not evaluated in that session. No production release or new authority.
+
+## Historical product gap review (roadmap 3.07)
 
 Baseline `04e035ce2cadeee55cc0295d6e47174b5333811f`, #140 exact head adae9efffc2f28a4a31cc73e0e0c7b553fc5d06b: CI 13/13, independent non-root WSL 28/28 with no failures/skips, identical integrated tree. Main CI 49124473469 subsequently passed 13/13. Later #143–149 integrated historical review, folder/positive filters, direct evidence access and positive-findings aggregates; #149 installed journey and 100k scale verified on both platforms (CI 49141541374 13/13, distribution 49141541392 2/2), integrated at 09ad610e8a6bc871caea9ec6977be1ca64802bc2. This replaces the historical summary below for current assessment, not PRODUCT_SPECIFICATION. This is a requirements/evidence review, not an exhaustive audit. No percentage is inferred.
 
