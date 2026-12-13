@@ -56,8 +56,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         command_parser = sub.add_parser(command)
         command_parser.add_argument("path", type=Path)
         if command == "demo":
-            command_parser.add_argument("--representative", action="store_true",
-                                        help="create the larger fictional MVP demonstration")
+            profile = command_parser.add_mutually_exclusive_group()
+            profile.add_argument("--representative", action="store_true",
+                                 help="create the fictional MVP planning demonstration")
+            profile.add_argument("--representative-restricted", action="store_true",
+                                 help="create the separate partial-inventory refusal demonstration")
     hybrid = sub.add_parser("hybrid-rehearsal", help="fictional, offline consent and budget demonstration")
     hybrid.add_argument("--budget-units", type=int, default=0)
     hybrid.add_argument("--consent-digest")
@@ -418,8 +421,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             serve(args.path, args.port, generate_token=args.generate_token)
             return 0
         if args.command in {"init", "demo"}:
+            restricted = getattr(args, "representative_restricted", False)
             result = initialize(args.path, synthetic=args.command == "demo",
-                                representative=getattr(args, "representative", False))
+                                representative=getattr(args, "representative", False) or restricted,
+                                restricted=restricted)
         elif args.command == "hybrid-rehearsal":
             result = hybrid_gateway.rehearsal(args.budget_units, args.consent_digest, confirmed=args.confirm)
         elif args.command == "local-rehearsal":

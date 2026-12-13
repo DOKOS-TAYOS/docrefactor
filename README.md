@@ -28,12 +28,13 @@ reviewed checkout). From a trusted local parent directory, run:
 docrefactor serve-demo fictional-mvp
 ```
 
-This creates a new 20-file fictional workspace and starts the existing authenticated
+This creates a new 19-file fictional workspace and starts the existing authenticated
 loopback server with a fresh terminal-only token. It refuses an existing
 destination; it does not scan automatically or discover other folders. Open the
-printed local URL, sign in, and explicitly run a scan. The deliberately denied
-`.secret` file makes coverage partial. Search is by recorded relative path/name,
-not full text. See [the MVP walkthrough](docs/MVP_START_ES.md). The original
+printed local URL, sign in, and explicitly run a scan. The separate
+`docrefactor demo fictional-restricted --representative-restricted` profile
+adds a deliberately denied file and demonstrates partial-inventory plan refusal.
+Search is by recorded relative path/name, not full text. See [the MVP walkthrough](docs/MVP_START_ES.md). The original
 five-file pilot demo and verifier remain unchanged.
 
 Python 3.11 or 3.12 on Windows or Linux (CI targets; see status for actual evidence). From a checkout:

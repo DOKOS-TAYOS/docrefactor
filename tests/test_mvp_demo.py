@@ -7,7 +7,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from docrefactor.core import load_config
+from docrefactor.core import AuditError, load_config
+from docrefactor import plans, placement, taxonomy
 from docrefactor.demo import initialize
 from docrefactor.duplicates import duplicates
 from docrefactor.inventory import scan
@@ -34,9 +35,9 @@ class RepresentativeDemoTests(unittest.TestCase):
             root = workspace / "copy"
             manifest = json.loads((workspace / "manifest.json").read_text(encoding="utf-8"))
             self.assertEqual(manifest["profile"], "representative-v1")
-            self.assertEqual(len(manifest["files"]), 20)
-            self.assertEqual(len(manifest["directories"]), 9)
-            self.assertEqual(manifest["expected_scan_denied"], ["restricted/example.secret"])
+            self.assertEqual(len(manifest["files"]), 19)
+            self.assertEqual(len(manifest["directories"]), 8)
+            self.assertEqual(manifest["expected_scan_denied"], [])
             self.assertEqual(manifest["unsupported_content"], ["operations/opaque.bin"])
             self.assertEqual(manifest["example_current_version"], "engineering/project-a/design_v1.txt")
             self.assertLess((root / "engineering/project-a/design_v1.txt").stat().st_mtime_ns,
@@ -58,13 +59,35 @@ class RepresentativeDemoTests(unittest.TestCase):
             config = load_config(workspace / "docrefactor.toml")
             report = scan(config)
             self.assertEqual(report["counts"]["file"], 19)
-            self.assertEqual(report["counts"]["directory"], 9)
-            self.assertEqual(report["status"], "partial")
-            self.assertTrue(report["issues"])
+            self.assertEqual(report["counts"]["directory"], 8)
+            self.assertEqual(report["status"], "completed")
+            self.assertEqual(report["issues"], {})
             hits = page(config, 0, term="notes.md")
             self.assertEqual({row["relative_path"] for row in hits["items"]},
                              {"engineering/project-a/notes.md", "engineering/project-b/notes.md"})
             self.assertEqual(page(config, 0, term="example.secret")["items"], [])
+            rules = [".md=records"]
+            revision = taxonomy.preview_revision(config, rules, [])
+            approved = taxonomy.approve_revision(config, rules, [], revision["approval_digest"], confirmed=True)
+            binding = {"expected_scope": config.scope_digest, "scan_id": report["scan_id"],
+                       "revision_id": approved["revision"]["id"]}
+            draft = plans.preview(config, ["records=empty"], **binding)
+            collision = [item for item in draft["placement"]["candidates"]
+                         if "candidate_target_collision" in item["blockers"]]
+            self.assertEqual({item["source_path"] for item in collision},
+                             {"engineering/project-a/notes.md", "engineering/project-b/notes.md"})
+            item = next(item for item in collision if item["source_path"].startswith("engineering/project-b/"))
+            binding["renames"] = [item["item_id"] + "=notes-project-b.md"]
+            revised = plans.preview(config, ["records=empty"], **binding)
+            self.assertNotIn("candidate_target_collision", revised["validation"]["blocker_counts"])
+            saved = plans.save(config, ["records=empty"], revised["revision_digest"], confirmed=True, **binding)
+            self.assertTrue(saved["plan_persisted"])
+            self.assertFalse(saved["execution_authorized"])
+            paired = plans.tree(config, saved["revision_digest"], parent="empty")
+            self.assertEqual(paired["before"], [])
+            self.assertEqual({row["relative_path"] for row in paired["after"]},
+                             {"empty/notes.md", "empty/notes-project-b.md", "empty/links.md",
+                              "empty/index.md", "empty/checklist.md"})
             equality = duplicates(config, confirm_read=True)
             self.assertEqual(
                 [{item["path"] for item in group["items"]} for group in equality["groups"]],
@@ -74,3 +97,26 @@ class RepresentativeDemoTests(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 initialize(workspace, synthetic=True, representative=True)
             self.assertEqual(fingerprint(), before)
+
+    def test_restricted_fixture_refuses_even_manual_plan(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            workspace = Path(temp).resolve() / "fictional-restricted"
+            initialize(workspace, synthetic=True, representative=True, restricted=True)
+            manifest = json.loads((workspace / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["profile"], "representative-restricted-v1")
+            self.assertEqual(len(manifest["files"]), 20)
+            self.assertEqual(len(manifest["directories"]), 9)
+            self.assertEqual(manifest["expected_scan_denied"], ["restricted/example.secret"])
+            config = load_config(workspace / "docrefactor.toml")
+            report = scan(config)
+            self.assertEqual(report["counts"]["file"], 19)
+            self.assertEqual(report["status"], "partial")
+            self.assertTrue(report["issues"])
+            self.assertEqual(page(config, 0, term="example.secret")["items"], [])
+            item = page(config, 0, term="notes.md")["items"][0]["item_id"]
+            moves = [item + "=empty/notes.md"]
+            preview = placement.manual_preview(config, moves, expected_scope=config.scope_digest)
+            self.assertEqual(preview["reason"], "partial_inventory")
+            self.assertEqual(preview["candidates"], [])
+            with self.assertRaisesRegex(AuditError, "placement_preview_abstained"):
+                plans.preview(config, [], expected_scope=config.scope_digest, manual_moves=moves)

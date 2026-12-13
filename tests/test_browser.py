@@ -67,22 +67,23 @@ class BrowserDiagnosticTests(unittest.TestCase):
 @unittest.skipIf(sync_playwright is None, "optional browser test dependencies not installed")
 class BrowserTests(unittest.TestCase):
     @contextmanager
-    def browser_case(self, *, active=True, two_roots=False, dismiss_confirmations=False, setup_mode=False, issue_fixture=False, map_fixture=False, dependency_fixture=False, manual_plan=False, retirement_plan=False, duplicate_plan=False, version_designated=False):
+    def browser_case(self, *, active=True, two_roots=False, dismiss_confirmations=False, setup_mode=False, issue_fixture=False, map_fixture=False, dependency_fixture=False, manual_plan=False, retirement_plan=False, duplicate_plan=False, version_designated=False, representative=False):
         with tempfile.TemporaryDirectory() as temp:
             workspace = Path(temp).resolve() / "workspace"
-            initialize(workspace, synthetic=True)
-            from test_formats import sample_docx
-
-            (workspace / "copy" / "sample.docx").write_bytes(sample_docx())
-            folder = workspace / "copy/administration"
-            (folder / "version-test_v1.txt").write_text("original approved")
-            (folder / "version-test_v2.txt").write_text("longer later draft version")
-            os.utime(folder / "version-test_v1.txt", ns=(1_700_000_000_000_000_000,) * 2)
-            os.utime(folder / "version-test_v2.txt", ns=(1_800_000_000_000_000_000,) * 2)
+            initialize(workspace, synthetic=True, representative=representative)
             malicious_name = "<img src=x onerror=alert(1)>.txt"
-            # Windows forbids angle brackets in filenames; preserve the POSIX XSS witness.
-            if os.name != "nt":
-                (workspace / "copy" / malicious_name).write_text("fictional")
+            if not representative:
+                from test_formats import sample_docx
+
+                (workspace / "copy" / "sample.docx").write_bytes(sample_docx())
+                folder = workspace / "copy/administration"
+                (folder / "version-test_v1.txt").write_text("original approved")
+                (folder / "version-test_v2.txt").write_text("longer later draft version")
+                os.utime(folder / "version-test_v1.txt", ns=(1_700_000_000_000_000_000,) * 2)
+                os.utime(folder / "version-test_v2.txt", ns=(1_800_000_000_000_000_000,) * 2)
+                # Windows forbids angle brackets in filenames; preserve the POSIX XSS witness.
+                if os.name != "nt":
+                    (workspace / "copy" / malicious_name).write_text("fictional")
             config_path = workspace / "docrefactor.toml"
             if two_roots or setup_mode:
                 second = workspace / "second"
@@ -109,7 +110,7 @@ pattern=".secret"
                 for index in range(205):
                     (folder / f"document-{index:03d}.txt").write_text("fictional map entry", encoding="utf-8")
             config = load_config(config_path)
-            if setup_mode:
+            if setup_mode or representative:
                 pass
             elif active:
                 job = start_job(config)
@@ -673,6 +674,51 @@ pattern=".secret"
                         page.locator("#workspace-nav [data-jump='policies-title']").focus()
                         expect(page.locator("#workspace-nav [data-jump='policies-title']")).to_be_focused()
             self.assertEqual(dialogs, [])
+            self.assertEqual(outside, [])
+
+    def test_representative_first_scan_and_collision_review(self) -> None:
+        with self.browser_case(active=False, representative=True) as (page, token, dialogs, outside, _):
+            self.login(page, token, focused=True)
+            page.locator("#scan").click()
+            expect(page.locator("#metrics")).to_contain_text("19")
+            expect(page.locator("#scan")).to_be_enabled()
+            page.locator("#term").fill("notes.md")
+            page.locator("#term").press("Enter")
+            expect(page.locator("#entries tr")).to_have_count(2)
+            expect(page.locator("#entries")).to_contain_text("engineering/project-a/notes.md")
+            expect(page.locator("#entries")).to_contain_text("engineering/project-b/notes.md")
+            expect(page.locator("#inventory-loading")).to_be_hidden()
+            page.locator("#lang").select_option("es")
+            expect(page.locator("#coverage")).to_contain_text("(contenido)")
+            page.locator("#lang").select_option("en")
+            page.locator("#workspace-nav [data-jump='taxonomy-title']").click()
+            expect(page.locator("#taxonomy-panel")).to_be_visible()
+            page.locator("#rule-extension").fill("md")
+            page.locator("#rule-category").fill("records")
+            page.locator("#rule-add").click()
+            page.locator("#taxonomy-preview").click()
+            page.locator("#taxonomy-approve").click()
+            page.locator("#taxonomy-to-plan").click()
+            page.locator("#target-category").select_option("records")
+            page.locator("#target-folder").select_option("empty")
+            page.locator("#target-add").click()
+            page.locator("#plan-preview").click()
+            comparison = page.locator("#plan-comparison")
+            expect(comparison).to_contain_text("empty/notes.md")
+            rename = comparison.get_by_role("textbox", name="Optional new filename engineering/project-b/notes.md")
+            rename.fill("notes-project-b.md")
+            expect(page.locator("#plan-save")).to_be_disabled()
+            page.locator("#plan-preview").click()
+            expect(comparison).to_contain_text("empty/notes-project-b.md")
+            page.locator("#plan-save").click()
+            expect(page.locator("#plan-status")).to_have_text("Saved blocked draft")
+            page.locator("#plan-tree-open").click()
+            proposed = page.locator("#plan-tree-after")
+            proposed.get_by_role("button", name="empty", exact=True).click()
+            expect(proposed.get_by_role("button", name="notes.md", exact=True)).to_be_visible()
+            expect(proposed.get_by_role("button", name="notes-project-b.md", exact=True)).to_be_visible()
+            page.locator("#logout").click()
+            expect(page.locator("#workspace")).to_be_hidden()
             self.assertEqual(outside, [])
 
     def test_inventory_locale_switch_preserves_loaded_rows(self) -> None:

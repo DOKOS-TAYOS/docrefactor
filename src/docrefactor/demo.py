@@ -42,6 +42,9 @@ REPRESENTATIVE_FIXTURE = {
     "operations/checklist.md": "# Fictional operational checklist\n",
     "operations/report.txt": "Distinct fictional operations report\n",
     "operations/opaque.bin": "Fictional unsupported format\n",
+}
+RESTRICTED_FIXTURE = {
+    **REPRESENTATIVE_FIXTURE,
     "restricted/example.secret": "Fictional restricted placeholder\n",
 }
 REPRESENTATIVE_DENY = """
@@ -53,20 +56,23 @@ pattern = ".secret"
 
 
 def initialize(path: Path, *, synthetic: bool = False,
-               representative: bool = False) -> dict[str, object]:
+               representative: bool = False, restricted: bool = False) -> dict[str, object]:
     if representative and not synthetic:
         raise ValueError("representative_demo_requires_synthetic")
+    if restricted and not representative:
+        raise ValueError("restricted_demo_requires_representative")
     path = path.absolute()
     plain_directory(path.parent)
     path.mkdir(mode=0o700, exist_ok=False)
     (path / "docrefactor.toml").write_text(
-        CONFIG + (REPRESENTATIVE_DENY if representative else ""), encoding="utf-8",
+        CONFIG + (REPRESENTATIVE_DENY if restricted else ""), encoding="utf-8",
     )
     root = path / "copy"
     root.mkdir()
     if synthetic:
         directories = {"."}
-        fixture = REPRESENTATIVE_FIXTURE if representative else FIXTURE
+        fixture = (RESTRICTED_FIXTURE if restricted else
+                   REPRESENTATIVE_FIXTURE if representative else FIXTURE)
         for relative, content in fixture.items():
             target = root / relative
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -96,8 +102,8 @@ def initialize(path: Path, *, synthetic: bool = False,
             ):
                 os.utime(root / relative, (seconds, seconds))
             manifest.update({
-                "profile": "representative-v1",
-                "expected_scan_denied": ["restricted/example.secret"],
+                "profile": "representative-restricted-v1" if restricted else "representative-v1",
+                "expected_scan_denied": ["restricted/example.secret"] if restricted else [],
                 "unsupported_content": ["operations/opaque.bin"],
                 "example_current_version": "engineering/project-a/design_v1.txt",
                 "example_reference_source": "engineering/project-a/links.md",
