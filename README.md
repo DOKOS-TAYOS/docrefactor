@@ -902,4 +902,22 @@ python scripts/local_generated_recovery.py --plan-source fictional.txt --plan-ta
 
 Preview and confirm its own scenario digest. The same command with `--interrupt-at forward` instead confirms a distinct fault scenario: SIGKILL after the first rename before parent flush, then independent prefix observation and inverse-only reconciliation. Normal batch success is `verified_generated_batch_inverse`; partial rollback success is `verified_generated_batch_rollback` and does not claim full batch movement. The two profiles share the same exact recovery prerequisite. Only exact initial, first-moved and both-moved states are admitted; reverse-order rollback preserves the offline source and anchored backup. No product approval, real-source operations or power-loss guarantee. Independent WSL2 validation of PR #126 confirmed the normal batch and first-rename interruption, plus 42 focused tests on the exact commit.
 
-The fixed batch additionally supports `--interrupt-at intent` (before the first move), `forward-last` (after the second forward rename), `inverse` (after the first reverse rename), and `inverse-last` (after the final reverse rename). Preview and confirm each separately. All interruption runs return only their selected fault evidence; the intent case claims no movement, the first forward fault does not claim a full batch, and partial-prefix rollback is reported for the first forward or first reverse interruption. The last-step options are batch-only. Native validation of these additional fault points is pending. Name-state controls reject ambiguous and out-of-order states; no persistent product recovery service is provided.
+The fixed batch additionally supports `--interrupt-at intent` (before the first move), `forward-last` (after the second forward rename), `inverse` (after the first reverse rename), and `inverse-last` (after the final reverse rename). Preview and confirm each separately. All interruption runs return only their selected fault evidence; the intent case claims no movement, the first forward fault does not claim a full batch, and partial-prefix rollback is reported for the first forward or first reverse interruption. The last-step options are batch-only. Independent WSL validation of PR #127 confirmed that the native batch matrix and the existing native single-operation tests executed and passed. Name-state controls reject ambiguous and out-of-order states; no persistent product recovery service is provided.
+
+### Rehearse a user-saved manual plan (local Linux checkout)
+
+Create a **new fictional practice workspace**, then use the existing editor:
+
+```bash
+python scripts/local_saved_plan_rehearsal.py --prepare ./practice-plan
+python -m docrefactor scan ./practice-plan/docrefactor.toml
+python -m docrefactor serve ./practice-plan/docrefactor.toml
+```
+
+Use the ordinary manual plan editor to select one file and an existing destination, for example `fictional.txt -> nested/operator-choice.txt`. Save the exact draft. Obtain the current `revision_digest` using `python -m docrefactor plan-current ./practice-plan/docrefactor.toml`, then preview:
+
+```bash
+python scripts/local_saved_plan_rehearsal.py --config ./practice-plan/docrefactor.toml --revision-digest REVISION
+```
+
+Repeat with the returned `approval_digest` as `--approval-digest` and `--confirm`. The rehearsal reads the current saved historical draft, not original file contents. Only one supported manual move/rename with unchanged extension and original directory closure is admitted. No exclusions, archival decisions, nonfixture inventory or stale draft. An independent native controller constructs its own fictional copy, binds the original draft digest to its internal recovery plan, and verifies backup, movement and inverse. It never receives the user workspace, source path or bytes. The original workspace is unchanged by the rehearsal, and the original draft remains blocked. `verified_saved_plan_rehearsal` is a synthetic rehearsal result, not a product execution approval or proof of original source recovery. This checkout-only integration requires the existing Linux namespace/trace prerequisites; current native validation is pending.

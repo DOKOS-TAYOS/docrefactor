@@ -50,11 +50,17 @@ def _observed_prefix(moves: list[list[str]], parents: list[tuple[int, int]]) -> 
 def _observe(stack: ExitStack, workspace: int, anchor: str) -> tuple[dict, int, list[tuple[int, int]]]:
     selected = recovery._LOCAL_PLAN.get()
     _require(recovery._LOCAL_MOVE.get() and selected is not None
-             and selected[0]["source_path"] == OLD and selected[0]["target_path"] == NEW
              and selected[1] is not None, "profile_required")
-    moves = selected[0].get("moves", [[OLD, NEW]])
-    _require(moves in ([[OLD, NEW]], [[OLD, NEW], ["empty.txt", "nested/empty.txt"]]),
-             "selection_changed")
+    from local_generated_plan import checked_selection
+
+    selection = checked_selection(selected[0])
+    old, new = selection["source_path"], selection["target_path"]
+    moves = selection.get("moves", [[old, new]])
+    if selection.get("origin_plan_digest") is not None:
+        _require(len(moves) == 1 and recovery._LOCAL_INTERRUPT.get() is None, "selection_changed")
+    else:
+        _require(moves in ([[OLD, NEW]], [[OLD, NEW], ["empty.txt", "nested/empty.txt"]]),
+                 "selection_changed")
     _require(set(os.listdir(workspace)) in (
         {"source-offline", "planning", "backup", "restore"},
         {"source-offline", "planning", "backup", "restore", INTENT},
@@ -128,7 +134,8 @@ def _observe(stack: ExitStack, workspace: int, anchor: str) -> tuple[dict, int, 
         "manifest": manifest.digest, "backup": anchor, "restore": expected_record,
         "restore_record_revision": source_revision_digest(os.fstat(record)),
         "plan_revision": selected[1], "selection": selected[0]["selection_digest"],
-        "source": OLD, "target": NEW, "directories": directory_ids, "files": revisions,
+        "source": selection["source_path"], "target": selection["target_path"],
+        "directories": directory_ids, "files": revisions,
     }
     if len(moves) > 1:
         binding.update(profile="fixed-local-restored-copy-batch-v1", moves=moves)
@@ -190,7 +197,7 @@ def operate(workspace: int, anchor: str, approval: str, *, inverse: bool,
               inverse == (interrupt in {"inverse", "inverse-last"})), "interrupt_invalid")
     with ExitStack() as stack:
         binding, prefix, parents = _observe(stack, workspace, anchor)
-        moves = binding.get("moves", [[OLD, NEW]])
+        moves = binding.get("moves", [[binding["source"], binding["target"]]])
         _require(len(moves) == 2 or interrupt not in {"forward-last", "inverse-last"},
                  "batch_interrupt_invalid")
         _require(inverse or prefix == 0, "forward_replay_refused")

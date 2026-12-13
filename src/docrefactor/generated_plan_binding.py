@@ -8,6 +8,8 @@ The distinct generated-only developer recovery worker consumes the link; no prod
 from __future__ import annotations
 
 import hashlib
+import re
+import sqlite3
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 
@@ -43,7 +45,8 @@ def _require(condition: bool, code: str) -> None:
         raise AuditError(code)
 
 
-def selection_preview(source: str, target: str, *, batch: bool = False) -> dict:
+def selection_preview(source: str, target: str, *, batch: bool = False,
+                      origin_plan_digest: str | None = None) -> dict:
     """Pure fixed-fixture selection; neither a saved draft nor an approval."""
     files = _fixture()
     directories = _directories(files) - {"."}
@@ -67,7 +70,69 @@ def selection_preview(source: str, target: str, *, batch: bool = False) -> dict:
              "source_writes": False, "native_identity_verified": False}
     if batch:
         value["moves"] = [list(pair) for pair in BATCH_MOVES]
+    if origin_plan_digest is not None:
+        _require(not batch and type(origin_plan_digest) is str
+                 and re.fullmatch(r"[0-9a-f]{64}", origin_plan_digest) is not None,
+                 "invalid_origin_plan_digest")
+        # The recovery profile restores exactly the original directory closure;
+        # moving the last file out of a directory is not admitted in this slice.
+        projected = {path: raw for path, raw in files.items() if path != source}
+        projected[target] = files[source]
+        _require(_directories(projected) == _directories(files),
+                 "local_generated_directory_closure_changed")
+        value["origin_plan_digest"] = origin_plan_digest
     return {**value, "selection_digest": digest(value)}
+
+
+def _require_fixture_inventory(db: sqlite3.Connection, saved: dict, source_key: str, files: dict[str, bytes]) -> None:
+    directories = _directories(files)
+    rows = db.execute(
+        "SELECT relative_path,size,kind,nlink FROM entries WHERE scan_id=? AND source_id=? "
+        "ORDER BY relative_path LIMIT ?",
+        (saved["scan_id"], source_key, len(files) + len(directories) + 1),
+    ).fetchall()
+    _require({row["relative_path"] for row in rows if row["kind"] == "directory"} == directories
+             and [(row["relative_path"], row["size"], row["kind"], row["nlink"])
+                  for row in rows if row["kind"] != "directory"]
+             == [(path, len(raw), "file", 1) for path, raw in sorted(files.items())],
+             "local_plan_fixture_changed")
+
+
+def saved_plan_selection(config: Config, revision_digest: str) -> dict:
+    """Read an actual user-saved draft for a fictional rehearsal, not its bytes.
+
+    The native controller never receives this config, database, or source root.
+    A matching historical tree is not evidence that the actual source is fictional.
+    """
+    _require(len(config.roots) == 1, "local_plan_scope_changed")
+    files = _fixture()
+    source_key = source_id(config.roots[0])
+    with database(config.state, create=False, config=config) as db:
+        saved = plans._require_current(db, config, source_key, 0, revision_digest)
+        data = saved["placement"]
+        selected = plans._selected(saved)
+        _require(saved["scope_digest"] == config.scope_digest
+                 and saved["root_index"] == 0 and saved["taxonomy_revision_id"] is None
+                 and saved["plan_persisted"] is True
+                 and all(saved[key] is False for key in
+                         ("plan_approved", "execution_authorized", "source_writes", "egress_authorized"))
+                 and saved["model_calls"] == 0 and data["planning_mode"] == "manual"
+                 and not saved["excluded_item_ids"]
+                 and "duplicate_retirement" not in saved and "version_retirement" not in saved
+                 and saved["validation"]["actionable_count"] == 0
+                 and len(selected) == len(data["candidates"]) == 1, "local_manual_plan_required")
+        candidate = selected[0]
+        old, new = candidate["source_path"], candidate["target_path"]
+        selection_preview(old, new)
+        _require(candidate["status"] == "blocked"
+                 and set(candidate["blockers"]) == set(placement.BASE_BLOCKERS)
+                 and candidate["size_bytes"] == str(len(files[old])), "local_plan_selection_changed")
+        _require_fixture_inventory(db, saved, source_key, files)
+        origin = digest({"profile": "saved-generated-plan-rehearsal-v1",
+                         "scope": saved["scope_digest"], "scan": saved["scan_id"],
+                         "revision": revision_digest, "context": saved["context_digest"],
+                         "item": candidate["item_id"], "observed_revision": candidate["observed_revision_digest"]})
+        return selection_preview(old, new, origin_plan_digest=origin)
 
 
 @dataclass(frozen=True, repr=False)
@@ -81,19 +146,20 @@ class PlanRecoveryBinding:
     original_manifest_digest: str
     manifest: GeneratedManifest
     binding_digest: str
+    origin_plan_digest: str | None = None
 
 
 def bind_current_manual_plan(config: Config, manifest: GeneratedManifest, *,
                              source: str, target: str, selection_digest: str,
                              revision_digest: str, manifest_digest: str,
-                             batch: bool = False) -> PlanRecoveryBinding:
+                             batch: bool = False, origin_plan_digest: str | None = None) -> PlanRecoveryBinding:
     """Reconstruct one exact current saved draft and link the recovery manifest.
 
     The native manifest is an input to this integrity bridge, not evidence that
     its source identity was actually observed. A subsequent controller must
     independently verify the native source, backup, restore and operation.
     """
-    selection = selection_preview(source, target, batch=batch)
+    selection = selection_preview(source, target, batch=batch, origin_plan_digest=origin_plan_digest)
     moves = BATCH_MOVES if batch else ((source, target),)
     _require(selection_digest == selection["selection_digest"], "local_selection_changed")
     _require(check_manifest_binding(manifest, manifest_digest), "local_manifest_changed")
@@ -131,20 +197,8 @@ def bind_current_manual_plan(config: Config, manifest: GeneratedManifest, *,
                      and candidate["size_bytes"] == str(len(files[old])),
                      "local_plan_selection_changed")
         candidate = by_path[source, target]
-        # Confirm the complete historical file inventory of the fixed fixture
-        # in the same DB snapshot. No live filesystem or byte reads here.
-        directories = _directories(files)
-        rows = db.execute(
-            "SELECT relative_path,size,kind,nlink FROM entries WHERE scan_id=? AND source_id=? "
-            "ORDER BY relative_path LIMIT ?",
-            (saved["scan_id"], source_key, len(files) + len(directories) + 1),
-        ).fetchall()
-        _require({row["relative_path"] for row in rows if row["kind"] == "directory"}
-                 == directories and
-                 [(row["relative_path"], row["size"], row["kind"], row["nlink"])
-                  for row in rows if row["kind"] != "directory"]
-                 == [(path, len(raw), "file", 1) for path, raw in sorted(files.items())],
-                 "local_plan_fixture_changed")
+        # Reuse the exact bounded historical inventory check.
+        _require_fixture_inventory(db, saved, source_key, files)
         fields = {"profile": PROFILE, "selection_digest": selection_digest,
                   "scope_digest": saved["scope_digest"], "scan_id": saved["scan_id"],
                   "revision_digest": revision_digest, "item_id": candidate["item_id"],
@@ -161,7 +215,8 @@ def bind_current_manual_plan(config: Config, manifest: GeneratedManifest, *,
         bound = build_manifest(manifest.entries, {**bindings, "predecessor": link})
         return PlanRecoveryBinding(selection_digest, saved["scope_digest"], saved["scan_id"],
                                    revision_digest, candidate["item_id"],
-                                   candidate["observed_revision_digest"], manifest_digest, bound, link)
+                                   candidate["observed_revision_digest"], manifest_digest, bound, link,
+                                   origin_plan_digest)
 
 
 def recheck_binding(config: Config, binding: PlanRecoveryBinding, *,
@@ -178,7 +233,8 @@ def recheck_binding(config: Config, binding: PlanRecoveryBinding, *,
         rebuilt = bind_current_manual_plan(
             config, original, source=source, target=target,
             selection_digest=binding.selection_digest, revision_digest=binding.revision_digest,
-            manifest_digest=binding.original_manifest_digest, batch=batch)
+            manifest_digest=binding.original_manifest_digest, batch=batch,
+            origin_plan_digest=binding.origin_plan_digest)
         return rebuilt == binding
     except (AuditError, ValueError, TypeError, AttributeError):
         return False

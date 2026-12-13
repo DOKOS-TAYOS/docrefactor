@@ -75,7 +75,8 @@ BATCH_INTERRUPT_POINTS = ("intent", "forward", "forward-last", "inverse", "inver
 MOVE_CODE_FILES = PLAN_CODE_FILES + ("scripts/local_generated_move.py",)
 
 
-def _selection(source: str | None, target: str | None, *, batch: bool = False) -> dict | None:
+def _selection(source: str | None, target: str | None, *, batch: bool = False,
+               origin_plan_digest: str | None = None) -> dict | None:
     if source is None and target is None:
         return None
     require(source is not None and target is not None, "local_plan_selection_required")
@@ -83,7 +84,7 @@ def _selection(source: str | None, target: str | None, *, batch: bool = False) -
     from docrefactor.generated_plan_binding import selection_preview
 
     try:
-        return selection_preview(source, target, batch=batch)
+        return selection_preview(source, target, batch=batch, origin_plan_digest=origin_plan_digest)
     except AuditError as exc:
         raise RuntimeError("local_plan_selection_invalid") from exc
 
@@ -171,12 +172,16 @@ def _stage_code(root: Path, expected_digest: str,
 
 
 def preview(*, source: str | None = None, target: str | None = None, move: bool = False,
-            interrupt: str | None = None, batch: bool = False) -> dict:
+            interrupt: str | None = None, batch: bool = False,
+            origin_plan_digest: str | None = None) -> dict:
     require(type(batch) is bool and (not batch or
             (move and (interrupt is None or interrupt in BATCH_INTERRUPT_POINTS))),
             "local_batch_selection_invalid")
-    selection = _selection(source, target, batch=batch)
-    require(type(move) is bool and (not move or (source, target) ==
+    require(origin_plan_digest is None or
+            (move is True and not batch and interrupt is None and source is not None and target is not None),
+            "local_origin_plan_invalid")
+    selection = _selection(source, target, batch=batch, origin_plan_digest=origin_plan_digest)
+    require(type(move) is bool and (not move or origin_plan_digest is not None or (source, target) ==
             ("fictional.txt", "nested/fictional.txt")), "local_move_selection_invalid")
     require(interrupt is None or (move and interrupt in
             (BATCH_INTERRUPT_POINTS if batch else INTERRUPT_POINTS)),
@@ -307,7 +312,8 @@ def _controller(root: Path, binding: dict, expected_digest: str) -> None:
     move = binding.get("move_profile", False)
     interrupt = binding.get("interrupt_at")
     batch = selection is not None and "moves" in selection
-    scenario = preview(move=move, interrupt=interrupt, batch=batch, **({"source": selection["source_path"], "target": selection["target_path"]}
+    scenario = preview(move=move, interrupt=interrupt, batch=batch,
+                       origin_plan_digest=selection.get("origin_plan_digest") if selection else None, **({"source": selection["source_path"], "target": selection["target_path"]}
                                     if selection is not None else {}))
     require(scenario.get("selection") == selection and "plan_revision" not in binding,
             "local_plan_scenario_changed")
@@ -430,8 +436,10 @@ def _child(root: str, binding: str, expected_digest: str) -> None:
 
 def execute(expected_digest: str, *, confirmed: bool = False,
             source: str | None = None, target: str | None = None, move: bool = False,
-            interrupt: str | None = None, batch: bool = False) -> dict:
-    result = preview(source=source, target=target, move=move, interrupt=interrupt, batch=batch)
+            interrupt: str | None = None, batch: bool = False,
+            origin_plan_digest: str | None = None) -> dict:
+    result = preview(source=source, target=target, move=move, interrupt=interrupt, batch=batch,
+                     origin_plan_digest=origin_plan_digest)
     selection = result.get("selection")
     code_files = _code_files(selection, move)
     require(confirmed is True and expected_digest == result["scenario_digest"],

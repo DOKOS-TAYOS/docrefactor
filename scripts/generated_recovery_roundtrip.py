@@ -1216,7 +1216,10 @@ def local_main(binding: dict) -> int:
             require("moves" not in selection or move, "local_batch_selection_invalid")
             require("moves" in selection or interrupt not in {"forward-last", "inverse-last"},
                     "local_batch_selection_invalid")
-            require(not move or (selection["source_path"], selection["target_path"]) ==
+            origin = selection.get("origin_plan_digest")
+            require(origin is None or (move and "moves" not in selection and interrupt is None),
+                    "local_origin_plan_invalid")
+            require(not move or origin is not None or (selection["source_path"], selection["target_path"]) ==
                     ("fictional.txt", "nested/fictional.txt"), "local_move_selection_invalid")
         root = Path(binding["root"])
         info = root.lstat()
