@@ -6,7 +6,7 @@ Accepted with reservations on 2026-12-13 by the maintainer after the supplied ag
 
 ## MVP delivery boundary (roadmap 5.0)
 
-The maintainer approved a three-block MVP on 2026-12-13: guided local usability/stability, effective reorganization into a new verified destination without changing originals, and distribution/independent acceptance. See [active plan](DEVELOPMENT_PLAN.md). FR-01–22 remain full-product targets, not all MVP exit gates. New destination execution remains unimplemented/unaccepted as an MVP workflow; existing bounded Linux engineering acceptance is not generalized. Preserve native isolation, explicit approval, privacy, dependency and recovery gates. No release or real-data authorization.
+The maintainer approved a three-block MVP on 2026-12-13: guided local usability/stability, effective reorganization into a new verified destination without changing originals, and distribution/independent acceptance. See [active plan](DEVELOPMENT_PLAN.md). FR-01–22 remain full-product targets, not all MVP exit gates. MVP-A technically closed at 6c0c42170208cb3510a41ff44b8c77738aa6eea6; see [closure evidence](DEVELOPMENT_STATUS.md#mvp-a-technical-closure-and-mvp-b-materialization-increment-2026-12-13). MVP-B begins with the existing bounded Linux derivative mechanism, a separate compatible synthetic profile and a full-prefix verified local report candidate. The new operator journey is not yet accepted and earlier native acceptance is not generalized. Preserve native isolation, explicit approval, privacy, dependency and recovery gates. No release or real-data authorization.
 
 ## Historical product gap review (roadmap 3.07)
 
