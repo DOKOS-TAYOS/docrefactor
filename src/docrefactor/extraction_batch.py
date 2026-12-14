@@ -54,6 +54,73 @@ def _current(db: sqlite3.Connection, config: Config, scan_id: str) -> sqlite3.Ro
     return snapshot
 
 
+
+MAX_READINESS_FILES = 10_000
+
+
+def _admission_reason(config: Config, root_index: int, row: sqlite3.Row) -> str | None:
+    """Historical metadata eligibility shared with exact batch preview."""
+    if not config.allows("read", root_index, row["relative_path"],
+                         directory=row["kind"] == "directory", size=row["size"]):
+        return "read_restricted"
+    if row["kind"] != "file" or row["nlink"] != 1 or row["inode"] == "0":
+        return "unsupported_extraction_item"
+    adapter = ADAPTERS.get(PurePosixPath(row["relative_path"]).suffix.casefold())
+    if adapter is None:
+        return "unsupported_extraction_format"
+    if (rejection := isolation_rejection(config, adapter)) is not None:
+        return rejection
+    if adapter == "pdf" and (availability := pdf_availability()) != "available":
+        return availability
+    if type(row["size"]) is not int or not 0 <= row["size"] <= MAX_BYTES:
+        return "file_size_limit"
+    return None
+
+
+def readiness(config: Config, *, root_index: int = 0, scan_id: str | None = None,
+              limit: int = MAX_READINESS_FILES) -> dict[str, object]:
+    """Count candidates and blockers without reading or revealing file contents."""
+    if (type(root_index) is not int or not 0 <= root_index < len(config.roots)
+            or type(limit) is not int or not 1 <= limit <= MAX_READINESS_FILES
+            or (scan_id is not None and not _valid_uuid(scan_id))):
+        raise AuditError("invalid_extraction_readiness_request")
+    counts = dict.fromkeys(("candidate", "blocked", "read_denied"), 0)
+    by_format: dict[str, dict[str, int]] = {}
+    reasons: dict[str, int] = {}
+    with database(config.state, create=False, config=config) as db:
+        current = scan_id if scan_id is not None else select_scan(db, config)["id"]
+        snapshot = _current(db, config, current)
+        rows = db.execute(
+            "SELECT kind,relative_path,size,nlink,inode FROM entries "
+            "WHERE scan_id=? AND source_id=? AND kind='file' ORDER BY relative_path LIMIT ?",
+            (current, source_id(config.roots[root_index]), limit + 1),
+        ).fetchall()
+        for row in rows[:limit]:
+            reason = _admission_reason(config, root_index, row)
+            if reason == "read_restricted":
+                counts["read_denied"] += 1
+                continue  # Do not expose even the format of a denied file.
+            adapter = ADAPTERS.get(PurePosixPath(row["relative_path"]).suffix.casefold(), "other")
+            category = "candidate" if reason is None else "blocked"
+            counts[category] += 1
+            group = by_format.setdefault(adapter, {"candidate": 0, "blocked": 0})
+            group[category] += 1
+            if reason is not None:
+                reasons[reason] = reasons.get(reason, 0) + 1
+        all_observed = len(rows) <= limit
+        return {
+            "status": "observed" if all_observed and snapshot["status"] == "completed" else "partial",
+            "scan_id": current, "scope_digest": config.scope_digest, "root_index": root_index,
+            "inventory_status": snapshot["status"], "examined_files": min(len(rows), limit),
+            "file_limit": limit, "examined_all_observed_files": all_observed,
+            "counts": counts, "by_format": dict(sorted(by_format.items())),
+            "blocked_by_reason": dict(sorted(reasons.items())),
+            "coverage": "historical_metadata_only", "read_permission_verified": False,
+            "source_contents_read": False, "state_modified": False, "source_modified": False,
+            "egress_authorized": False, "eligible_for_removal": False,
+        }
+
+
 def _preview(db: sqlite3.Connection, config: Config, scan_id: str,
              root_index: int, selected: tuple[str, ...]) -> dict[str, object]:
     snapshot = _current(db, config, scan_id)
@@ -67,21 +134,7 @@ def _preview(db: sqlite3.Connection, config: Config, scan_id: str,
         ).fetchone()
         if row is None:
             raise AuditError("unknown_item_for_current_scope")
-        reason = None
-        adapter = ADAPTERS.get(PurePosixPath(row["relative_path"]).suffix.casefold())
-        if not config.allows("read", root_index, row["relative_path"],
-                             directory=row["kind"] == "directory", size=row["size"]):
-            reason = "read_restricted"
-        elif row["kind"] != "file" or row["nlink"] != 1 or row["inode"] == "0":
-            reason = "unsupported_extraction_item"
-        elif adapter is None:
-            reason = "unsupported_extraction_format"
-        elif (rejection := isolation_rejection(config, adapter)) is not None:
-            reason = rejection
-        elif adapter == "pdf" and pdf_availability() != "available":
-            reason = pdf_availability()
-        elif type(row["size"]) is not int or not 0 <= row["size"] <= MAX_BYTES:
-            reason = "file_size_limit"
+        reason = _admission_reason(config, root_index, row)
         if reason is None:
             total += row["size"]
         # Never disclose a denied path, size, metadata or format in this view.

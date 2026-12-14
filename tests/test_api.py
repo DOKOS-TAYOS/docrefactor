@@ -1026,6 +1026,7 @@ class ApiTests(unittest.TestCase):
         base = "/api/extraction-batches"
         self.assertEqual(self.request(base)[0], 401)
         self.assertEqual(self.request("/api/graph-coverage")[0], 401)
+        self.assertEqual(self.request("/api/extraction-readiness")[0], 401)
         self.login()
         self.assertEqual(self.request("/api/scan", "POST", {})[0], 200)
         report = json.loads(self.request("/api/report")[2])
@@ -1055,6 +1056,14 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.request(route + "/step", "POST",
                          {"confirmed": True, "expected_ordinal": 0})[0], 409)
         self.assertEqual(json.loads(self.request(route)[2])["counts"]["pending"], 1)
+        code, _, raw = self.request("/api/extraction-readiness?limit=1")
+        self.assertEqual(code, 200, raw)
+        readiness = json.loads(raw)
+        self.assertEqual(readiness["scan_id"], report["scan_id"])
+        self.assertEqual(readiness["examined_files"], 1)
+        self.assertEqual(sum(readiness["counts"].values()), 1)
+        self.assertFalse(readiness["source_contents_read"])
+        self.assertEqual(self.request("/api/extraction-readiness?limit=0")[0], 409)
         coverage = json.loads(self.request("/api/graph-coverage")[2])
         self.assertEqual(coverage["counts"]["reference_not_evaluated"], 1)
         self.assertFalse(coverage["absence_proven"])
