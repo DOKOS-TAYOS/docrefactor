@@ -12,7 +12,7 @@ The supplied post-MVP Windows exploratory review of integrated `350fb43` found n
 
 ## Next-version development (roadmap 6.0)
 
-The maintainer agreed to start the 0.2.0 development program on 2026-12-14. See the [active plan](DEVELOPMENT_PLAN.md). A1 addresses historical extraction readiness (FR-09/21) without changing read authority, parser coverage, or the accepted execution profile. Validation is pending; see [increment evidence](DEVELOPMENT_STATUS.md#v020-a1-extraction-readiness-2026-12-14). FR-10/12–14 local model and conversational quality/authorization, FR-16–17 larger reversible execution and FR-20/22 distribution qualification remain gated. No full-product, real-data, release or live-inference acceptance inferred.
+The maintainer agreed to start the 0.2.0 development program on 2026-12-14. See the [active plan](DEVELOPMENT_PLAN.md). A1 addresses historical extraction readiness (FR-09/21) without changing read authority, parser coverage, or the accepted execution profile. A1 integrated in #157 at fd3e34b after 19/19 exact-head jobs; main CI/research passed. A2 addresses guided selection and previous batch rejection accounting, with a 55-case installed mixed-format synthetic journey; see [increment evidence](DEVELOPMENT_STATUS.md#v020-a2-guided-mixed-format-batches-2026-12-14). Candidate validation and independent installed operator acceptance remain distinct. FR-10/12–14 local model and conversational quality/authorization, FR-16–17 larger reversible execution and FR-20/22 distribution qualification remain gated. No full-product, real-data, release or live-inference acceptance inferred.
 
 ## Historical product gap review (roadmap 3.07)
 

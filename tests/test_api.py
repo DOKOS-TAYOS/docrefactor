@@ -197,6 +197,10 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(status, 200, body)
         result = json.loads(body)
         self.assertEqual(result["parent"], "literal_%")
+        candidates = json.loads(self.request(url + "&filter_by=extraction_candidate&scan_id=" + scan_id)[2])
+        self.assertEqual(candidates["unobserved_extraction"]["candidate"], 1)
+        self.assertEqual(candidates["items"][0]["extraction_readiness"]["candidate"], True)
+        self.assertFalse(candidates["items"][0]["extraction_readiness"]["previously_rejected"])
         self.assertEqual([item["relative_path"] for item in result["items"]],
                          ["literal_%/deep/a.txt"])
         self.assertFalse(result["source_contents_read"])

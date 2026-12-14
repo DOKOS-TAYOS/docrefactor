@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 
 from .core import AuditError, Config
+from .extraction_batch import _admission_reason
 from .evidence import LABELS, TAG_CODES, TAG_STATES, _latest, _latest_review, _latest_scan, _review_data
 from .inventory import select_scan, source_id
 from .query import _validate_relative
@@ -14,7 +15,7 @@ from .storage import database
 
 MAX_FILES = 10_000
 MAX_RESULTS = 100
-FILTERS = frozenset({"all", "not_observed", "awaiting_review", *LABELS})
+FILTERS = frozenset({"all", "not_observed", "extraction_candidate", "awaiting_review", *LABELS})
 
 
 def _allowed(config: Config, root_index: int, path: str, *, directory: bool,
@@ -50,11 +51,21 @@ def query(config: Config, *, root_index: int = 0, scan_id: str | None = None,
     tag_counts = {code: dict.fromkeys(sorted(TAG_STATES), 0) for code in sorted(TAG_CODES)}
     tagged_documents = 0
     matched = partial_content = 0
+    unobserved = {"candidate": 0, "blocked": 0, "previously_rejected": 0}
+    blocked_by_reason: dict[str, int] = {}
     with database(config.state, create=False, config=config) as db:
         current = _latest_scan(db, config, scan_id)
         snapshot = select_scan(db, config, current)
+        # The retained batch ledger is bounded. Use only its opaque item IDs
+        # in this scope/scan/root, never historical rejection data from another.
+        previously_rejected = {row["item_id"] for row in db.execute(
+            "SELECT DISTINCT i.item_id FROM extraction_batch_items i "
+            "JOIN extraction_batches b ON b.id=i.batch_id "
+            "WHERE b.scope_digest=? AND b.scan_id=? AND b.root_index=? AND i.status='rejected'",
+            (config.scope_digest, current, root_index),
+        )}
         columns = (
-            "SELECT item_id,relative_path,size FROM entries WHERE scan_id=? AND source_id=? "
+            "SELECT item_id,relative_path,size,kind,nlink,inode FROM entries WHERE scan_id=? AND source_id=? "
             "AND kind='file'"
         )
         bounds: tuple[str, ...] = ()
@@ -104,11 +115,25 @@ def query(config: Config, *, root_index: int = 0, scan_id: str | None = None,
                     raise AuditError("invalid_review_queue_evidence") from exc
                 partial_content += int(observation_status == "partial")
             counts[state] += 1
+            readiness = None
+            if state == "not_observed":
+                reason = _admission_reason(config, root_index, row)
+                eligible = reason is None
+                prior = eligible and row["item_id"] in previously_rejected
+                category = "previously_rejected" if prior else "candidate" if eligible else "blocked"
+                unobserved[category] += 1
+                if reason is not None:
+                    blocked_by_reason[reason] = blocked_by_reason.get(reason, 0) + 1
+                readiness = {"candidate": eligible, "previously_rejected": prior,
+                             "reason": reason, "approved_bytes": row["size"] if eligible else 0}
             # Aggregate permitted latest human findings before result filters and caps.
             tagged_documents += int(bool(tags))
             for code, finding in tags.items():
                 tag_counts[code][finding] += 1
-            if filter_by != "all" and state != filter_by:
+            if filter_by == "extraction_candidate":
+                if readiness is None or not readiness["candidate"] or readiness["previously_rejected"]:
+                    continue
+            elif filter_by != "all" and state != filter_by:
                 continue
             if tag is not None and (tag not in tags or
                                     (tag_state is not None and tags[tag] != tag_state)):
@@ -119,12 +144,14 @@ def query(config: Config, *, root_index: int = 0, scan_id: str | None = None,
                     "item_id": row["item_id"], "relative_path": path,
                     "review_state": state, "observation_status": observation_status,
                     "evidence_id": evidence_id, "review_id": review_id, "tags": tags,
+                    "extraction_readiness": readiness,
                 })
         return {
             "status": "partial", "scope_digest": config.scope_digest,
             "scan_id": current, "root_index": root_index, "parent": parent,
             "inventory_status": snapshot["status"], "filter": filter_by,
             "tag": tag, "tag_state": tag_state, "counts": counts,
+            "unobserved_extraction": {**unobserved, "blocked_by_reason": blocked_by_reason},
             "tag_summary": {
                 "scope": "examined_permitted_files_before_result_filters",
                 "reviewed_documents": sum(counts[label] for label in LABELS),

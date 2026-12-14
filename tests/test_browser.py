@@ -67,7 +67,7 @@ class BrowserDiagnosticTests(unittest.TestCase):
 @unittest.skipIf(sync_playwright is None, "optional browser test dependencies not installed")
 class BrowserTests(unittest.TestCase):
     @contextmanager
-    def browser_case(self, *, active=True, two_roots=False, dismiss_confirmations=False, setup_mode=False, issue_fixture=False, map_fixture=False, dependency_fixture=False, manual_plan=False, retirement_plan=False, duplicate_plan=False, version_designated=False, representative=False, prior_inventory=False):
+    def browser_case(self, *, active=True, two_roots=False, dismiss_confirmations=False, setup_mode=False, issue_fixture=False, map_fixture=False, dependency_fixture=False, manual_plan=False, retirement_plan=False, duplicate_plan=False, version_designated=False, representative=False, prior_inventory=False, batch_readiness_fixture=False):
         with tempfile.TemporaryDirectory() as temp:
             workspace = Path(temp).resolve() / "workspace"
             initialize(workspace, synthetic=True, representative=representative)
@@ -91,6 +91,15 @@ class BrowserTests(unittest.TestCase):
                 (second / "other.txt").write_text("fictional second source")
                 config_path.write_text(config_path.read_text().replace(
                     'roots = ["./copy"]', 'roots = ["./copy", "./second"]'), encoding="utf-8")
+            if batch_readiness_fixture:
+                folder = workspace / "copy" / "batch-readiness"
+                folder.mkdir()
+                for name, raw in (("bad.txt", b"\xff"), ("good.txt", b"fictional"),
+                                  ("legacy.doc", b"unsupported"), ("restricted.txt", b"denied")):
+                    (folder / name).write_bytes(raw)
+                with config_path.open("a", encoding="utf-8") as stream:
+                    stream.write('\n[[deny]]\noperation="read"\nkind="exact"\n'
+                                 'pattern="batch-readiness/restricted.txt"\n')
             if issue_fixture:
                 (workspace / "copy/engineering/project-a/hidden.secret").write_text("synthetic")
                 with config_path.open("a", encoding="utf-8") as stream:
@@ -2261,6 +2270,61 @@ pattern=".secret"
             page.get_by_role("button", name="Sign out").click()
             expect(page.locator("#batch-digest")).to_be_empty()
             expect(page.locator("#batch-items")).to_be_empty()
+            self.assertEqual(dialogs, ["confirm", "confirm", "confirm"])
+            self.assertEqual(outside, [])
+
+    def test_review_queue_guided_selection_and_prior_rejection(self) -> None:
+        with self.browser_case(active=False, two_roots=True, batch_readiness_fixture=True) as (
+                page, token, dialogs, outside, _):
+            self.login(page, token)
+            folder = page.locator("#review-queue-parent")
+            queue = page.locator("#review-queue-items")
+            summary = page.locator("#review-queue-summary")
+            bulk = page.locator("#review-queue-select-candidates")
+            filters = page.locator("#review-queue-filter")
+            folder.fill("batch-readiness")
+            filters.select_option("not_observed")
+            page.locator("#review-queue-load").click()
+            expect(queue.locator("tr")).to_have_count(3)
+            blocked = queue.locator("tr").filter(has_text="legacy.doc")
+            expect(blocked).to_contain_text("Unsupported format")
+            expect(blocked.get_by_role("button", name="Add to batch")).to_have_count(0)
+            expect(queue).not_to_contain_text("restricted.txt")
+            expect(bulk).to_be_disabled()
+            filters.select_option("extraction_candidate")
+            page.locator("#review-queue-load").click()
+            expect(queue.locator("tr")).to_have_count(2)
+            expect(bulk).to_have_text("Select displayed candidates (2)")
+            page.locator("#lang").select_option("es")
+            expect(bulk).to_have_text("Seleccionar candidatos mostrados (2)")
+            page.locator("#lang").select_option("en")
+            bulk.click()
+            expect(page.locator("#batch-selection-count")).to_contain_text("2 / 96")
+            expect(bulk).to_be_disabled()
+            expect(page.locator("#batch-digest")).to_be_empty()
+            self.assertEqual(dialogs, [])
+            page.locator("#batch-preview").click()
+            expect(page.locator("#batch-preview-result")).to_contain_text("Pending: 2")
+            page.locator("#batch-start").click()
+            expect(page.locator("#batch-progress")).to_contain_text("Pending: 2")
+            page.locator("#batch-step").click()
+            expect(page.locator("#batch-progress")).to_contain_text("Rejected: 1")
+            page.locator("#batch-step").click()
+            expect(page.locator("#batch-progress")).to_contain_text("Completed: 1")
+            page.locator("#review-queue-load").click()
+            expect(summary).to_contain_text("Previously rejected: 1")
+            expect(summary).to_contain_text("New candidates: 0")
+            expect(queue.locator("tr")).to_have_count(0)
+            expect(bulk).to_be_disabled()
+            filters.select_option("not_observed")
+            page.locator("#review-queue-load").click()
+            expect(queue.locator("tr")).to_have_count(2)
+            previous = queue.locator("tr").filter(has_text="bad.txt")
+            expect(previous).to_contain_text("Previously rejected in this inventory")
+            expect(previous.get_by_role("button", name="Add to batch")).to_be_visible()
+            page.locator("#root").select_option("1")
+            expect(queue).to_be_empty()
+            expect(bulk).to_be_disabled()
             self.assertEqual(dialogs, ["confirm", "confirm", "confirm"])
             self.assertEqual(outside, [])
 
