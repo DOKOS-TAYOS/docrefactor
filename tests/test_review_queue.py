@@ -123,6 +123,110 @@ class ReviewQueueTests(unittest.TestCase):
         self.assertEqual(fresh["unobserved_extraction"]["candidate"], 3)
         self.assertEqual(fresh["unobserved_extraction"]["previously_rejected"], 0)
 
+    def test_format_coverage_and_partial_filter_preserve_review_and_scope(self) -> None:
+        from docrefactor.extraction import pdf_availability
+        from docrefactor.gold_corpus import cases
+
+        folder = self.cfg.roots[0] / "coverage"
+        folder.mkdir()
+        names = {"en-contact.txt", "en-hidden.docx", "es-hidden.xlsx",
+                 "en-notes.pptx", "en-v3-annotation.pdf"}
+        for case in cases(3):
+            if case.name in names:
+                (folder / case.name).write_bytes(case.raw)
+        (folder / "denied.bin").write_bytes(b"fictional denied file")
+        self.path.write_text(CONFIG + '\n[[deny]]\noperation="read"\nkind="exact"\n'
+                             'pattern="coverage/denied.bin"\n', encoding="utf-8")
+        self.cfg = load_config(self.path)
+        current = scan(self.cfg)["scan_id"]
+        before = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in folder.iterdir()}
+        initial = review_queue.query(self.cfg, parent="coverage")
+        self.assertEqual(initial["counts"]["read_or_ai_denied"], 1)
+        self.assertNotIn("other", initial["coverage_summary"]["by_format"])
+        self.assertEqual(initial["coverage_summary"]["recorded_gap_counts"], {})
+        self.assertEqual(sum(sum(row.values()) for row in
+                             initial["coverage_summary"]["by_format"].values()), 5)
+        pdf_enabled = pdf_availability() == "available"
+        for name in sorted(names):
+            if name.endswith(".pdf") and not pdf_enabled:
+                continue
+            identity = self.identity("coverage/" + name)
+            saved = record(self.cfg, identity, confirmed=True)
+            if name.endswith(".docx"):
+                review(self.cfg, identity, saved["evidence_digest"], "S3", confirmed=True,
+                       tags={"credentials": "suspected"})
+        db = self.cfg.state / "inventory.sqlite3"
+        digest = hashlib.sha256(db.read_bytes()).hexdigest()
+        with patch("docrefactor.evidence.extract_in_snapshot") as reader:
+            result = review_queue.query(self.cfg, parent="coverage", filter_by="partial_observation")
+            summary = result["coverage_summary"]
+            self.assertEqual(summary["scope"], "examined_permitted_files_before_result_filters")
+            self.assertEqual(summary["by_format"], {
+                "docx": {"not_observed": 0, "completed": 0, "partial": 1},
+                "pdf": {"not_observed": int(not pdf_enabled), "completed": 0,
+                        "partial": int(pdf_enabled)},
+                "pptx": {"not_observed": 0, "completed": 0, "partial": 1},
+                "text": {"not_observed": 0, "completed": 1, "partial": 0},
+                "xlsx": {"not_observed": 0, "completed": 0, "partial": 1},
+            })
+            gaps = {code: 3 for code in ("images_ocr", "unselected_parts",
+                                         "relationships_unresolved", "format_semantics_hidden_content")}
+            if pdf_enabled:
+                gaps.update({code: 1 for code in ("ocr_images", "annotations_forms", "attachments",
+                                                 "actions_links", "hidden_layers_metadata")})
+            self.assertEqual(summary["recorded_gap_counts"], gaps)
+            self.assertEqual(summary["partial_without_gap_details"], 0)
+            self.assertEqual(result["partial_content_observations"], 3 + int(pdf_enabled))
+            self.assertEqual(result["matched_in_examined"], 3 + int(pdf_enabled))
+            self.assertIn("S3", {row["review_state"] for row in result["items"]})
+            self.assertEqual(review_queue.query(self.cfg, parent="coverage", limit=1,
+                                                filter_by="S3")["coverage_summary"], summary)
+            filtered = review_queue.query(self.cfg, parent="coverage", filter_by="partial_observation",
+                                          tag="credentials", tag_state="suspected")
+            self.assertEqual(filtered["matched_in_examined"], 1)
+            self.assertEqual(filtered["coverage_summary"], summary)
+            self.assertNotIn("denied.bin", json.dumps(result))
+            self.assertFalse(result["clearance_verified"])
+            self.assertFalse(result["source_contents_read"])
+            self.assertFalse(result["state_modified"])
+            self.assertEqual(review_queue.query(self.cfg, parent="coverage", file_limit=1)
+                             ["examined_files"], 1)
+
+            original = review_queue._latest
+            target = self.identity("coverage/en-hidden.docx")
+
+            def unknown_gap(db, scan_id, source, item):
+                row = original(db, scan_id, source, item)
+                if item == target and row is not None:
+                    row = dict(row)
+                    payload = json.loads(row["payload_json"])
+                    payload["coverage_gaps"] = ["unrecognized-private-value"]
+                    row["payload_json"] = json.dumps(payload)
+                return row
+
+            with patch("docrefactor.review_queue._latest", side_effect=unknown_gap):
+                uncertain = review_queue.query(self.cfg, parent="coverage")
+            self.assertEqual(uncertain["coverage_summary"]["partial_without_gap_details"], 1)
+            self.assertEqual(uncertain["coverage_summary"]["recorded_gap_counts"]["images_ocr"], 2)
+            self.assertNotIn("unrecognized-private-value", json.dumps(uncertain))
+            reader.assert_not_called()
+        self.assertEqual(hashlib.sha256(db.read_bytes()).hexdigest(), digest)
+        self.assertEqual({p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+                          for p in folder.iterdir()}, before)
+        scan(self.cfg)
+        self.assertEqual(review_queue.query(self.cfg, parent="coverage",
+                                            filter_by="partial_observation")["items"], [])
+        with self.assertRaisesRegex(AuditError, "stale_evidence_scan"):
+            review_queue.query(self.cfg, scan_id=current)
+
+    def test_unknown_coverage_codes_never_become_recorded_gaps(self) -> None:
+        self.assertEqual(review_queue._recorded_gaps({"coverage_gaps": ["ocr_images"]}),
+                         ("ocr_images",))
+        for gaps in (None, [], ["unexpected"], ["ocr_images", "ocr_images"],
+                     ["ocr_images", {}], "ocr_images"):
+            with self.subTest(gaps=gaps):
+                self.assertIsNone(review_queue._recorded_gaps({"coverage_gaps": gaps}))
+
     def test_bounds_and_stale_scan(self) -> None:
         result = review_queue.query(self.cfg, file_limit=2, limit=1)
         self.assertEqual(result["examined_files"], 2)

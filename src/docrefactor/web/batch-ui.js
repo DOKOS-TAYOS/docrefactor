@@ -71,8 +71,24 @@ export function createBatchUI({$,t,make,api,analysis,run,renderJob,getScanId,get
     button.disabled=busy||active||!getScanId()||!candidates||queue.scan_id!==getScanId()||queue.root_index!==root();
     button.textContent=t("reviewQueueSelectCandidates")+(queue?.filter==="extraction_candidate"?" ("+queue.items.length+")":"");
   }
+  function renderCoverageSummary(){
+    const summary=queue?.coverage_summary;
+    $("review-coverage-panel").hidden=!summary;
+    $("review-coverage-formats").replaceChildren(...Object.entries(summary?.by_format||{}).map(([format,counts])=>{
+      const row=document.createElement("tr"),name=make("th",format==="other"?t("readyOther"):
+        format==="text"?"TXT":format==="markdown"?"Markdown":format.toUpperCase());
+      name.scope="row";row.dataset.format=format;
+      row.append(name,make("td",String(counts.not_observed)),make("td",String(counts.completed)),
+        make("td",String(counts.partial)));
+      return row;
+    }));
+    $("review-coverage-gaps").replaceChildren(...Object.entries(summary?.recorded_gap_counts||{}).map(([gap,count])=>
+      make("li",t(gap)+": "+count)));
+    $("review-coverage-unknown").textContent=summary?
+      t("reviewCoverageUnknown")+": "+summary.partial_without_gap_details:"";
+  }
   function renderReviewQueue(){
-    renderTagSummary();refreshBulkControl();
+    renderTagSummary();renderCoverageSummary();refreshBulkControl();
     $("review-queue-table").hidden=!queue;
     $("review-queue-summary").textContent=queue?
       t("reviewQueueFolder")+": "+queue.parent+" · "+

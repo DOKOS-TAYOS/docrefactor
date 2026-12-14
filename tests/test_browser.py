@@ -2346,6 +2346,50 @@ pattern=".secret"
             self.assertEqual(dialogs, ["confirm", "confirm", "confirm"])
             self.assertEqual(outside, [])
 
+    def test_review_queue_partial_coverage_and_scope_cleanup(self) -> None:
+        with self.browser_case(active=False, two_roots=True) as (page, token, dialogs, outside, _):
+            self.login(page, token)
+            filters = page.locator("#review-queue-filter")
+            queue = page.locator("#review-queue-items")
+            page.locator("#review-queue-load").click()
+            sample = queue.locator("tr").filter(has_text="sample.docx")
+            sample.get_by_role("button", name="Add to batch").click()
+            page.locator("#batch-preview").click()
+            expect(page.locator("#batch-preview-result")).to_contain_text("Pending: 1")
+            page.locator("#batch-start").click()
+            expect(page.locator("#batch-progress")).to_contain_text("Pending: 1")
+            page.locator("#batch-step").click()
+            expect(page.locator("#batch-progress")).to_contain_text("Partial: 1")
+            filters.select_option("partial_observation")
+            page.locator("#review-queue-load").click()
+            expect(queue.locator("tr")).to_have_count(1)
+            expect(queue).to_contain_text("sample.docx")
+            expect(queue.get_by_role("button", name="Saved evidence")).to_be_visible()
+            panel = page.locator("#review-coverage-panel")
+            expect(panel).to_be_visible()
+            panel.locator("summary").click()
+            row = page.locator('#review-coverage-formats tr[data-format="docx"]')
+            expect(row.locator("td")).to_have_text(["0", "0", "1"])
+            expect(page.locator("#review-coverage-gaps")).to_contain_text("Unselected package parts: 1")
+            expect(page.locator("#review-coverage-unknown")).to_contain_text(": 0")
+            page.locator("#lang").select_option("es")
+            expect(panel.locator("summary")).to_have_text("Cobertura de extracción por formato")
+            expect(page.locator("#review-coverage-gaps")).to_contain_text(
+                "Partes del paquete no seleccionadas: 1")
+            viewport = page.viewport_size
+            for width in (390, 320):
+                page.set_viewport_size({"width": width, "height": 800})
+                self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"))
+            page.set_viewport_size(viewport)
+            page.locator("#root").select_option("1")
+            expect(panel).to_be_hidden()
+            expect(page.locator("#review-coverage-formats")).to_be_empty()
+            expect(page.locator("#review-coverage-gaps")).to_be_empty()
+            expect(page.locator("#review-coverage-unknown")).to_be_empty()
+            expect(filters).to_have_value("all")
+            self.assertEqual(dialogs, ["confirm", "confirm"])
+            self.assertEqual(outside, [])
+
     def test_review_queue_folder_scope_and_invalidation(self) -> None:
         with self.browser_case(active=False, two_roots=True) as (page, token, dialogs, outside, _):
             self.login(page, token)
