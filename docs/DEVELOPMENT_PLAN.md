@@ -32,9 +32,12 @@ Reuse deterministic bilingual analytics, typed structured outputs, versioned org
 - C2 (integrated #163 at 53d7aed; 19/19 exact-head jobs): bounded evidence-backed explanation of a selected permitted document and its recorded evidence IDs, with explicit revision and coverage, no raw content or clearance. Reuse current authorization and avoid changes to the accepted native code identities.
 - C3 (candidate): [specification-led bilingual evaluation v1](CONVERSATION_EVALUATION.md) with a new two-root synthetic fixture, literal oracle, expected refusals/abstentions, scope changes and source/state immutability. Not independent human acceptance. Require exact-head CI before advancing to V2-D plan quality; no new native operation profile or inference.
 
-## V2-D — broader reversible organization
+## V2-D — broader reversible organization (D1 candidate)
 
 Start with model-free plan quality and dependency-aware candidate validation. Reuse immutable draft/digest, paired trees, reference-impact observations and existing backup/restore/forward/rollback machinery. Specify a narrow next operation profile with explicit batch limit, supported format/dependency and metadata scope, positive native rights and isolation witnesses, no overwrite or original mutation, full accounting and separately retained recovery anchors. Treat any larger batch or reference rewrite as a new authority profile; require contract and explicit scope decision before enabling. Do not mutate accepted v3/v4 code identity or existing anchors without versioned compatibility/recovery design. Test collision/alias/denial/stale approval, inbound/outbound references, interruption at intent/write/commit, rollback and conflict refusal on generated files. No native Windows or live provider execution without their separate positive evidence. Exit: independent nonroot Linux/WSL journey with an approved practical batch, exact per-operation accounting, unchanged originals/backup, verified postconditions/inverse, fail-closed unsupported cases. Defer safe expansion if its gate is not met; do not hide the two-movement limitation.
+
+- D1 (candidate): [historical reference review priorities](PLAN_QUALITY_CONTRACT.md) from the exact selected saved draft's existing explicit inspection. Partition operations into observed change, unresolved, incomplete or no change observed in limited evidence, without aggregating duplicated edges or implying clearance. No new retrieval, planner/executor change, authority or digest.
+- D2: assess concrete draft quality and dependency-aware candidate selection against independent fictional cases. Only consider a new operation profile after explicit scope decision and compatibility/recovery contract; do not activate it during D1/D2.
 
 ## V2-E — consolidation
 

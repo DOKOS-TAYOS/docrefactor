@@ -668,3 +668,16 @@ Object.assign(words.es,{
   askEvidenceObservation:"Estado de observación",askEvidenceReviewId:"ID de revisión",askEvidenceReview:"Revisión registrada",
   askEvidenceGaps:"Limitaciones de cobertura registradas",askEvidenceHint:"Solo evidencia histórica; no acredita acceso actual, cobertura completa ni autorización. La ausencia de observación no es un resultado negativo. Usa explicar evidencia: RUTA/RELATIVA (ruta exacta)."
 });
+
+Object.assign(words.en,{
+  planQualityTitle:"Historical reference review priorities",
+  planQualityHint:"Each selected operation is counted once: observed relation change first, then unresolved outgoing references, then incomplete observation, otherwise no change observed in limited evidence. Even the last group remains blocked; this is not dependency clearance or an execution schedule.",
+  planQuality_changed:"Observed reference relation change",planQuality_unresolved:"Unresolved outgoing reference (no observed change)",
+  planQuality_incomplete:"Incomplete or unavailable observation",planQuality_limited_no_change:"No change observed in limited evidence"
+});
+Object.assign(words.es,{
+  planQualityTitle:"Prioridades de revisión de referencias históricas",
+  planQualityHint:"Cada operación seleccionada cuenta una vez: primero cambios de relación observados, luego referencias salientes sin resolver, después observación incompleta y, por último, ningún cambio observado en evidencia limitada. Todas siguen bloqueadas; no acredita dependencias completas ni es un orden de ejecución.",
+  planQuality_changed:"Cambio de relación de referencia observado",planQuality_unresolved:"Referencia saliente sin resolver (sin cambio observado)",
+  planQuality_incomplete:"Observación incompleta o no disponible",planQuality_limited_no_change:"Ningún cambio observado en evidencia limitada"
+});

@@ -1540,6 +1540,28 @@ pattern=".secret"
             expect(page.locator("#plan-tree-panel")).to_be_visible()
             page.locator("#plan-inspect").click()
             expect(page.locator("#plan-inspection-results")).to_contain_text("No moves can be executed")
+            quality = page.locator("#plan-quality-summary")
+            expect(quality).to_be_visible()
+            self.assertEqual(sum(int(v) for v in quality.locator("dd").all_text_contents()), 1)
+
+            def limited_observation(route: Route) -> None:
+                response = route.fetch()
+                result = response.json()
+                result["operations"][0]["dependency_impact"] = {
+                    "status": "partial", "outgoing_observed": True,
+                    "outgoing_coverage": "limited_reference_observed",
+                    "incoming_edges": 0, "incoming_relation_changes": 0,
+                    "outgoing_resolved_edges": 0, "outgoing_relation_changes": 0,
+                    "outgoing_unresolved_edges": 0,
+                }
+                route.fulfill(response=response, json=result)
+
+            page.route("**/api/plans/preflight", limited_observation)
+            page.locator("#plan-inspect").click()
+            expect(quality.locator('[data-quality="limited_no_change"]')).to_have_text("1")
+            expect(quality.locator('[data-quality="incomplete"]')).to_have_text("0")
+            expect(page.locator("#plan-inspection-results")).to_contain_text("No moves can be executed")
+            page.unroute("**/api/plans/preflight", limited_observation)
             self.assertEqual(outside, [])
 
     def test_blocked_plan_editor_and_scope_cleanup(self) -> None:
@@ -1638,11 +1660,16 @@ pattern=".secret"
             expect(readiness).to_contain_text("Historical selected bytes: 18")
             expect(readiness).to_contain_text("Verified recovery: Unverified")
             expect(readiness.locator("li")).to_have_count(6)
+            quality = page.locator("#plan-quality-summary")
+            expect(quality).to_contain_text("Historical reference review priorities")
+            self.assertEqual(sum(int(v) for v in quality.locator("dd").all_text_contents()), 1)
+            expect(quality).to_contain_text("remains blocked")
             expect(page.locator("#plan-inspection-results").get_by_role("columnheader", name="Blockers")).to_be_visible()
             expect(page.locator("#plan-inspection-results tbody li").first).to_be_visible()
             page.locator("#lang").select_option("es")
             expect(readiness).to_contain_text("Recuperación verificada: Sin verificar")
             expect(readiness).to_contain_text("Bytes históricos seleccionados: 18")
+            expect(quality).to_contain_text("Prioridades de revisión de referencias históricas")
             page.locator("#lang").select_option("en")
 
             # Exercise the existing wire contract without manufacturing real storage evidence.
@@ -1652,14 +1679,26 @@ pattern=".secret"
                 response = route.fetch()
                 report = response.json()
                 report["selected_logical_bytes"] = historical_bytes
+                # Artificial wire observations only: exercise prioritization, not actual dependencies.
+                report["operations"][0]["dependency_impact"] = {
+                    "status": "partial", "outgoing_observed": True,
+                    "outgoing_coverage": "limited_reference_observed",
+                    "incoming_edges": 1, "incoming_relation_changes": int(historical_bytes is None),
+                    "outgoing_resolved_edges": 0, "outgoing_relation_changes": 0,
+                    "outgoing_unresolved_edges": 1,
+                }
                 route.fulfill(response=response, json=report)
 
             page.route("**/api/plans/preflight", override_size)
             page.locator("#plan-inspect").click()
             expect(readiness).to_contain_text("Historical selected bytes: Unverified")
+            expect(quality.locator('[data-quality="changed"]')).to_have_text("1")
+            expect(quality.locator('[data-quality="unresolved"]')).to_have_text("0")
             historical_bytes = "9007199254740993"
             page.locator("#plan-inspect").click()
             expect(readiness).to_contain_text("Historical selected bytes: 9,007,199,254,740,993")
+            expect(quality.locator('[data-quality="changed"]')).to_have_text("0")
+            expect(quality.locator('[data-quality="unresolved"]')).to_have_text("1")
             page.unroute("**/api/plans/preflight", override_size)
             page.locator("#plan-inspect").click()
             expect(readiness).to_contain_text("Historical selected bytes: 18")

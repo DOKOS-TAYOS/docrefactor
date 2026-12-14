@@ -287,6 +287,51 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
     }
     $("plan-comparison").append(table);
   }
+  // A bounded presentation of the existing inspection, not a second preflight.
+  // Partition operations, not edges: an edge may appear from both endpoints.
+  const qualityKeys=["changed","unresolved","incomplete","limited_no_change"];
+  function planQuality(result){
+    const selected=display.placement.candidates.filter(item=>!display.excluded_item_ids.includes(item.item_id));
+    const expected=new Map(selected.map(item=>[item.item_id,item]));
+    if(expected.size!==selected.length||result.operations.length!==selected.length)
+      throw new Error("invalid_plan_result");
+    const counts=Object.fromEntries(qualityKeys.map(key=>[key,0]));
+    for(const operation of result.operations){
+      const candidate=expected.get(operation.item_id);
+      if(!candidate||candidate.source_path!==operation.source_path||candidate.target_path!==operation.target_path)
+        throw new Error("invalid_plan_result");
+      expected.delete(operation.item_id);
+      const impact=operation.dependency_impact;
+      if(!impact||!["partial","limit","unavailable","not_evaluated"].includes(impact.status))
+        throw new Error("invalid_plan_result");
+      if(impact.status!=="partial"){counts.incomplete++;continue;}
+      const keys=["incoming_edges","incoming_relation_changes","outgoing_resolved_edges","outgoing_relation_changes","outgoing_unresolved_edges"];
+      if(!keys.every(key=>Number.isSafeInteger(impact[key])&&impact[key]>=0&&impact[key]<=128)||
+         impact.incoming_relation_changes>impact.incoming_edges||
+         impact.outgoing_relation_changes>impact.outgoing_resolved_edges||
+         impact.outgoing_resolved_edges+impact.outgoing_unresolved_edges>128||
+         typeof impact.outgoing_observed!=="boolean"||
+         !["not_observed","reference_not_evaluated","reference_truncated","limited_reference_observed"].includes(impact.outgoing_coverage)||
+         impact.outgoing_observed!==(impact.outgoing_coverage!=="not_observed"))
+        throw new Error("invalid_plan_result");
+      if(impact.incoming_relation_changes||impact.outgoing_relation_changes)counts.changed++;
+      else if(impact.outgoing_unresolved_edges)counts.unresolved++;
+      else if(impact.outgoing_coverage!=="limited_reference_observed")counts.incomplete++;
+      else counts.limited_no_change++;
+    }
+    return counts;
+  }
+  function renderPlanQuality(result){
+    const counts=planQuality(result),section=make("div","","group");
+    section.id="plan-quality-summary";
+    section.append(make("h3",t("planQualityTitle")),make("p",t("planQualityHint"),"sub"));
+    const list=make("dl","");
+    for(const key of qualityKeys){
+      const label=make("dt",t("planQuality_"+key)),value=make("dd",String(counts[key]));
+      value.dataset.quality=key;list.append(label,value);
+    }
+    section.append(list);return section;
+  }
   function renderDetails(){
     $("plan-tree-panel").hidden=!treeData;
     $("plan-tree-parent").textContent=treeData?(treeData.term?t("search")+": "+treeData.term:treeData.parent):"";
@@ -307,7 +352,7 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
       for(const key of ["planGateIdentity","planGateRights","planGateDependencies","planGateStorage","planGateRecovery","planGateDryRun"])
         checklist.append(make("li",t(key)+": "+t("plan_check_unverified"),"context-text"));
       readiness.append(checklist);
-      out.append(readiness);
+      out.append(readiness,renderPlanQuality(inspection));
       const retirementImpact=inspection.retirement_impact;
       if(retirementImpact){
         const archive=make("div","","plan-readiness");
@@ -550,6 +595,7 @@ export function createPlanUI({$,t,make,metric,api,analysis,run,renderJob,getOper
            result.operations.some(item=>item.status!=="blocked"||!Array.isArray(item.blockers)||!item.blockers.length||
              item.blockers.length>32||item.blockers.some(code=>typeof code!=="string"||!/^[a-z_]{1,100}$/.test(code))))
           throw new Error("invalid_plan_result");
+        planQuality(result);
         inspection=result;renderDetails();
       }catch(error){if(valid(stamp,selected,scan,scope))clear();throw error;}
     });
