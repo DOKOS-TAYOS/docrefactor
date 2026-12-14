@@ -197,6 +197,11 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(status, 200, body)
         result = json.loads(body)
         self.assertEqual(result["parent"], "literal_%")
+        self.assertEqual(result["coverage_summary"]["by_format"],
+                         {"text": {"not_observed": 1, "completed": 0, "partial": 0}})
+        partial = json.loads(self.request(url + "&filter_by=partial_observation&scan_id=" + scan_id)[2])
+        self.assertEqual(partial["items"], [])
+        self.assertEqual(partial["coverage_summary"], result["coverage_summary"])
         candidates = json.loads(self.request(url + "&filter_by=extraction_candidate&scan_id=" + scan_id)[2])
         self.assertEqual(candidates["unobserved_extraction"]["candidate"], 1)
         self.assertEqual(candidates["items"][0]["extraction_readiness"]["candidate"], True)

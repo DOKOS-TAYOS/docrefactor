@@ -5,8 +5,10 @@ Never opens source documents, infers labels, or grants clearance.
 from __future__ import annotations
 
 import json
+from pathlib import PurePosixPath
 
 from .core import AuditError, Config
+from .extraction import ADAPTERS
 from .extraction_batch import _admission_reason
 from .evidence import LABELS, TAG_CODES, TAG_STATES, _latest, _latest_review, _latest_scan, _review_data
 from .inventory import select_scan, source_id
@@ -15,7 +17,21 @@ from .storage import database
 
 MAX_FILES = 10_000
 MAX_RESULTS = 100
-FILTERS = frozenset({"all", "not_observed", "extraction_candidate", "awaiting_review", *LABELS})
+FILTERS = frozenset({"all", "not_observed", "extraction_candidate", "partial_observation",
+                     "awaiting_review", *LABELS})
+GAP_CODES = frozenset({"ocr_images", "annotations_forms", "attachments", "actions_links",
+                       "hidden_layers_metadata", "images_ocr", "unselected_parts",
+                       "relationships_unresolved", "format_semantics_hidden_content"})
+
+
+def _recorded_gaps(payload: dict[str, object]) -> tuple[str, ...] | None:
+    """Only expose recognized, explicit historical gap codes, never raw values."""
+    gaps = payload.get("coverage_gaps")
+    if (not isinstance(gaps, list) or not gaps or len(gaps) > len(GAP_CODES)
+            or any(type(code) is not str or code not in GAP_CODES for code in gaps)
+            or len(set(gaps)) != len(gaps)):
+        return None
+    return tuple(gaps)
 
 
 def _allowed(config: Config, root_index: int, path: str, *, directory: bool,
@@ -53,6 +69,9 @@ def query(config: Config, *, root_index: int = 0, scan_id: str | None = None,
     matched = partial_content = 0
     unobserved = {"candidate": 0, "blocked": 0, "previously_rejected": 0}
     blocked_by_reason: dict[str, int] = {}
+    by_format: dict[str, dict[str, int]] = {}
+    gap_counts: dict[str, int] = {}
+    partial_without_gap_details = 0
     with database(config.state, create=False, config=config) as db:
         current = _latest_scan(db, config, scan_id)
         snapshot = select_scan(db, config, current)
@@ -99,7 +118,8 @@ def query(config: Config, *, root_index: int = 0, scan_id: str | None = None,
             if observed is not None:
                 evidence_id = observed["id"]
                 try:
-                    observation_status = json.loads(observed["payload_json"])["status"]
+                    payload = json.loads(observed["payload_json"])
+                    observation_status = payload["status"]
                     if observation_status not in ("completed", "partial"):
                         raise ValueError
                     latest = _latest_review(db, evidence_id)
@@ -114,6 +134,17 @@ def query(config: Config, *, root_index: int = 0, scan_id: str | None = None,
                 except (KeyError, TypeError, ValueError) as exc:
                     raise AuditError("invalid_review_queue_evidence") from exc
                 partial_content += int(observation_status == "partial")
+                if observation_status == "partial":
+                    gaps = _recorded_gaps(payload)
+                    if gaps is None:
+                        partial_without_gap_details += 1
+                    else:
+                        for gap in gaps:
+                            gap_counts[gap] = gap_counts.get(gap, 0) + 1
+            # Fixed format buckets, after the existing read/AI-denial gate.
+            adapter = ADAPTERS.get(PurePosixPath(path).suffix.casefold(), "other")
+            group = by_format.setdefault(adapter, {"not_observed": 0, "completed": 0, "partial": 0})
+            group[observation_status or "not_observed"] += 1
             counts[state] += 1
             readiness = None
             if state == "not_observed":
@@ -132,6 +163,9 @@ def query(config: Config, *, root_index: int = 0, scan_id: str | None = None,
                 tag_counts[code][finding] += 1
             if filter_by == "extraction_candidate":
                 if readiness is None or not readiness["candidate"] or readiness["previously_rejected"]:
+                    continue
+            elif filter_by == "partial_observation":
+                if observation_status != "partial":
                     continue
             elif filter_by != "all" and state != filter_by:
                 continue
@@ -152,6 +186,12 @@ def query(config: Config, *, root_index: int = 0, scan_id: str | None = None,
             "inventory_status": snapshot["status"], "filter": filter_by,
             "tag": tag, "tag_state": tag_state, "counts": counts,
             "unobserved_extraction": {**unobserved, "blocked_by_reason": blocked_by_reason},
+            "coverage_summary": {
+                "scope": "examined_permitted_files_before_result_filters",
+                "by_format": dict(sorted(by_format.items())),
+                "recorded_gap_counts": dict(sorted(gap_counts.items())),
+                "partial_without_gap_details": partial_without_gap_details,
+            },
             "tag_summary": {
                 "scope": "examined_permitted_files_before_result_filters",
                 "reviewed_documents": sum(counts[label] for label in LABELS),
