@@ -2282,6 +2282,24 @@ pattern=".secret"
             summary = page.locator("#review-queue-summary")
             bulk = page.locator("#review-queue-select-candidates")
             filters = page.locator("#review-queue-filter")
+            viewport = page.viewport_size
+            controls = page.locator(".review-queue-controls")
+            for language in ("en", "es"):
+                page.locator("#lang").select_option(language)
+                for width in (1440, 390, 320):
+                    with self.subTest(language=language, width=width):
+                        page.set_viewport_size({"width": width, "height": 800})
+                        self.assertTrue(controls.evaluate("""node => {
+                            const bounds = node.getBoundingClientRect();
+                            return [...node.querySelectorAll("label,input,select,button")].every(el => {
+                                const rect = el.getBoundingClientRect();
+                                return rect.width > 0 && rect.left >= bounds.left - 2 &&
+                                    rect.right <= bounds.right + 2;
+                            });
+                        }"""))
+                        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"))
+            page.locator("#lang").select_option("en")
+            page.set_viewport_size(viewport)
             folder.fill("batch-readiness")
             filters.select_option("not_observed")
             page.locator("#review-queue-load").click()
