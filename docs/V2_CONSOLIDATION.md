@@ -129,3 +129,60 @@ These establish E1 engineering evidence, not independent human acceptance.
 Use the newer reviewed E2/E3a artifacts for the combined trial record and
 notice index when they become available; do not identify E1 bundles as
 containing the later additions. No release authorization.
+
+
+## E2/E3a integrated evidence (2026-12-14)
+
+PR #168 head aed4ff7fa7634aa78998823d78c525d1f7d2ccda passed CI
+[49381494008](https://github.com/DOKOS-TAYOS/docrefactor/actions/runs/49381494008)
+13/13 and distribution [49381494019](https://github.com/DOKOS-TAYOS/docrefactor/actions/runs/49381494019)
+2/2. Built merge revision 2b85197f205e154eefae1121e3b190c8702ad744 has
+identical tree d605956fcb7ae9dada54fcc3744784ae49ced928 to the PR head and
+integrated 538178903c6add89d4d9a0edaa4acf32118954a8.
+The two trial ZIPs were downloaded and their SHA-256 independently
+matched the GitHub-published digests (not an authenticity signature).
+
+| Platform | Artifact ID | ZIP SHA-256 |
+| --- | --- | --- |
+| Linux | 16803263750 | 3607579361b50c8203f4658d24186267eb05f67dba5896f37e52a396abf13e0b |
+| Windows | 16803489110 | e2166ce33e0bf922c1e7a7bc674abaccdea72a2e678fad0c9f322c67b8cd3dcf |
+
+The bundle BUILD_INFO records 15 Linux and 16 Windows verified dist-info
+notices respectively. Both contain the blank trial record. Human
+acceptance remains false.
+
+## E3b: scoped CycloneDX and unsigned build evidence candidate
+
+[script](../scripts/trial_sbom.py) builds a CycloneDX 1.6 JSON SBOM directly
+from the verified wheel archive bytes and installed component inventory.
+The root is the DocRefactor wheel; each distributed dependency has an exact
+version, PyPI package URL, wheel SHA-256, license expression where declared,
+and literal Requires-Dist/qualifying license classifier properties. Resolve
+active Python dependencies for the exact Python 3.12 CPython Linux/Windows
+base/server profile through a bounded, non-evaluating subset of requirement
+and marker syntax. No dependency extras other than the root server extra;
+unsupported active requirement, marker, version, missing or unreachable
+component fails closed. Existing offline pip check and pin/RECORD evidence
+remain separate. No claim to implement general PEP 508 or PEP 440.
+Include file hashes for name-selected native binary members; the wheel's
+embedded/native/linker and OS dependency closure is not established.
+Composition explicitly incomplete; optional PDF, test-only wheels, Python,
+OS, build tools and GitHub Actions are outside the distributed wheel SBOM.
+No inference of SPDX identifiers from classifiers.
+
+The bundle builder records exact checkout revision/tree, run/attempt/event,
+workflow and selected build-input SHA-256, and hashes of bundle files before
+the provenance/checksum manifests. The existing final manifest includes the
+SBOM and unsigned provenance JSON. The observed PR merge revision must
+equal the GitHub checkout SHA. This is unsigned, self-reported build evidence
+and not a SLSA attestation or upstream wheel authentication. No workflow
+permission change. Signed GitHub attestations require separate authorization
+for OIDC/attestation permissions and independent verification; full
+native/OS/SBOM coverage, upstream provenance and license obligations remain
+open. Reference: https://cyclonedx.org/docs/1.6/json/ and
+https://docs.github.com/en/actions/concepts/security/artifact-attestations.
+
+Four synthetic regression methods, existing distribution matrix; no new
+runtime or build dependency. Formal external schema validation is not yet
+part of CI. Exact-head tests and distribution pending; no human acceptance,
+version change or release.

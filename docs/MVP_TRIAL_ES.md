@@ -147,3 +147,13 @@ LICENSE_NOTICES, comprueba sus hashes con SHA256SUMS.txt y la correspondencia
 con WHEEL_EVIDENCE.json y COMPONENT_INVENTORY.json. Son copias verificadas
 de los avisos dist-info de los wheels, no una certificación jurídica ni una
 SBOM completa.
+
+
+Si el bundle incluye SBOM.cdx.json y BUILD_PROVENANCE.json, comprueba ambos
+con SHA256SUMS.txt. Contrasta los componentes, versiones y hashes con el
+wheelhouse y el índice de avisos; la SBOM CycloneDX 1.6 cubre los wheels del
+perfil base/servidor Python 3.12 y las dependencias Python activas. Incluye
+huellas de miembros binarios detectados por nombre, no sus dependencias
+internas o del sistema. La evidencia de compilación vincula revisión, árbol
+Git, workflow, run y archivos del bundle; no está firmada. No equivale a
+una atestación de autenticidad, SBOM completa o autorización de release.
