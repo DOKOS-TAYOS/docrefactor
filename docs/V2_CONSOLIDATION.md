@@ -12,7 +12,7 @@ Retain the historical accepted MVP and its native code identities.
 | B | #161 offline exact response validator; sanitized diagnosis in #163 | B2 framed simulated transport and separate authorization before any control inference; no model quality claim |
 | C | #162–164 integrated; 70 specification-led outcomes per Python/OS matrix | Independent bilingual operator evaluation; installed package regression in E1 |
 | D |  #165–166 integrated; D2 exact-head CI 13/13, four evaluation methods on each Python/OS matrix | Larger execution profile explicitly deferred under current authorization |
-| E | Existing wheel, inventory, recovery and temporary bundle tooling | E1 installed regression, fresh distribution evidence, independent restricted trial and final scope/release decision |
+| E | E1 #167 integrated; CI 13/13, distribution 2/2; installed evidence on both platforms | E2/E3a candidate trial record and notice evidence; independent trial, complete supply-chain review and final scope/release decision |
 
 The engineering result does not satisfy every exit of the unrestricted
 product specification. FR-02 read-only analysis and restricted parts of
@@ -71,6 +71,10 @@ repeat the existing native journey, the same separate explicit approvals,
 nonroot preflight, exact recovery anchors and rollback are required. No
 native Windows write or new authority.
 
+The [independent Spanish record](V2_TRIAL_RECORD_ES.md) is supplied in the
+temporary bundle. It begins with every task not executed; no CI result is
+substituted for an independent observation.
+
 ## E3: distribution readiness and decision
 
 Review the exact wheel/component inventories, pinned versions, license
@@ -81,3 +85,47 @@ missing provenance, applicable SBOM, license/security findings and independent
 operator evidence before distribution beyond trials. Separate maintainer
 decision for final version, scope and release; no tag or publication in E1.
 B2 and a larger reversible execution profile remain explicitly deferred.
+
+
+### E3a: bounded wheel license evidence candidate
+
+Reuse the existing verified wheelhouse and installed component inventory.
+For each exact base/server wheel, match the entire bounded dist-info notice
+set with the installed inventory, verify SHA-256 and length against each
+digest-bearing RECORD notice, and copy the literal bytes to generated safe
+bundle filenames without extracting archive paths. Refuse missing, extra,
+duplicate, unsafe, encrypted, oversized or mismatched notice evidence.
+LICENSE_NOTICE_INDEX.json binds exact component/version/wheel hash and
+declared license evidence to the included copies; SHA256SUMS includes them.
+The existing temporary distribution workflow builds this evidence on both
+platforms. Four new synthetic regression methods; no extra runtime package,
+workflow or native identity.
+
+This is a scoped notice inventory, not a standardized complete SBOM or a
+legal compliance assessment. It deliberately does not infer SPDX identifiers
+from broad classifiers, claim copyright ownership, audit OS/Python/browser/
+native bundled components or authenticate upstream provenance. Those remain
+separate E3 gates; a future candidate needs an explicitly scoped SBOM with
+dependencies and native components, artifact authenticity and reviewed
+notices/obligations. Independent acceptance remains pending.
+
+
+## E1 integrated candidate evidence (2026-12-14)
+
+- PR #167 head 3d15782efb9cc9cd55639d13364d34046992d882; CI [49380300775](https://github.com/DOKOS-TAYOS/docrefactor/actions/runs/49380300775) 13/13 and distribution [49380300778](https://github.com/DOKOS-TAYOS/docrefactor/actions/runs/49380300778) 2/2.
+- Built PR merge revision 522a50e231815386436dbdb6e88742923d2d9e6e; verified tree efb5600790d8c983522cdd89255689403c2b92ce equals head and integrated revision 8abb3d34d841b40ea1418600e22bff991be52389.
+- Installed smoke logs 151976838991 (Linux) and 151976839273 (Windows): 16 bilingual outcomes and two refusals each, source and read-only state fingerprints verified, 55 files with 46 candidates, 30 completed, 10 partial, 6 checkpoint rejects, 8 metadata-blocked and 1 denied; 19-file representative blocked-plan reference impact verified. 100,000 synthetic files and 1,000 modified files reconciled on each platform.
+- Distribution reports 87 package files and exact wheel closures: 15 Linux and 16 Windows including project. CI inventory logs 151976839505 and 151976839918 confirm the declared pins, all digest-bearing RECORD entries and one recorded dist-info notice per base/server wheel. License declarations/classifiers include MIT, BSD, Apache-2.0 and PSF-2.0; broad BSD classifiers do not establish an exact license identifier. No review of full notice texts or bundled native/OS components yet.
+- Advisory log 151976838844 reports complete OSV querybatch response for 20 declared public PyPI build/runtime/test pins, zero known findings at that run; does not cover OS/browser/Actions, upstream authenticity or future advisories.
+
+Temporary E1 artifacts (GitHub-reported metadata, not independently downloaded/rehashed here):
+
+| Platform | Artifact ID | GitHub SHA-256 | Expires UTC |
+| --- | --- | --- | --- |
+| Linux | 16803756978 | 129bcaafe219551a132c86fa6635c758b28e030d27823cae1b0995a5e43278d5 | 2026-12-21 20:05:52 |
+| Windows | 16804996126 | 12f9e61a129a978f9aea8f2612a1252b1ff5810c78357ebee086559f5394a0d9 | 2026-12-21 20:07:27 |
+
+These establish E1 engineering evidence, not independent human acceptance.
+Use the newer reviewed E2/E3a artifacts for the combined trial record and
+notice index when they become available; do not identify E1 bundles as
+containing the later additions. No release authorization.

@@ -19,7 +19,7 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 from urllib.request import url2pathname
 
-from scripts.dependency_inventory import canonical, expected, inspect
+from scripts.dependency_inventory import MAX_NOTICE_BYTES, canonical, expected, inspect, notice_path
 
 MAX_REPORT_BYTES = 8 * 1024**2
 MAX_WHEEL_BYTES = 256 * 1024**2
@@ -96,6 +96,70 @@ def bind_wheelhouse(reports: list[dict], wheelhouse: Path,
     require(seen == {p.name for p in root.iterdir() if p.suffix == ".whl"},
             "wheelhouse_closure_mismatch")
     return [selected[name] for name in sorted(selected)]
+
+
+def wheel_notices(wheel: Path, component: dict) -> list[tuple[dict, bytes]]:
+    """Bind the wheel's notice bytes to the verified installed notice inventory.
+
+    Only the finite dist-info notice scope is covered, not bundled native or
+    OS components. Never extract archive paths to the filesystem.
+    """
+    name = component["name"]
+    require(type(name) is str and bool(re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", name)),
+            "invalid_notice_component")
+    rows = component["notice_files"]
+    require(type(rows) is list and 0 < len(rows) <= 64,
+            "notice_inventory_missing_or_limit")
+    expected_rows = {}
+    seen = set()
+    for row in rows:
+        path = row["path"]
+        require(type(path) is str and len(path) <= 512 and notice_path(path)
+                and "\\" not in path and ":" not in path
+                and all(part not in {"", ".", ".."} for part in path.split("/"))
+                and path.casefold() not in seen
+                and canonical(path.split("/")[0].removesuffix(".dist-info").rsplit("-", 1)[0]) == name
+                and type(row["bytes"]) is int and 0 < row["bytes"] <= MAX_NOTICE_BYTES
+                and type(row["sha256"]) is str and bool(re.fullmatch(r"[a-f0-9]{64}", row["sha256"]))
+                and row["record_sha256_matches"] is True,
+                "invalid_notice_inventory")
+        seen.add(path.casefold())
+        expected_rows[path] = row
+    require(wheel.is_file() and not wheel.is_symlink() and wheel.stat().st_size <= MAX_WHEEL_BYTES,
+            "invalid_notice_wheel")
+    results = []
+    with zipfile.ZipFile(wheel) as archive:
+        members = archive.infolist()
+        require(0 < len(members) <= MAX_MEMBERS, "wheel_member_limit")
+        matches = {}
+        member_names = set()
+        for member in members:
+            path = member.filename
+            require(path and not PurePosixPath(path).is_absolute()
+                    and "\\" not in path and ":" not in path
+                    and all(part not in {"", ".", ".."} for part in path.rstrip("/").split("/"))
+                    and path.casefold() not in member_names
+                    and not stat.S_ISLNK(member.external_attr >> 16),
+                    "wheel_member_unsupported")
+            member_names.add(path.casefold())
+            if not member.is_dir() and notice_path(path):
+                matches[path] = member
+        require(set(matches) == set(expected_rows), "wheel_notice_set_mismatch")
+        total = 0
+        for ordinal, path in enumerate(sorted(matches), 1):
+            member, row = matches[path], expected_rows[path]
+            total += member.file_size
+            require(member.file_size == row["bytes"] and total <= 8 * MAX_NOTICE_BYTES
+                    and not member.flag_bits & 1, "wheel_notice_size_or_encryption")
+            with archive.open(member) as stream:
+                raw = stream.read(MAX_NOTICE_BYTES + 1)
+            require(len(raw) == row["bytes"] and hashlib.sha256(raw).hexdigest() == row["sha256"],
+                    "wheel_notice_hash_mismatch")
+            # Construct a flat, portable destination independent of archive names.
+            relative = f"LICENSE_NOTICES/{name}/{ordinal:02d}.txt"
+            results.append(({"archive_member": path, "bundle_path": relative,
+                             "bytes": len(raw), "sha256": row["sha256"]}, raw))
+    return results
 
 
 def package_files(root: Path) -> dict[str, Path]:

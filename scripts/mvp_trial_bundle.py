@@ -10,7 +10,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from scripts.distribution_evidence import file_digest, read_report, require
+from scripts.distribution_evidence import file_digest, read_report, require, wheel_notices
 
 NATIVE_SCRIPTS = (
     "local_generated_recovery.py", "generated_recovery_roundtrip.py",
@@ -22,7 +22,8 @@ NATIVE_SCRIPTS = (
 GUIDES = (
     "docs/MVP_TRIAL_ES.md", "docs/MVP_START_ES.md",
     "docs/MVP_B_MATERIALIZATION_ES.md", "docs/OPERATOR_GUIDE_ES.md",
-    "docs/PILOT_START_ES.md", "scripts/l1_demo_check.py", "LICENSE",
+    "docs/PILOT_START_ES.md", "docs/V2_TRIAL_RECORD_ES.md",
+    "docs/V2_CONSOLIDATION.md", "scripts/l1_demo_check.py", "LICENSE",
 )
 
 
@@ -85,7 +86,32 @@ def build() -> None:
         require(file_digest(source) == row["sha256"], "trial_wheel_changed")
         shutil.copyfile(source, wheels / name)
         require(file_digest(wheels / name) == row["sha256"], "trial_copy_changed")
-    for name, value in (("WHEEL_EVIDENCE.json", evidence),
+    components = {row["name"]: row for row in inventory["distributions"]}
+    require(len(components) == len(inventory["distributions"])
+            and len(components) == len(records), "trial_component_closure_mismatch")
+    notice_index = []
+    for name, row in sorted(records.items()):
+        component = components[row["name"]]
+        notices = []
+        for entry, raw in wheel_notices(wheels / name, component):
+            destination = target / entry["bundle_path"]
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            with destination.open("xb") as stream:
+                stream.write(raw)
+            require(file_digest(destination) == entry["sha256"], "trial_notice_copy_changed")
+            notices.append(entry)
+        notice_index.append({"name": row["name"], "version": row["version"],
+                             "wheel": name, "wheel_sha256": row["sha256"],
+                             "license_expression": component["license_expression"],
+                             "license_classifiers": component["license_classifiers"],
+                             "notices": notices})
+    notice_evidence = {"status": "verified", "scope": "base_server_wheel_dist_info_notices",
+                       "platform": sys.platform, "revision": revision,
+                       "components": notice_index,
+                       "complete_sbom": False, "license_compliance_certified": False,
+                       "artifact_authenticity_verified": False}
+    for name, value in (("LICENSE_NOTICE_INDEX.json", notice_evidence),
+                        ("WHEEL_EVIDENCE.json", evidence),
                         ("COMPONENT_INVENTORY.json", inventory)):
         (target / name).write_text(json.dumps(value, sort_keys=True, indent=2) + "\n",
                                   encoding="utf-8")
@@ -115,6 +141,8 @@ def build() -> None:
         "native_source_included": code_digests is not None,
         "native_code_digests": code_digests,
         "native_execution_verified_by_bundle_build": False,
+        "wheel_dist_info_notices_verified": True,
+        "wheel_notice_count": sum(len(row["notices"]) for row in notice_index),
         "artifact_authenticity_verified": False, "complete_sbom": False,
         "license_compliance_certified": False, "release_authorized": False,
     }

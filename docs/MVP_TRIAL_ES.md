@@ -140,3 +140,10 @@ La materialización sigue limitada al perfil Linux/WSL de la sección 3, con
 una o dos operaciones independientes y todas sus aprobaciones. No se
 habilitan nuevas operaciones ni modelos. La prueba independiente y la
 decisión de aceptación del candidato siguen pendientes; la CI no las sustituye.
+
+Usa V2_TRIAL_RECORD_ES.md del bundle para registrar tus resultados, inicialmente
+no ejecutados. Cuando el bundle incluya LICENSE_NOTICE_INDEX.json y
+LICENSE_NOTICES, comprueba sus hashes con SHA256SUMS.txt y la correspondencia
+con WHEEL_EVIDENCE.json y COMPONENT_INVENTORY.json. Son copias verificadas
+de los avisos dist-info de los wheels, no una certificación jurídica ni una
+SBOM completa.
