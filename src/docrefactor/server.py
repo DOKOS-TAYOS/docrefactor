@@ -493,6 +493,12 @@ def create_app(config_path: Path, token: str, port: int = 8765) -> ASGIApp:
         sessions.authenticate(request)
         return graph_coverage(config(), root_index=root, scan_id=scan_id, limit=limit)
 
+    @app.get("/api/extraction-readiness")
+    def extraction_readiness(request: Request, root: int = 0, scan_id: str | None = None,
+                             limit: int = extraction_batch.MAX_READINESS_FILES) -> dict[str, object]:
+        sessions.authenticate(request)
+        return extraction_batch.readiness(config(), root_index=root, scan_id=scan_id, limit=limit)
+
     @app.get("/api/review-queue")
     def historical_review_queue(request: Request, root: int = 0, scan_id: str | None = None,
                                 parent: str = ".", filter_by: str = "all", tag: str | None = None,

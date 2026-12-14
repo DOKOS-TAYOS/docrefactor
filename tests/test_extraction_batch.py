@@ -140,6 +140,53 @@ class ExtractionBatchTests(unittest.TestCase):
         self.assertEqual(batch.step(self.cfg, key, confirmed=True, expected_ordinal=1)["state"], "finished")
         self.assertEqual(batch.list_batches(self.cfg)["batches"][0]["state"], "finished")
 
+    def test_readiness_matches_preview_and_redacts_denied_metadata(self) -> None:
+        for name, value in (("sample.docx", b"invalid office content"),
+                            ("sample.pdf", b"invalid PDF content"),
+                            ("big.txt", b"a" * (1024**2 + 1))):
+            (self.root / name).write_bytes(value)
+        current = scan(self.cfg)["scan_id"]
+        items = [row["item_id"] for row in page(self.cfg, 0)["items"] if row["kind"] == "file"]
+        db = self.cfg.state / "inventory.sqlite3"
+        before = hashlib.sha256(db.read_bytes()).hexdigest()
+        with patch("docrefactor.extraction_batch.pdf_availability", return_value="pdf_extra_required"), \
+                patch("docrefactor.extraction_batch.record_in_snapshot") as reader:
+            result = batch.readiness(self.cfg, scan_id=current)
+            proposal = batch.preview(self.cfg, current, items)
+            self.assertEqual(result["counts"], {"candidate": 4, "blocked": 3, "read_denied": 1})
+            self.assertEqual(result["by_format"], {
+                "docx": {"candidate": 1, "blocked": 0},
+                "markdown": {"candidate": 1, "blocked": 0},
+                "other": {"candidate": 0, "blocked": 1},
+                "pdf": {"candidate": 0, "blocked": 1},
+                "text": {"candidate": 2, "blocked": 1},
+            })
+            self.assertEqual(result["blocked_by_reason"], {
+                "file_size_limit": 1, "pdf_extra_required": 1, "unsupported_extraction_format": 1})
+            self.assertEqual(result["counts"]["candidate"],
+                             sum(row["status"] == "pending" for row in proposal["items"]))
+            self.assertEqual(sum(result["counts"].values()), result["examined_files"])
+            self.assertNotIn("restricted.txt", str(result))
+            self.assertNotIn("item_id", str(result))
+            self.assertFalse(result["read_permission_verified"])
+            self.assertFalse(result["source_contents_read"])
+            self.assertFalse(result["egress_authorized"])
+            self.assertFalse(result["eligible_for_removal"])
+            limited = batch.readiness(self.cfg, limit=1)
+            self.assertEqual(limited["status"], "partial")
+            self.assertFalse(limited["examined_all_observed_files"])
+            self.assertEqual(limited["examined_files"], 1)
+            reader.assert_not_called()
+        self.assertEqual(hashlib.sha256(db.read_bytes()).hexdigest(), before)
+        with self.assertRaisesRegex(AuditError, "stale_extraction_batch_scan"):
+            batch.readiness(self.cfg, scan_id=self.scan_id)
+        with self.assertRaisesRegex(AuditError, "invalid_extraction_readiness_request"):
+            batch.readiness(self.cfg, limit=0)
+        job = start_job(self.cfg)
+        with self.assertRaisesRegex(AuditError, "extraction_batch_requires_idle_scan"):
+            batch.readiness(self.cfg)
+        cancel_job(self.cfg, job["scan_id"])
+
     def test_graph_coverage_tracks_latest_evidence_not_absence(self) -> None:
         from docrefactor.evidence import graph_coverage, record
 

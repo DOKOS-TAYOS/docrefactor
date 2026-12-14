@@ -170,6 +170,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     graph_parser.add_argument("--root", type=int, default=0)
     graph_parser.add_argument("--scan-id")
     graph_parser.add_argument("--limit", type=int, default=10000)
+    readiness_parser = sub.add_parser("extraction-readiness", help="bounded metadata-only extraction candidates")
+    readiness_parser.add_argument("path", type=Path)
+    readiness_parser.add_argument("--root", type=int, default=0)
+    readiness_parser.add_argument("--scan-id")
+    readiness_parser.add_argument("--limit", type=int, default=extraction_batch.MAX_READINESS_FILES)
     queue_parser = sub.add_parser("review-queue", help="bounded historical document review queue")
     queue_parser.add_argument("path", type=Path)
     queue_parser.add_argument("--root", type=int, default=0)
@@ -611,6 +616,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 result = extraction_batch.list_batches(config, root_index=args.root)
             elif args.command == "graph-coverage":
                 result = graph_coverage(config, root_index=args.root, scan_id=args.scan_id, limit=args.limit)
+            elif args.command == "extraction-readiness":
+                result = extraction_batch.readiness(config, root_index=args.root,
+                                                    scan_id=args.scan_id, limit=args.limit)
             elif args.command == "review-queue":
                 result = review_queue.query(config, root_index=args.root, scan_id=args.scan_id,
                                             parent=args.parent,

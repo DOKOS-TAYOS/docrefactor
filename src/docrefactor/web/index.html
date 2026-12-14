@@ -209,6 +209,12 @@
           <button id="batch-cancel" class="secondary" data-t="batchCancel" disabled>Cancel batch</button>
         </div>
         <div class="table-wrap"><table><thead><tr><th data-t="batchOrdinal">Item</th><th data-t="status">Status</th><th data-t="issueCategory">Issue</th></tr></thead><tbody id="batch-items"></tbody></table></div>
+        <h3 data-t="readyTitle">Extraction readiness</h3>
+        <p class="sub" data-t="readyHint">Historical metadata candidates only. No file read, live permission check, or batch approval.</p>
+        <button id="extraction-readiness-load" class="secondary" data-t="readyLoad">Load extraction readiness</button>
+        <p id="extraction-readiness-result" class="sub" role="status"></p>
+        <div id="extraction-readiness-table" class="table-wrap" hidden><table><thead><tr><th scope="col" data-t="readyFormat">Format</th><th scope="col" data-t="readyCandidate">Candidates</th><th scope="col" data-t="readyBlocked">Blocked (excluding read denials)</th></tr></thead><tbody id="extraction-readiness-formats"></tbody></table></div>
+        <p id="extraction-readiness-blockers" class="sub"></p>
         <h3 data-t="graphCoverageTitle">Reference graph coverage</h3>
         <p class="sub" data-t="graphCoverageHint">Counts describe a bounded historical observation, not a complete graph. Missing edges do not prove absence of dependencies.</p>
         <button id="graph-coverage-load" class="secondary" data-t="graphCoverageLoad">Load graph coverage</button>

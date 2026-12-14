@@ -2,7 +2,7 @@
 // No implicit processing; stale UI responses never repopulate another root.
 export function createBatchUI({$,t,make,api,analysis,run,renderJob,getScanId,getOperation,getJob,openSaved}) {
   const maxSelection=96; // Retain the HTTP 4096-byte body boundary.
-  let stamp=0,selection=new Map(),proposal=null,current=null,jobs=[],graph=null;
+  let stamp=0,selection=new Map(),proposal=null,current=null,jobs=[],graph=null,readiness=null;
   let queue=null,queueEpoch=0;
   const root=()=>Number($("root").value);
   const context=()=>({stamp,root:root(),scan:getScanId()});
@@ -14,7 +14,7 @@ export function createBatchUI({$,t,make,api,analysis,run,renderJob,getScanId,get
     queueEpoch++;queue=null;renderReviewQueue();
   }
   function clear(){
-    stamp++;selection=new Map();proposal=null;current=null;jobs=[];graph=null;
+    stamp++;selection=new Map();proposal=null;current=null;jobs=[];graph=null;readiness=null;
     clearReviewQueue();$("review-queue-filter").value="all";
     $("review-queue-parent").value=".";
     $("review-queue-tag").value="";$("review-queue-tag-state").value="";render();
@@ -149,6 +149,22 @@ export function createBatchUI({$,t,make,api,analysis,run,renderJob,getScanId,get
                  make("td",t("batch_"+item.status)),make("td",item.reason||""));
       return row;
     }));
+    $("extraction-readiness-result").textContent=readiness?
+      t("graphExamined")+": "+readiness.examined_files+" · "+
+      t(readiness.examined_all_observed_files?"graphAllObserved":"graphLimit")+" · "+
+      t("status")+": "+t(readiness.inventory_status)+" · "+
+      t("readyCandidate")+": "+readiness.counts.candidate+" · "+
+      t("readyBlocked")+": "+readiness.counts.blocked+" · "+
+      t("graph_read_denied")+": "+readiness.counts.read_denied:"";
+    $("extraction-readiness-table").hidden=!readiness;
+    $("extraction-readiness-formats").replaceChildren(...Object.entries(readiness?.by_format||{}).map(([format,counts])=>{
+      const row=document.createElement("tr"), name=make("th",format==="other"?t("readyOther"):
+        format==="text"?"TXT":format==="markdown"?"Markdown":format.toUpperCase());
+      name.scope="row";row.append(name,make("td",String(counts.candidate)),make("td",String(counts.blocked)));
+      return row;
+    }));
+    $("extraction-readiness-blockers").textContent=readiness?
+      Object.entries(readiness.blocked_by_reason).map(([reason,n])=>t("ready_"+reason)+": "+n).join(" · "):"";
     $("graph-coverage-result").textContent=graph?
       t("graphExamined")+": "+graph.examined_files+" · "+
       t(graph.examined_all_observed_files?"graphAllObserved":"graphLimit")+" · "+
@@ -170,6 +186,7 @@ export function createBatchUI({$,t,make,api,analysis,run,renderJob,getScanId,get
     $("batch-step").disabled=blocked||!current?.resume_allowed;
     $("batch-cancel").disabled=busy||current?.state!=="active";
     $("graph-coverage-load").disabled=busy||!getScanId();
+    $("extraction-readiness-load").disabled=blocked;
     $("review-queue-load").disabled=blocked;
     $("review-queue-filter").disabled=blocked;
     $("review-queue-parent").disabled=blocked;
@@ -226,6 +243,13 @@ export function createBatchUI({$,t,make,api,analysis,run,renderJob,getScanId,get
       if(valid(c)&&result.root_index===c.root){upsert(result);render();}
     });
   }
+  async function loadReadiness(){
+    await analysis(async()=>{
+      const c=context();readiness=null;render();
+      const result=await api("/api/extraction-readiness?"+new URLSearchParams({root:String(c.root),scan_id:c.scan}));
+      if(valid(c)&&result.root_index===c.root&&result.scan_id===c.scan){readiness=result;render();}
+    });
+  }
   async function coverage(){
     await analysis(async()=>{
       const c=context();graph=null;render();
@@ -242,6 +266,7 @@ export function createBatchUI({$,t,make,api,analysis,run,renderJob,getScanId,get
   $("batch-step").addEventListener("click",()=>run(()=>advance(false)));
   $("batch-cancel").addEventListener("click",()=>run(()=>advance(true)));
   $("graph-coverage-load").addEventListener("click",()=>run(coverage));
+  $("extraction-readiness-load").addEventListener("click",()=>run(loadReadiness));
   $("review-queue-filter").addEventListener("change",clearReviewQueue);
   $("review-queue-parent").addEventListener("input",clearReviewQueue);
   $("review-queue-tag").addEventListener("change",()=>{
