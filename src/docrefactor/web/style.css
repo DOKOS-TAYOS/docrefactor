@@ -205,7 +205,8 @@ button.secondary:not(:disabled):active{filter:brightness(.92)}
 #inventory-panel .heading{gap:6px}
 .focused-explore #inventory-panel{padding:10px 12px;margin-bottom:10px}
 .focused-explore #inventory-panel .job-panel:not(.job-active){padding:4px 8px;margin:6px 0}
-.focused-explore #inventory-panel .job-panel:not(.job-active) h3,.focused-explore #inventory-panel .job-panel:not(.job-active) [data-t=lastFinished]{display:none}
+.focused-explore #inventory-panel .job-panel:not(.job-active) h3{display:none}
+#inventory-provenance{margin:.35rem 0}
 .focused-explore #inventory-panel .job-panel:not(.job-active) #job-progress{margin:0}
 .focused-explore #inventory-panel #metadata-efficiency,.focused-explore #inventory-panel #coverage,.focused-explore #inventory-panel #issues{margin:4px 0;font-size:.8rem}
 .focused-explore #inventory-panel .metric{padding:5px 10px}
@@ -530,12 +531,15 @@ header{padding:9px 16px}
 /* Pilot review: keep every navigation action and version timestamp readable.
    Navigation is in normal flow so a wrapped bar cannot obscure results.
    Preserve table semantics, wrap rather than hide observed metadata. */
-#versions-panel .table-wrap{max-width:100%}
-#versions-panel table{table-layout:fixed;width:100%}
+#versions-panel .table-wrap{max-width:100%;min-width:0;overflow-x:auto}
+#versions-panel .table-wrap:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+#versions-panel table{table-layout:fixed;width:100%;min-width:30rem}
 #versions-panel th,#versions-panel td{white-space:normal;overflow-wrap:anywhere;word-break:normal;text-align:start}
-#versions-panel th:nth-child(1){width:43%}
+#versions-panel th{overflow-wrap:normal}
+#versions-panel th:nth-child(1){width:45%}
 #versions-panel th:nth-child(2){width:17%}
-#versions-panel th:nth-child(3){width:40%}
+#versions-panel th:nth-child(3){width:38%}
+#versions-panel th:nth-child(2),#versions-panel td:nth-child(2){white-space:nowrap;overflow-wrap:normal}
 #versions-panel .rule-form{grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr))}
 #versions-panel .rule-form select{min-width:0;max-width:100%}
 #version-comparison-metrics{grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr))}
@@ -544,7 +548,4 @@ header{padding:9px 16px}
   .workspace-nav button{min-height:36px}
   .workspace-nav .auxiliary-nav{min-width:0}
   #versions-panel th,#versions-panel td{padding:.35rem}
-  #versions-panel th:nth-child(1){width:40%}
-  #versions-panel th:nth-child(2){width:19%}
-  #versions-panel th:nth-child(3){width:41%}
 }

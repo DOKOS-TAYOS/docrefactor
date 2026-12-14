@@ -67,7 +67,7 @@ class BrowserDiagnosticTests(unittest.TestCase):
 @unittest.skipIf(sync_playwright is None, "optional browser test dependencies not installed")
 class BrowserTests(unittest.TestCase):
     @contextmanager
-    def browser_case(self, *, active=True, two_roots=False, dismiss_confirmations=False, setup_mode=False, issue_fixture=False, map_fixture=False, dependency_fixture=False, manual_plan=False, retirement_plan=False, duplicate_plan=False, version_designated=False, representative=False):
+    def browser_case(self, *, active=True, two_roots=False, dismiss_confirmations=False, setup_mode=False, issue_fixture=False, map_fixture=False, dependency_fixture=False, manual_plan=False, retirement_plan=False, duplicate_plan=False, version_designated=False, representative=False, prior_inventory=False):
         with tempfile.TemporaryDirectory() as temp:
             workspace = Path(temp).resolve() / "workspace"
             initialize(workspace, synthetic=True, representative=representative)
@@ -113,6 +113,8 @@ pattern=".secret"
             if setup_mode or representative:
                 pass
             elif active:
+                if prior_inventory:
+                    scan(config)
                 job = start_job(config)
                 step_job(config, job["scan_id"], batch_size=1)
             else:
@@ -382,9 +384,13 @@ pattern=".secret"
             zoom = page.locator("#map-zoom")
             expect(canvas).to_have_attribute("data-zoom", "105")
             expect(page.locator("#map-zoom-value")).to_have_text("105%")
+            self.assertAlmostEqual(float(page.locator("#map-tree").evaluate(
+                "el => getComputedStyle(el).zoom")), 1.05, places=2)
             zoom.focus()
             page.keyboard.press("End")
             expect(canvas).to_have_attribute("data-zoom", "150")
+            self.assertAlmostEqual(float(page.locator("#map-tree").evaluate(
+                "el => getComputedStyle(el).zoom")), 1.5, places=2)
             expect(page.locator("#map-larger")).to_be_disabled()
             canvas.dispatch_event("wheel", {"ctrlKey": True, "deltaY": 100, "cancelable": True})
             expect(canvas).to_have_attribute("data-zoom", "145")
@@ -392,6 +398,8 @@ pattern=".secret"
             page.locator("#map-reset").click()
             expect(canvas).to_have_attribute("data-zoom", "100")
             expect(page.locator("#map-zoom-value")).to_have_text("100%")
+            self.assertAlmostEqual(float(page.locator("#map-tree").evaluate(
+                "el => getComputedStyle(el).zoom")), 1.0, places=2)
             page.locator("#list-mode").click()
             expect(page.locator("#list-panel")).to_be_visible()
             page.locator("#map-mode").click()
@@ -665,11 +673,24 @@ pattern=".secret"
                                 });
                         }"""))
                         table = page.locator("#versions-panel .table-wrap")
-                        self.assertTrue(table.evaluate("""el =>
-                            el.scrollWidth <= el.clientWidth + 2 &&
-                            [...el.querySelectorAll('th,td')].every(c =>
-                                c.scrollWidth <= c.clientWidth + 2 &&
-                                c.scrollHeight <= c.clientHeight + 2)"""))
+                        self.assertTrue(table.evaluate("""el => {
+                            const cell = el.querySelector('th:nth-child(2)');
+                            const range = document.createRange();
+                            range.selectNodeContents(cell);
+                            return cell.clientWidth >= 64 && range.getClientRects().length === 1 &&
+                                [...el.querySelectorAll('th,td')].every(c =>
+                                    c.scrollWidth <= c.clientWidth + 2 &&
+                                    c.scrollHeight <= c.clientHeight + 2);
+                        }"""))
+                        # Keep intentional overflow local and keyboard reachable.
+                        table.focus()
+                        expect(table).to_be_focused()
+                        if table.evaluate("el => el.scrollWidth > el.clientWidth + 2"):
+                            self.assertTrue(table.evaluate("""el => {
+                                el.scrollLeft = el.scrollWidth;
+                                return el.scrollLeft > 0;
+                            }"""))
+                            table.evaluate("el => { el.scrollLeft = 0; }")
                         self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"))
                         page.locator("#workspace-nav [data-jump='policies-title']").focus()
                         expect(page.locator("#workspace-nav [data-jump='policies-title']")).to_be_focused()
@@ -1018,6 +1039,31 @@ pattern=".secret"
             expect(page.locator("#context-entries")).to_be_empty()
             expect(page.locator("#context-history-results")).to_be_empty()
             expect(page.locator("#ask-results")).to_be_empty()
+            self.assertEqual(outside, [])
+
+    def test_cancelled_scan_preserves_previous_inventory_provenance(self) -> None:
+        with self.browser_case(prior_inventory=True) as (page, token, dialogs, outside, _):
+            self.login(page, token, focused=True)
+            note = page.locator("#inventory-provenance")
+            expect(note).to_be_visible()
+            expect(note).to_contain_text("last finalized inventory")
+            before = page.locator("#metrics").inner_text()
+            page.locator("#cancel").click()
+            expect(page.locator("#job-progress")).to_contain_text("Cancelled")
+            expect(note).to_be_visible()
+            self.assertEqual(page.locator("#metrics").inner_text(), before)
+            page.reload()
+            expect(page.locator("#job-progress")).to_contain_text("Cancelled")
+            expect(note).to_be_visible()
+            self.assertEqual(page.locator("#metrics").inner_text(), before)
+            page.locator("#lang").select_option("es")
+            expect(note).to_contain_text("último inventario finalizado")
+            page.locator("#lang").select_option("en")
+            page.locator("#scan").click()
+            expect(page.locator("#job-progress")).to_contain_text("Finished")
+            expect(page.locator("#scan")).to_be_enabled()
+            expect(note).to_be_hidden()
+            self.assertEqual(dialogs, ["confirm"])
             self.assertEqual(outside, [])
 
     def test_resume_after_reload_in_independent_workspace(self) -> None:

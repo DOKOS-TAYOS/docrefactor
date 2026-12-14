@@ -83,8 +83,8 @@
             </div>
           </div>
           <p id="job-progress" role="status" aria-live="polite"></p>
-          <p class="sub" data-t="lastFinished">The inventory below is the last finalized scan.</p>
         </div>
+        <p id="inventory-provenance" class="sub" data-t="lastFinished" role="status" hidden>The metrics below belong to the last finalized inventory, not the scan checkpoint above.</p>
         <div id="metrics" class="metrics"></div>
         <p id="coverage" class="sub"></p>
         <p id="metadata-efficiency" class="sub" hidden></p>
@@ -613,7 +613,7 @@
         <p id="versions-name" class="path"></p>
         <p class="sub" data-t="versionsHint">Filename hints only, not verified lineage or content. Choose the current version explicitly, even if older. No source changes or archive authorization.</p>
         <p id="versions-status" role="status" aria-live="polite"></p>
-        <div class="table-wrap"><table><thead><tr><th data-t="name">Name</th><th data-t="size">Bytes</th><th data-t="observedModified">Observed modification time</th></tr></thead>
+        <div class="table-wrap" role="region" aria-labelledby="versions-title" tabindex="0"><table><thead><tr><th scope="col" data-t="name">Name</th><th scope="col" data-t="size">Bytes</th><th scope="col" data-t="observedModified">Observed modification time</th></tr></thead>
           <tbody id="versions-entries"></tbody></table></div>
         <form id="version-comparison-form" class="rule-form" hidden>
           <label><span data-t="compareMember">Compare with selected candidate</span><select id="version-comparison-select" required></select></label>

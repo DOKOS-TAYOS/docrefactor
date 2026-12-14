@@ -165,7 +165,8 @@ function showLogin(){
 function showWorkspace(){mapMode="outline";selectView("explore-title");$("workspace").hidden=false;$("login").hidden=true;}
 function metric(label,value){const node=make("div","","metric");node.append(make("span",t(label)),make("strong",String(value)));return node;}
 function renderEfficiency(data){const node=$("metadata-efficiency");node.hidden=!data?.metadata_efficiency;node.textContent=data?.metadata_efficiency?t("efficiencyHint")+": "+Object.entries(data.metadata_efficiency).map(([k,v])=>t(k)+": "+v.toLocaleString(lang)).join(" · "):"";}
-function renderReport(data){renderEfficiency(data);lastReport=data;$("metrics").replaceChildren(metric("files",data.counts.file||0),metric("folders",data.counts.directory||0),metric("bytes",data.logical_file_bytes.toLocaleString(lang)),metric("status",t(data.status)));$("coverage").textContent="ACL: "+t("unknown")+" · "+t("unknown")+" ("+t("coverageContent")+")";$("issues").textContent=t("issues")+": "+(Object.entries(data.issues).map(([k,v])=>k+": "+v).join(" · ")||"0");}
+function renderInventoryProvenance(){$("inventory-provenance").hidden=!(lastReport&&job&&job.scan_id!==lastReport.scan_id);}
+function renderReport(data){renderEfficiency(data);lastReport=data;renderInventoryProvenance();$("metrics").replaceChildren(metric("files",data.counts.file||0),metric("folders",data.counts.directory||0),metric("bytes",data.logical_file_bytes.toLocaleString(lang)),metric("status",t(data.status)));$("coverage").textContent="ACL: "+t("unknown")+" · "+t("unknown")+" ("+t("coverageContent")+")";$("issues").textContent=t("issues")+": "+(Object.entries(data.issues).map(([k,v])=>k+": "+v).join(" · ")||"0");}
 async function refresh(){
   const epoch=sessionEpoch, scope=scopeEpoch;
   clearMap();diagnosticsUI.clear();batchUI.clear();taxonomyUI.clear();planUI.clear();
@@ -173,7 +174,7 @@ async function refresh(){
     const data=await api("/api/report");renderReport(data);scanId=data.scan_id;await loadPage(true);
   }catch(error){
     if(epoch!==sessionEpoch||scope!==scopeEpoch)return;
-    lastReport=null;scanId=null;viewEpoch++;$("more").hidden=true;clearEvidence();
+    lastReport=null;scanId=null;renderInventoryProvenance();viewEpoch++;$("more").hidden=true;clearEvidence();
     renderEfficiency(null);$("metrics").replaceChildren(translated("p","noScan"));$("entries").replaceChildren();
     $("coverage").textContent="";$("issues").textContent="";setInventoryLoading(false);msg(error.message==="no_scan_for_current_scope"?"":error.message);
   }
@@ -402,6 +403,7 @@ async function run(task){
 function renderJob(){
   const active=job?.state==="active", busy=operation!==null;
   $("job-panel").hidden=!job;
+  renderInventoryProvenance();
   $("job-panel").classList.toggle("job-active",active);
   $("scan").disabled=busy||active;
   diagnosticsUI.updateControls(busy);
