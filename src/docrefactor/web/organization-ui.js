@@ -207,13 +207,15 @@ export function createOrganizationUI({$, t, make, metric, api, analysis, run, re
       entry_key:"contextKey",category:"contextCategory",statement:"contextStatement",provenance:"contextProvenance",
       relative_path:"name",kind:"kind",size_bytes:"size",folder:"askFolder",count:"askCount",bytes:"bytes",
       extension:"askExtension",pattern:"askPattern",suggested_category:"askSuggestedCategory",supporting_families:"askSupportingFamilies",reason:"askSuggestionReason"};
-    return t(labels[code]||code);
+    const coverageLabels={permitted_files:"askCoveragePermitted",not_observed:"askCoverageNotObserved",completed_observations:"askCoverageCompleted",partial_observations:"askCoveragePartial",awaiting_review:"askCoverageAwaiting",reviewed_documents:"askCoverageReviewed"};
+    return t(labels[code]||coverageLabels[code]||code);
   }
   function validPresentation(data,format){
     if(data.presentation_version!==1||data.requested_format!==format||
        data.source_content_read!==false||data.source_writes!==false||data.egress_authorized!==false||
        data.effective_acl_evaluated!==false||data.placement_authorized!==false||data.effective_policy!==false||
        data.model_calls!==0)return false;
+    if(data.intent==="review_coverage"&&(data.clearance_verified!==false||data.state_modified!==false||data.coverage!=="latest_historical_observations_only"||data.status!=="partial"))return false;
     if(data.intent==="file_category"&&(!/^[1-9][0-9]{0,18}$/.test(data.taxonomy_revision_id)||typeof data.taxonomy_revision_id!=="string"||typeof data.category!=="string"||!/^[a-z][a-z0-9_-]{0,31}$/.test(data.category)||data.taxonomy_inferred!==false||!Number.isSafeInteger(data.matched)||data.matched<0||data.matched>25000))return false;
     if(["classification_suggestions","reference_classification_suggestions"].includes(data.intent)&&(typeof data.taxonomy_revision_id!=="string"||!/^[1-9][0-9]{0,18}$/.test(data.taxonomy_revision_id)||data.suggestion_method!==(data.intent==="classification_suggestions"?"same_parent_lexical_families_v1":"outgoing_reference_families_v1")||data.suggestions_approved!==false||data.taxonomy_inferred!==false||!Number.isSafeInteger(data.matched)||data.matched<0||data.matched>25000))return false;
     if(data.presentation_status==="abstained")return data.presentation===null&&["unsupported_intent_format","presentation_limit"].includes(data.reason);
@@ -221,7 +223,7 @@ export function createOrganizationUI({$, t, make, metric, api, analysis, run, re
     const p=data.presentation, text=value=>typeof value==="string"&&value.length<=8192,
       count=value=>Number.isSafeInteger(value)&&value>=0&&value<=25000;
     if(format==="table"){
-      const columns={summary:["metric","value"],context:["entry_key","category","statement","provenance"],
+      const columns={summary:["metric","value"],review_coverage:["metric","value"],context:["entry_key","category","statement","provenance"],
         largest:["relative_path","kind","size_bytes"],search:["relative_path","kind","size_bytes"],file_extension:["relative_path","kind","size_bytes"],file_category:["relative_path","kind","size_bytes"],classification_suggestions:["relative_path","suggested_category","supporting_families","reason"],reference_classification_suggestions:["relative_path","suggested_category","supporting_families","reason"],
         folders:["folder","count","bytes"],extensions:["extension","count"],patterns:["pattern","count"]}[data.intent];
       return !!columns&&p.kind==="table"&&p.cell_encoding==="literal_text_or_null"&&
@@ -290,7 +292,7 @@ export function createOrganizationUI({$, t, make, metric, api, analysis, run, re
     }else{
       out.append(make("p",t("structuredMarkdownHint"),"sub"),make("pre",p.text,"structured-markdown"));
     }
-    out.append(make("p",t(data.context_only?"contextHint":"structuredCoverage"),"sub"));
+    out.append(make("p",t(data.intent==="review_coverage"?"askCoverageHint":data.context_only?"contextHint":"structuredCoverage"),"sub"));
   }
   function renderAnswer(){
     renderHistory();$("ask-welcome").hidden=Boolean(answerData);
@@ -306,6 +308,17 @@ export function createOrganizationUI({$, t, make, metric, api, analysis, run, re
     if(data.presentation_version!==undefined){renderStructured(data);return;}
     if(data.context_only){
       $("ask-results").replaceChildren(...(data.entries.length?data.entries.map(e=>contextCard(e)):[make("p",t("contextEmpty"))]));return;
+    }
+    if(data.intent==="review_coverage"){
+      const out=$("ask-results");
+      $("ask-metrics").append(metric("askExamined",data.examined),metric("askOmitted",data.omitted));
+      out.append(make("p",t("contextScope")+": "+data.scope_digest+" · "+t("source")+" #"+(data.root_index+1)+" · "+data.scan_id,"path"));
+      const table=document.createElement("table"),body=document.createElement("tbody");
+      for(const key of ["permitted_files","not_observed","completed_observations","partial_observations","awaiting_review","reviewed_documents"]){
+        const row=document.createElement("tr"),th=make("th",structuredLabel(key));th.scope="row";
+        row.append(th,make("td",String(data.review_counts[key])));body.append(row);
+      }
+      table.append(body);out.append(table,make("p",t("askCoverageHint"),"sub"));return;
     }
     $("ask-metrics").append(metric("files",data.counts.file||0),metric("folders",data.counts.directory||0),metric("bytes",data.logical_bytes.toLocaleString(getLanguage())),metric("askExamined",data.examined),metric("askOmitted",data.omitted));
     if(["file_extension","file_category","classification_suggestions","reference_classification_suggestions"].includes(data.intent))$("ask-metrics").append(metric("askMatched",data.matched));
@@ -323,6 +336,19 @@ export function createOrganizationUI({$, t, make, metric, api, analysis, run, re
     $("ask-results").append(table);
     if(data.patterns_overlap)$("ask-results").append(make("p",t("patternOverlap"),"sub"));
   }
+  function validRawCoverage(data){
+    if(data.intent!=="review_coverage")return true;
+    const keys=["permitted_files","not_observed","completed_observations","partial_observations","awaiting_review","reviewed_documents"];
+    const c=data.review_counts, count=value=>Number.isSafeInteger(value)&&value>=0&&value<=10000;
+    return data.status==="partial"&&data.coverage==="latest_historical_observations_only"&&
+      data.model_calls===0&&data.source_content_read===false&&data.source_writes===false&&
+      data.state_modified===false&&data.egress_authorized===false&&data.clearance_verified===false&&
+      data.effective_acl_evaluated===false&&count(data.examined)&&count(data.omitted)&&
+      c&&typeof c==="object"&&!Array.isArray(c)&&Object.keys(c).length===keys.length&&keys.every(key=>count(c[key]))&&
+      c.permitted_files===data.examined-data.omitted&&
+      c.permitted_files===c.not_observed+c.completed_observations+c.partial_observations&&
+      c.awaiting_review+c.reviewed_documents===c.completed_observations+c.partial_observations;
+  }
   async function askInventory(){
     if(getOperation()!==null||getJob()?.state==="active"||!getScanId())return;
     const root=Number($("root").value),stamp=organizationEpoch,snapshot=getScanId(),scope=getScopeDigest(),question=$("ask-question").value,format=$("ask-format").value;
@@ -334,7 +360,7 @@ export function createOrganizationUI({$, t, make, metric, api, analysis, run, re
       if(stamp!==organizationEpoch||queryStamp!==answerEpoch||snapshot!==getScanId()||scope!==getScopeDigest()||
         root!==Number($("root").value)||question!==$("ask-question").value||format!==$("ask-format").value)return;
       if(result.root_index!==root||result.scan_id!==snapshot||result.scope_digest!==scope||
-        (format==="raw"?result.presentation_version!==undefined:!validPresentation(result,format))){
+        (format==="raw"?result.presentation_version!==undefined||!validRawCoverage(result):!validPresentation(result,format))){
         resetConversation();throw new Error("stale_or_invalid_query_result");
       }
       selectedTurn={question,data:result};turns.push(selectedTurn);

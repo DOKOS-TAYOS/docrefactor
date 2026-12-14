@@ -27,7 +27,8 @@ from .permissions import permissions
 from .reconcile import compare, history, materialize
 from .organization import current as organization_current, revise as organization_revise, history as organization_history
 from .organization import preview_reentry, approve_reentry
-from .analytics import ask, taxonomy_confirm, taxonomy_preview
+from .analytics import taxonomy_confirm, taxonomy_preview
+from .conversation import ask
 from .structured_results import FORMATS, ask_structured
 from . import taxonomy, placement, plans, local_rehearsal, hybrid_gateway, enterprise, collections
 from . import local_namespace

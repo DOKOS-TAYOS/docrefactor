@@ -39,7 +39,7 @@ from .sources import status as source_status
 from .change_source import refresh_status, capabilities as change_capabilities
 from .organization import current as organization_current, revise as organization_revise, history as organization_history
 from .organization import preview_reentry, approve_reentry
-from .analytics import ask
+from .conversation import ask
 from .structured_results import ask_structured
 
 from .http_security import COOKIE, MAX_BODY, SESSION_SECONDS, SECURITY_HEADERS, LocalGuard, Sessions
