@@ -7,7 +7,7 @@ import unittest
 import zipfile
 from pathlib import Path
 
-from scripts.distribution_evidence import bind_wheelhouse, verify_payload
+from scripts.distribution_evidence import bind_wheelhouse, verify_payload, wheel_notices
 
 
 class DistributionEvidenceTests(unittest.TestCase):
@@ -81,3 +81,59 @@ class DistributionEvidenceTests(unittest.TestCase):
                 archive.writestr("docrefactor/../escape", b"fictional")
             with self.assertRaisesRegex(ValueError, "wheel_member_unsupported"):
                 verify_payload(wheel, source, installed)
+
+
+
+class WheelNoticeTests(unittest.TestCase):
+    def fixture(self, root: Path) -> tuple[Path, dict, bytes]:
+        wheel = root / "example-1.0-py3-none-any.whl"
+        member = "example-1.0.dist-info/licenses/LICENSE"
+        raw = b"Fictional notice bytes\r\n"
+        with zipfile.ZipFile(wheel, "w") as archive:
+            archive.writestr(member, raw)
+            archive.writestr("example/__init__.py", b"# synthetic")
+        row = {"name": "example", "notice_files": [{
+            "path": member, "bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest(),
+            "record_sha256_matches": True}]}
+        return wheel, row, raw
+
+    def test_exact_notice_copy_and_portable_destination(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            wheel, row, raw = self.fixture(Path(temp))
+            result = wheel_notices(wheel, row)
+            self.assertEqual(len(result), 1)
+            self.assertEqual(result[0][1], raw)
+            self.assertEqual(result[0][0]["bundle_path"], "LICENSE_NOTICES/example/01.txt")
+            self.assertEqual(result[0][0]["sha256"], hashlib.sha256(raw).hexdigest())
+
+    def test_wrong_digest_and_unverified_notice(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            wheel, row, _ = self.fixture(Path(temp))
+            row["notice_files"][0]["sha256"] = "0" * 64
+            with self.assertRaisesRegex(ValueError, "wheel_notice_hash_mismatch"):
+                wheel_notices(wheel, row)
+            row["notice_files"][0]["record_sha256_matches"] = None
+            with self.assertRaisesRegex(ValueError, "invalid_notice_inventory"):
+                wheel_notices(wheel, row)
+
+    def test_extra_notice_and_unsafe_member(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            wheel, row, _ = self.fixture(Path(temp))
+            with zipfile.ZipFile(wheel, "a") as archive:
+                archive.writestr("example-1.0.dist-info/NOTICE", b"unrecorded")
+            with self.assertRaisesRegex(ValueError, "wheel_notice_set_mismatch"):
+                wheel_notices(wheel, row)
+            with zipfile.ZipFile(wheel, "a") as archive:
+                archive.writestr("example/../escape", b"fictional")
+            with self.assertRaisesRegex(ValueError, "wheel_member_unsupported"):
+                wheel_notices(wheel, row)
+
+    def test_missing_and_foreign_component_notice(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            wheel, row, _ = self.fixture(Path(temp))
+            row["notice_files"][0]["path"] = "example-1.0.dist-info/NOTICE"
+            with self.assertRaisesRegex(ValueError, "wheel_notice_set_mismatch"):
+                wheel_notices(wheel, row)
+            row["name"] = "other"
+            with self.assertRaisesRegex(ValueError, "invalid_notice_inventory"):
+                wheel_notices(wheel, row)

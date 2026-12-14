@@ -71,6 +71,10 @@ repeat the existing native journey, the same separate explicit approvals,
 nonroot preflight, exact recovery anchors and rollback are required. No
 native Windows write or new authority.
 
+The [independent Spanish record](V2_TRIAL_RECORD_ES.md) is supplied in the
+temporary bundle. It begins with every task not executed; no CI result is
+substituted for an independent observation.
+
 ## E3: distribution readiness and decision
 
 Review the exact wheel/component inventories, pinned versions, license
@@ -81,3 +85,26 @@ missing provenance, applicable SBOM, license/security findings and independent
 operator evidence before distribution beyond trials. Separate maintainer
 decision for final version, scope and release; no tag or publication in E1.
 B2 and a larger reversible execution profile remain explicitly deferred.
+
+
+### E3a: bounded wheel license evidence candidate
+
+Reuse the existing verified wheelhouse and installed component inventory.
+For each exact base/server wheel, match the entire bounded dist-info notice
+set with the installed inventory, verify SHA-256 and length against each
+digest-bearing RECORD notice, and copy the literal bytes to generated safe
+bundle filenames without extracting archive paths. Refuse missing, extra,
+duplicate, unsafe, encrypted, oversized or mismatched notice evidence.
+LICENSE_NOTICE_INDEX.json binds exact component/version/wheel hash and
+declared license evidence to the included copies; SHA256SUMS includes them.
+The existing temporary distribution workflow builds this evidence on both
+platforms. Four new synthetic regression methods; no extra runtime package,
+workflow or native identity.
+
+This is a scoped notice inventory, not a standardized complete SBOM or a
+legal compliance assessment. It deliberately does not infer SPDX identifiers
+from broad classifiers, claim copyright ownership, audit OS/Python/browser/
+native bundled components or authenticate upstream provenance. Those remain
+separate E3 gates; a future candidate needs an explicitly scoped SBOM with
+dependencies and native components, artifact authenticity and reviewed
+notices/obligations. Independent acceptance remains pending.
