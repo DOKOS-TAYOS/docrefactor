@@ -16,7 +16,7 @@ import sys
 import time
 from pathlib import Path
 
-from docrefactor.corpus_benchmark import score
+from docrefactor.corpus_benchmark import coverage_score, score
 from docrefactor.format_worker import analyze_format, MAX_PDF_PAGES
 from docrefactor.gold_corpus import cases, pdf_objects
 from docrefactor.text_worker import analyze_text, MAX_BYTES
@@ -161,6 +161,65 @@ def inventory() -> dict[str, object]:
             "notices": notices}
 
 
+def holdout_report() -> dict[str, object]:
+    from holdout import cases as holdout_cases
+
+    baseline_rows, candidate_rows = [], []
+    paired = {key: {"added_tp": 0, "added_fp": 0, "lost_tp": 0, "lost_fp": 0}
+              for key in ("credential_assignment", "email_pattern", "private_key_marker")}
+    for name, raw, labels, expected in holdout_cases():
+        digest = hashlib.sha256(raw).hexdigest()
+        start = time.perf_counter()
+        baseline = analyze_format(raw, "pdf")
+        baseline_seconds = time.perf_counter() - start
+        start = time.perf_counter()
+        proposed = candidate(raw, baseline)
+        candidate_seconds = time.perf_counter() - start
+        if proposed.get("extra_status") != expected:
+            raise RuntimeError("holdout_status_mismatch:" + name)
+        if expected == "baseline_rejected":
+            if baseline != {"error": "pdf_invalid"} or proposed != {**baseline, "extra_status": expected}:
+                raise RuntimeError("holdout_baseline_rejection_changed:" + name)
+        else:
+            if "error" in baseline or "error" in proposed:
+                raise RuntimeError("holdout_unexpected_rejection:" + name)
+            retained = {key: value for key, value in proposed.items()
+                        if key not in {"extra_status", "extra_reason", "annotations_examined",
+                                       "metadata_fields_considered", "signals"}}
+            if retained != {key: value for key, value in baseline.items() if key != "signals"}:
+                raise RuntimeError("holdout_baseline_observation_changed:" + name)
+            if set(proposed["signals"]) != set(baseline["signals"]) or any(
+                    proposed["signals"][key] < value for key, value in baseline["signals"].items()):
+                raise RuntimeError("holdout_baseline_signal_suppressed:" + name)
+            if expected == "not_evaluated" and proposed != {
+                    **baseline, "extra_status": expected, "extra_reason": "pdf_extra_abstained"}:
+                raise RuntimeError("holdout_partial_extra_retained:" + name)
+            if name in {"custom-info-omitted", "action-omitted", "widget-value-omitted"} and (
+                    proposed["signals"] != baseline["signals"]):
+                raise RuntimeError("holdout_excluded_field_examined:" + name)
+        if hashlib.sha256(raw).hexdigest() != digest:
+            raise RuntimeError("holdout_fixture_changed:" + name)
+        for key in paired:
+            before = bool(baseline.get("signals", {}).get(key, 0))
+            after = bool(proposed.get("signals", {}).get(key, 0))
+            if before != after:
+                paired[key][("added_" if after else "lost_") + ("tp" if key in labels else "fp")] += 1
+        for result, rows, seconds in ((baseline, baseline_rows, baseline_seconds),
+                                      (proposed, candidate_rows, candidate_seconds)):
+            rows.append({"name": name, "fixture_kind": "a3b_frozen_v1", "sha256": digest,
+                         "positive": labels, "actual_status": "rejected" if "error" in result else "partial",
+                         "detected": sorted(key for key, value in result.get("signals", {}).items() if value),
+                         "error": result.get("error"), "extra_status": result.get("extra_status"),
+                         "seconds": round(seconds, 7)})
+    return {"fixture_count": len(candidate_rows), "independently_annotated": False,
+            "baseline": baseline_rows, "candidate": candidate_rows,
+            "baseline_metrics": score(baseline_rows), "candidate_metrics": score(candidate_rows),
+            "baseline_coverage_metrics": coverage_score(baseline_rows),
+            "candidate_coverage_metrics": coverage_score(candidate_rows), "paired_changes": paired,
+            "expected_extra_statuses_verified": True, "baseline_invariants_verified": True,
+            "candidate_adopted": False, "complete_coverage": False}
+
+
 def main() -> None:
     if len(sys.argv) != 1 or os.getuid() == 0:
         raise RuntimeError("research_requires_nonroot_and_no_arguments")
@@ -206,7 +265,9 @@ def main() -> None:
         raise RuntimeError("annotation_limit_not_enforced")
     if by_name["pdf-action-only"]["detected"]:
         raise RuntimeError("action_content_unexpectedly_examined")
+    holdout = holdout_report()
     print(json.dumps({"synthetic_only": True, "gold_version": 3,
+                      "a3b_frozen_holdout": holdout,
                       "baseline": baseline_rows, "candidate": candidate_rows,
                       "baseline_metrics": score(baseline_rows), "candidate_metrics": score(candidate_rows),
                       "package": packages, "python": sys.version.split()[0],
