@@ -2377,9 +2377,24 @@ pattern=".secret"
             expect(page.locator("#review-coverage-gaps")).to_contain_text(
                 "Partes del paquete no seleccionadas: 1")
             viewport = page.viewport_size
-            for width in (390, 320):
-                page.set_viewport_size({"width": width, "height": 800})
-                self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"))
+            saved_controls = page.locator(".batch-list-controls")
+            saved_list = page.locator("#batch-list")
+            expect(saved_list.locator("option")).to_have_count(1)
+            for language in ("en", "es"):
+                page.locator("#lang").select_option(language)
+                for width in (1440, 390, 320):
+                    with self.subTest(language=language, width=width):
+                        page.set_viewport_size({"width": width, "height": 800})
+                        self.assertTrue(saved_controls.evaluate("""node => {
+                            const bounds = node.getBoundingClientRect();
+                            return [...node.querySelectorAll("label,select,button")].every(el => {
+                                const rect = el.getBoundingClientRect();
+                                return rect.width > 0 && rect.left >= bounds.left - 2 &&
+                                    rect.right <= bounds.right + 2;
+                            });
+                        }"""), "Populated saved batch controls overflow their container")
+                        self.assertTrue(page.evaluate(
+                            "document.documentElement.scrollWidth <= innerWidth + 2"))
             page.set_viewport_size(viewport)
             page.locator("#root").select_option("1")
             expect(panel).to_be_hidden()
