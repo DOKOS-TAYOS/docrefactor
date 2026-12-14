@@ -157,3 +157,13 @@ huellas de miembros binarios detectados por nombre, no sus dependencias
 internas o del sistema. La evidencia de compilación vincula revisión, árbol
 Git, workflow, run y archivos del bundle; no está firmada. No equivale a
 una atestación de autenticidad, SBOM completa o autorización de release.
+
+
+El PR de consolidación E3c exige además que el paso «Validate CycloneDX
+schema in isolated CI-only environment» del run de distribución haya
+terminado correctamente antes de utilizar el bundle. Contrasta el SHA-256
+de SBOM.cdx.json con el registro del paso. Es validación estructural
+Draft-07 contra los esquemas oficiales de la revisión fijada (sin
+aserciones opcionales format), no una comprobación de autenticidad o
+cobertura completa. Sigue registrando resultados humanos por plataforma
+en V2_TRIAL_RECORD_ES.md; los resultados de CI no los rellenan.

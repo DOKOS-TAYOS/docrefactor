@@ -186,3 +186,103 @@ Four synthetic regression methods, existing distribution matrix; no new
 runtime or build dependency. Formal external schema validation is not yet
 part of CI. Exact-head tests and distribution pending; no human acceptance,
 version change or release.
+
+
+## E3b integrated evidence (2026-12-14)
+
+PR #169 head daec37771c3f8eff5e5b5814f57eb872e061881e passed CI
+[49383787638](https://github.com/DOKOS-TAYOS/docrefactor/actions/runs/49383787638)
+13/13 and distribution [49383787644](https://github.com/DOKOS-TAYOS/docrefactor/actions/runs/49383787644)
+2/2. Built merge revision bf81459b82c06129261dbd67a8cbd37fa263ba0f and
+integrated d00f6cb5602c5904aaec7e9186864174d20eaf24 share the exact tree
+89acc0ba60d6e694223636b0185f35c405b3055b. See
+[artifact verification](https://github.com/DOKOS-TAYOS/docrefactor/pull/169#issuecomment-7712814293).
+
+| Platform | Artifact ID | ZIP SHA-256 | SBOM SHA-256 |
+| --- | --- | --- | --- |
+| Linux | 16805690916 | ab73203f7502f8d6d01ee43a39d0c40354df3faf19cadd40f6b39e64ff421b4a | 51bdab81c2c132e94a6e966249989ac722efba4572b161f6332f696184776aad |
+| Windows | 16805725793 | ce55df76fe017f29f49eb7b71ccdf0a2a1877797a56425a68a61faf6b0b0571f | 854730422facbc514cc25080cbb6b53db1b5b82c4aea45bc38aad2543bc242d3 |
+
+Exact ZIP/file hashes and independent wheel-metadata graph comparison:
+15/16 components, 34/36 dependency edges, 15/16 dist-info notices, one
+native binary per platform, 146/48 manifest files. The seven selected
+build-material SHA-256 values match source bytes; 145/47 provenance subjects
+match. This is unsigned evidence. No signed attestation verified.
+
+### Additional read-only review of the actual #169 artifacts
+
+Read the copied dist-info notice texts for every wheel, not just the
+license classifiers. The observed texts are MIT, BSD 3-clause, Apache 2.0
+and PSF license terms. Click and Colorama's notices contain BSD 3-clause
+conditions; h11's notice is MIT. Keep the exact notice bytes, copyright
+and disclaimer texts, including the complete PSF and Apache texts. Do not
+upgrade the machine-generated license expression based solely on a broad
+classifier. This inspection is not a legal clearance or a review of every
+embedded/native component's obligations.
+
+Static binary inspection only (GNU readelf -d and objdump -p; hashes
+matched the wheel's SBOM file entry; never load the binaries):
+
+- Linux Pydantic-core 2.46.5 ELF direct DT_NEEDED entries: libgcc_s.so.1,
+  librt.so.1, libpthread.so.0, libdl.so.2, libc.so.6, ld-linux-x86-64.so.2.
+  No RPATH/RUNPATH reported by this inspection.
+- Windows Pydantic-core 2.46.5 PE import table: bcryptprimitives.dll,
+  api-ms-win-core-synch-l1-2-0.dll, python312.dll, KERNEL32.dll, ntdll.dll,
+  VCRUNTIME140.dll, api-ms-win-crt-math-l1-1-0.dll,
+  api-ms-win-crt-runtime-l1-1-0.dll, api-ms-win-crt-heap-l1-1-0.dll.
+
+These are imported library names, not an installed OS dependency inventory,
+verified versions or full transitive linkage. Embedded Rust crates and
+upstream wheel build inputs are not established by this inspection. The
+Linux bundle's first-party native source has separate recovery/movement
+code digests; no native Windows profile is admitted.
+
+## E3c: formal SBOM gate and closure checkpoint (candidate)
+
+Validate the exact generated SBOM before temporary artifact upload using
+unmodified upstream CycloneDX 1.6.1 schemas at Git revision
+8a27bfd1be5be0dcb2c208a34d2f4fa0b6d75bd7. Pin SHA-256 for the main, SPDX
+and JSF schemas; download only these public files with bounded reads, then
+resolve references offline. Use the standard jsonschema Draft7Validator
+in a separate Python 3.12 CI-only venv with six exact binary package pins,
+pip check and separate OSV advisory check. These tools are not in the
+distributed wheelhouse or runtime. Preserve Apache-2.0 schema attribution
+(https://github.com/CycloneDX/specification/tree/8a27bfd1be5be0dcb2c208a34d2f4fa0b6d75bd7);
+the pinned validator dependencies declare permissive licenses. No schema
+or third-party code copied into the shipped package. Strict JSON rejects
+duplicate keys/non-finite values. Require actual format/version and three
+negative controls. Log the SBOM SHA-256, schema revision/digests, validator
+versions and scope. Draft-07 structural validation deliberately does not
+enable optional format assertions. Do not mistake schema validity for
+semantic correctness; the existing exact wheel and graph verification
+remains necessary. Distribution job failure blocks upload. No new workflow
+or permissions. Current-head CI/distribution pending; do not mark E3c
+passed until both platform schema reports exist.
+
+### Maintainer checkpoint (no release authorization)
+
+1. Independent E2: obtain the reviewed exact-candidate Windows and
+   Linux/WSL offline trial bundles and perform/record the synthetic
+   operator tasks in MVP_TRIAL_ES.md and V2_TRIAL_RECORD_ES.md. A trusted
+   independent tester can do the tasks, but the maintainer must assess
+   the actual evidence. Never fabricate human task, timing, accessibility
+   or acceptance results. The historical native derivative is optional
+   to repeat only with separate existing-scope authorization.
+2. Scope: explicitly decide whether to accept the restricted model-free
+   trial as the v0.2.0 scope or keep the version open. The unrestricted
+   roadmap exit is not met: B2 inference, PDF candidate adoption, native
+   Windows writes, general reversible batches, enterprise/live semantics
+   and broader execution remain deferred. No release or version change
+   from this checkpoint.
+3. Supply chain: the current scoped wheel SBOM and unsigned traceability
+   are not full native/OS/embedded dependency evidence or authenticity.
+   Decide whether to retain a restricted evaluation-only distribution
+   pending stronger evidence, or separately authorize investigation and
+   signing/attestation permissions. Signing the project artifact would
+   still not prove upstream wheel authenticity or all third-party license
+   obligations; independent verification and scoped license review remain
+   required before broader distribution. Do not enable permissions here.
+4. Only after acceptable evidence and an explicit scope decision, authorize
+   release preparation (version, changelog, final candidate CI/distribution,
+   reviewed supply-chain evidence) and separately authorize publication.
+   The package remains 0.1.0a1.
