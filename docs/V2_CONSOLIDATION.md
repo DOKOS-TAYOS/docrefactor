@@ -11,7 +11,7 @@ Retain the historical accepted MVP and its native code identities.
 | A | #157–160 integrated; installed gold v3 batch regression in #158; bounded coverage summaries | Independent installed mixed-format operator journey; PDF candidate admission deferred, not parser adoption |
 | B | #161 offline exact response validator; sanitized diagnosis in #163 | B2 framed simulated transport and separate authorization before any control inference; no model quality claim |
 | C | #162–164 integrated; 70 specification-led outcomes per Python/OS matrix | Independent bilingual operator evaluation; installed package regression in E1 |
-| D | #165 integrated; #166 alternate-draft evaluation candidate | Current-head D2 CI; larger execution profile explicitly deferred under current authorization |
+| D |  #165–166 integrated; D2 exact-head CI 13/13, four evaluation methods on each Python/OS matrix | Larger execution profile explicitly deferred under current authorization |
 | E | Existing wheel, inventory, recovery and temporary bundle tooling | E1 installed regression, fresh distribution evidence, independent restricted trial and final scope/release decision |
 
 The engineering result does not satisfy every exit of the unrestricted
