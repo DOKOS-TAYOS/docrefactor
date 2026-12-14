@@ -30,7 +30,7 @@ Reuse deterministic bilingual analytics, typed structured outputs, versioned org
 
 - C1 (integrated #162 at 7886234; exact-head CI/research 19/19): historical document coverage and review accounting through a single read-only, scope/scan-bound query in English and Spanish, with aggregate-only raw/table output and no new native closure. Reuse the latest review queue; preserve omission/prefix indicators and distinguish observation status from review status. See [C1 contract](STRUCTURED_RESULTS_CONTRACT.md#v2-c1-historical-review-coverage). Require exact-head CI before integration.
 - C2 (candidate): bounded evidence-backed explanation of a selected permitted document and its recorded evidence IDs, with explicit revision and coverage, no raw content or clearance. Reuse current authorization and avoid changes to the accepted native code identities.
-- C3: independently specified bilingual model-free question tasks and refusal/abstention evaluation, including missing/stale context, denied evidence and unsupported instructions. Only then assess additional deterministic organization tools.
+- C3 (candidate, contingent on C2 integration): [specification-led bilingual evaluation v1](CONVERSATION_EVALUATION.md) with a new two-root synthetic fixture, literal oracle, expected refusals/abstentions, scope changes and source/state immutability. Not independent human acceptance. Require exact-head CI before advancing to V2-D plan quality; no new native operation profile or inference.
 
 ## V2-D — broader reversible organization
 
