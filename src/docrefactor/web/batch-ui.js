@@ -1,7 +1,26 @@
 // Explicit selection, digest-bound approval and one confirmed checkpoint.
 // No implicit processing; stale UI responses never repopulate another root.
+const maxSelection=96; // Retain the HTTP 4096-byte body boundary.
+const maxBatchBytes=32*1024**2; // The exact server preview remains authoritative.
+
+// A convenience for the explicit displayed-candidate filter, not an approval.
+// Refuse rather than silently clip the displayed rows or replace a selection.
+export function displayedCandidates(queue,selectionSize){
+  const items=queue?.items;
+  if(selectionSize!==0||queue?.filter!=="extraction_candidate"||!Array.isArray(items)||
+     !items.length||items.length>maxSelection||new Set(items.map(item=>item.item_id)).size!==items.length)return null;
+  let bytes=0;
+  for(const item of items){
+    const readiness=item.extraction_readiness;
+    if(!readiness||readiness.candidate!==true||readiness.previously_rejected!==false||
+       !Number.isSafeInteger(readiness.approved_bytes)||readiness.approved_bytes<0)return null;
+    bytes+=readiness.approved_bytes;
+    if(bytes>maxBatchBytes)return null;
+  }
+  return items;
+}
+
 export function createBatchUI({$,t,make,api,analysis,run,renderJob,getScanId,getOperation,getJob,openSaved}) {
-  const maxSelection=96; // Retain the HTTP 4096-byte body boundary.
   let stamp=0,selection=new Map(),proposal=null,current=null,jobs=[],graph=null,readiness=null;
   let queue=null,queueEpoch=0;
   const root=()=>Number($("root").value);
@@ -46,8 +65,14 @@ export function createBatchUI({$,t,make,api,analysis,run,renderJob,getScanId,get
       return row;
     }));
   }
+  function refreshBulkControl(busy=Boolean(getOperation()),active=getJob()?.state==="active"){
+    const button=$("review-queue-select-candidates");
+    const candidates=displayedCandidates(queue,selection.size);
+    button.disabled=busy||active||!getScanId()||!candidates||queue.scan_id!==getScanId()||queue.root_index!==root();
+    button.textContent=t("reviewQueueSelectCandidates")+(queue?.filter==="extraction_candidate"?" ("+queue.items.length+")":"");
+  }
   function renderReviewQueue(){
-    renderTagSummary();
+    renderTagSummary();refreshBulkControl();
     $("review-queue-table").hidden=!queue;
     $("review-queue-summary").textContent=queue?
       t("reviewQueueFolder")+": "+queue.parent+" · "+
@@ -56,6 +81,10 @@ export function createBatchUI({$,t,make,api,analysis,run,renderJob,getScanId,get
       t("graphExamined")+": "+queue.examined_files+" · "+
       t(queue.examined_all_observed_files?"graphAllObserved":"graphLimit")+" · "+
       Object.entries(queue.counts).map(([key,value])=>t("review_queue_"+key)+": "+value).join(" · ")+" · "+
+      (queue.unobserved_extraction?
+        t("reviewQueueReady")+": "+queue.unobserved_extraction.candidate+" · "+
+        t("reviewQueueBlocked")+": "+queue.unobserved_extraction.blocked+" · "+
+        t("reviewQueuePreviouslyRejected")+": "+queue.unobserved_extraction.previously_rejected+" · ":"")+
       t("reviewQueueShown")+": "+queue.items.length+"/"+queue.matched_in_examined+
       (queue.result_limit_reached?" · "+t("reviewQueueResultLimit"):""):"";
     $("review-queue-items").replaceChildren(...(queue?.items||[]).map(item=>{
@@ -66,7 +95,13 @@ export function createBatchUI({$,t,make,api,analysis,run,renderJob,getScanId,get
         make("td",Object.entries(item.tags).map(([key,value])=>t("tag_"+key)+": "+t("tag_"+value)).join(" · ")||t("noPositiveTags"),"context-text"));
       const action=make("td","");
       if(item.review_state==="not_observed"){
-        action.append(selectionButton(item,queue.scan_id,queue.root_index));
+        const readiness=item.extraction_readiness;
+        if(readiness?.candidate){
+          if(readiness.previously_rejected)action.append(make("span",t("reviewQueuePriorRejectedHint"),"sub"));
+          action.append(selectionButton(item,queue.scan_id,queue.root_index));
+        }else{
+          action.append(make("span",readiness?.reason?t("ready_"+readiness.reason):t("reviewQueueUnknown"),"sub"));
+        }
       }else{
         const c=context(),epoch=queueEpoch,scan=queue.scan_id,index=queue.root_index;
         const button=make("button",t("savedEvidence"),"queue-evidence-action secondary");
@@ -187,6 +222,7 @@ export function createBatchUI({$,t,make,api,analysis,run,renderJob,getScanId,get
     $("batch-cancel").disabled=busy||current?.state!=="active";
     $("graph-coverage-load").disabled=busy||!getScanId();
     $("extraction-readiness-load").disabled=blocked;
+    refreshBulkControl(busy,active);
     $("review-queue-load").disabled=blocked;
     $("review-queue-filter").disabled=blocked;
     $("review-queue-parent").disabled=blocked;
@@ -211,7 +247,7 @@ export function createBatchUI({$,t,make,api,analysis,run,renderJob,getScanId,get
     await analysis(async()=>{
       const c=context(),body=selectedBody();proposal=null;render();
       const result=await api(base+"/start",{...body,approval_digest:accepted.approval_digest,confirmed:true});
-      if(valid(c)){selection.clear();upsert(result);graph=null;render();}
+      if(valid(c)){selection.clear();upsert(result);graph=null;clearReviewQueue();render();}
     });
   }
   async function list(){
@@ -240,7 +276,7 @@ export function createBatchUI({$,t,make,api,analysis,run,renderJob,getScanId,get
       const c=context();current=null;graph=null;render();
       const body=cancel?{confirmed:true}:{confirmed:true,expected_ordinal:pending.ordinal};
       const result=await api(path(accepted.batch_id)+(cancel?"/cancel":"/step"),body);
-      if(valid(c)&&result.root_index===c.root){upsert(result);render();}
+      if(valid(c)&&result.root_index===c.root){upsert(result);clearReviewQueue();render();}
     });
   }
   async function loadReadiness(){
@@ -274,5 +310,12 @@ export function createBatchUI({$,t,make,api,analysis,run,renderJob,getScanId,get
   });
   $("review-queue-tag-state").addEventListener("change",clearReviewQueue);
   $("review-queue-load").addEventListener("click",()=>run(loadReviewQueue));
+  $("review-queue-select-candidates").addEventListener("click",()=>{
+    const candidates=displayedCandidates(queue,selection.size);
+    if(!candidates||getOperation()||getJob()?.state==="active"||!getScanId()||
+       queue.scan_id!==getScanId()||queue.root_index!==root())return;
+    for(const item of candidates)selection.set(item.item_id,item.relative_path);
+    invalidateProposal();render();renderJob();
+  });
   return {clear,render,updateControls,selectionButton,clearReviewQueue,setReviewCapabilities};
 }

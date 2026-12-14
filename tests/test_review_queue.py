@@ -1,13 +1,14 @@
 """Historical review queue: scope, latest evidence, corrections and limits."""
 from __future__ import annotations
 
+import hashlib
 import json
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from docrefactor import review_queue
+from docrefactor import extraction_batch, review_queue
 from docrefactor.core import AuditError, load_config
 from docrefactor.demo import CONFIG, initialize
 from docrefactor.evidence import record, review
@@ -62,6 +63,65 @@ class ReviewQueueTests(unittest.TestCase):
         self.assertEqual(result["tag_summary"]["reviewed_documents"], 0)
         self.assertEqual(result["tag_summary"]["counts"]["credentials"], {"present": 0, "suspected": 0})
         self.assertTrue(all(item["review_id"] is None and item["tags"] == {} for item in result["items"]))
+
+    def test_guided_candidates_exclude_blockers_denials_and_prior_rejections(self) -> None:
+        from test_formats import sample_docx
+
+        folder = self.cfg.roots[0] / "guided"
+        folder.mkdir()
+        for name, raw in (("bad.txt", b"\xff"), ("good.txt", b"synthetic"),
+                          ("sample.docx", sample_docx()), ("legacy.doc", b"unsupported"),
+                          ("private.txt", b"denied"), ("ai-only.txt", b"denied")):
+            (folder / name).write_bytes(raw)
+        self.path.write_text(CONFIG + '\n[[deny]]\noperation="read"\nkind="exact"\n'
+                             'pattern="guided/private.txt"\n'
+                             '[[deny]]\noperation="ai"\nkind="exact"\n'
+                             'pattern="guided/ai-only.txt"\n', encoding="utf-8")
+        self.cfg = load_config(self.path)
+        current = scan(self.cfg)["scan_id"]
+        db = self.cfg.state / "inventory.sqlite3"
+        before = hashlib.sha256(db.read_bytes()).hexdigest()
+        with patch("docrefactor.evidence.extract_in_snapshot") as reader:
+            queue = review_queue.query(self.cfg, parent="guided", filter_by="extraction_candidate")
+            self.assertEqual(queue["unobserved_extraction"], {
+                "candidate": 3, "blocked": 1, "previously_rejected": 0,
+                "blocked_by_reason": {"unsupported_extraction_format": 1}})
+            self.assertEqual(queue["counts"]["read_or_ai_denied"], 2)
+            self.assertEqual([row["relative_path"] for row in queue["items"]],
+                             ["guided/bad.txt", "guided/good.txt", "guided/sample.docx"])
+            selected = [row["item_id"] for row in queue["items"]]
+            proposal = extraction_batch.preview(self.cfg, current, selected)
+            self.assertTrue(all(row["status"] == "pending" for row in proposal["items"]))
+            self.assertEqual(sum(row["extraction_readiness"]["approved_bytes"] for row in queue["items"]),
+                             proposal["approved_bytes"])
+            unobserved = review_queue.query(self.cfg, parent="guided", filter_by="not_observed")
+            blocked = next(row for row in unobserved["items"] if row["relative_path"].endswith("legacy.doc"))
+            self.assertFalse(blocked["extraction_readiness"]["candidate"])
+            self.assertNotIn("guided/private.txt", json.dumps(unobserved))
+            self.assertNotIn("guided/ai-only.txt", json.dumps(unobserved))
+            limited = review_queue.query(self.cfg, parent="guided", filter_by="extraction_candidate", limit=1)
+            self.assertTrue(limited["result_limit_reached"])
+            self.assertEqual(limited["unobserved_extraction"], queue["unobserved_extraction"])
+            reader.assert_not_called()
+        self.assertEqual(hashlib.sha256(db.read_bytes()).hexdigest(), before)
+        job = extraction_batch.start(self.cfg, current, selected, proposal["approval_digest"], confirmed=True)
+        for ordinal in range(3):
+            job = extraction_batch.step(self.cfg, job["batch_id"], confirmed=True, expected_ordinal=ordinal)
+        self.assertEqual(job["counts"], {"pending": 0, "completed": 1, "partial": 1, "rejected": 1})
+        remaining = review_queue.query(self.cfg, parent="guided", filter_by="extraction_candidate")
+        self.assertEqual(remaining["items"], [])
+        self.assertEqual(remaining["counts"]["awaiting_review"], 2)
+        self.assertEqual(remaining["unobserved_extraction"], {
+            "candidate": 0, "blocked": 1, "previously_rejected": 1,
+            "blocked_by_reason": {"unsupported_extraction_format": 1}})
+        all_unobserved = review_queue.query(self.cfg, parent="guided", filter_by="not_observed")
+        self.assertTrue(all_unobserved["items"][0]["extraction_readiness"]["previously_rejected"])
+        self.assertTrue(all_unobserved["items"][0]["extraction_readiness"]["candidate"])
+        # A new scan does not inherit rejection history from the old scan.
+        scan(self.cfg)
+        fresh = review_queue.query(self.cfg, parent="guided", filter_by="extraction_candidate")
+        self.assertEqual(fresh["unobserved_extraction"]["candidate"], 3)
+        self.assertEqual(fresh["unobserved_extraction"]["previously_rejected"], 0)
 
     def test_bounds_and_stale_scan(self) -> None:
         result = review_queue.query(self.cfg, file_limit=2, limit=1)

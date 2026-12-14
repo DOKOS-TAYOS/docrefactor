@@ -316,11 +316,113 @@ def installed_representative_smoke(root: Path) -> dict[str, object]:
             "source_fingerprint_unchanged": True, "human_acceptance": False}
 
 
+def installed_mixed_batch_smoke(root: Path) -> dict[str, object]:
+    """Use the installed model-free package and fixed gold corpus, never user files."""
+    from docrefactor import extraction_batch as batch, review_queue
+    from docrefactor.core import AuditError, load_config
+    from docrefactor.evidence import get_evidence
+    from docrefactor.extraction import pdf_availability
+    from docrefactor.gold_corpus import create
+    from docrefactor.inventory import scan
+
+    require(sys.prefix != sys.base_prefix and
+            Path(batch.__file__).resolve().is_relative_to(Path(sys.prefix).resolve()),
+            "installed_mixed_batch_environment")
+    workspace = root / "distribution-smoke" / "mixed-batch"
+    manifest = create(workspace, version=3)
+    path = workspace / "docrefactor.toml"
+    config = load_config(path)
+    inventory = scan(config)
+    scan_id = inventory["scan_id"]
+    cases = {case["name"]: case for case in manifest["cases"]}
+    source = workspace / "copy"
+
+    def fingerprint() -> dict[str, tuple[int, str]]:
+        return {entry.name: (entry.stat().st_mtime_ns, hashlib.sha256(entry.read_bytes()).hexdigest())
+                for entry in source.iterdir() if entry.is_file() and not entry.is_symlink()}
+
+    before = fingerprint()
+    require(inventory["status"] == "completed" and len(cases) == len(before) == 55
+            and set(before) == set(cases) and all(before[name][1] == case["sha256"]
+                                                   for name, case in cases.items()),
+            "installed_mixed_batch_fixture")
+    # The base/server wheel profile intentionally does not install the PDF extra.
+    pdf_status = pdf_availability()
+    require(pdf_status in {"pdf_extra_required", "pdf_platform_unsupported"},
+            "installed_mixed_batch_pdf_profile")
+    readiness = batch.readiness(config, scan_id=scan_id)
+    queue = review_queue.query(config, scan_id=scan_id, filter_by="extraction_candidate")
+    require(readiness["counts"] == {"candidate": 46, "blocked": 8, "read_denied": 1}
+            and queue["unobserved_extraction"]["candidate"] == len(queue["items"]) == 46
+            and queue["unobserved_extraction"]["previously_rejected"] == 0
+            and queue["examined_all_observed_files"] and not queue["result_limit_reached"]
+            and not readiness["source_contents_read"] and not queue["source_contents_read"],
+            "installed_mixed_batch_readiness")
+    selected = [item["item_id"] for item in queue["items"]]
+    names = {item["item_id"]: item["relative_path"] for item in queue["items"]}
+    proposal = batch.preview(config, scan_id, selected)
+    require(all(row["status"] == "pending" for row in proposal["items"])
+            and sum(item["extraction_readiness"]["approved_bytes"] for item in queue["items"])
+            == proposal["approved_bytes"], "installed_mixed_batch_preview")
+    job = batch.start(config, scan_id, selected, proposal["approval_digest"], confirmed=True)
+    steps = 0
+    start = time.monotonic()
+    while job["state"] == "active":
+        require(steps < len(selected), "installed_mixed_batch_step_limit")
+        pending = next(item for item in job["items"] if item["status"] == "pending")
+        config = load_config(path)
+        job = batch.step(config, job["batch_id"], confirmed=True, expected_ordinal=pending["ordinal"])
+        steps += 1
+        if steps == 1:
+            try:
+                batch.step(config, job["batch_id"], confirmed=True, expected_ordinal=pending["ordinal"])
+            except AuditError as exc:
+                require(str(exc) == "stale_extraction_batch_checkpoint", "installed_mixed_batch_stale_step")
+            else:
+                raise RuntimeError("installed_mixed_batch_stale_step_accepted")
+    require(steps == 46 and job["counts"] == {"pending": 0, "completed": 30, "partial": 10, "rejected": 6}
+            and not job["complete_inventory_coverage"] and not job["egress_authorized"],
+            "installed_mixed_batch_outcomes")
+    for item in job["items"]:
+        case = cases[names[item["item_id"]]]
+        require(item["status"] == case["expected_status"] and item["reason"] == case["expected_error"],
+                "installed_mixed_batch_case_mismatch")
+        if item["evidence_id"] is not None:
+            evidence = get_evidence(config, item["item_id"])
+            observation = evidence["observation"]
+            require(evidence["evidence_id"] == item["evidence_id"]
+                    and [ref["status"] for ref in observation["references"]] == case["references"]
+                    and observation["references_truncated"] == case["references_truncated"]
+                    and not observation["egress_authorized"] and not observation["eligible_for_removal"],
+                    "installed_mixed_batch_evidence")
+    remaining = review_queue.query(config, filter_by="extraction_candidate")
+    require(not remaining["items"] and remaining["unobserved_extraction"]["candidate"] == 0
+            and remaining["unobserved_extraction"]["blocked"] == 8
+            and remaining["unobserved_extraction"]["previously_rejected"] == 6
+            and remaining["counts"]["awaiting_review"] == 40,
+            "installed_mixed_batch_remaining")
+    cancel_items = selected[:2]
+    cancel_preview = batch.preview(config, scan_id, cancel_items)
+    cancelled = batch.start(config, scan_id, cancel_items, cancel_preview["approval_digest"], confirmed=True)
+    cancelled = batch.cancel(config, cancelled["batch_id"], confirmed=True)
+    require(cancelled["state"] == "cancelled" and cancelled["counts"]["pending"] == 2
+            and batch.step(config, cancelled["batch_id"], confirmed=True) == cancelled,
+            "installed_mixed_batch_cancel")
+    require(fingerprint() == before and {entry.name for entry in source.iterdir()} == set(cases),
+            "installed_mixed_batch_source_changed")
+    return {"files": 55, "candidates": 46, "metadata_blocked": 8, "read_denied": 1,
+            "completed": 30, "partial": 10, "rejected_at_step": 6, "confirmed_steps": steps,
+            "pdf_status": pdf_status, "seconds": round(time.monotonic() - start, 3),
+            "prior_rejection_filter_verified": True, "stale_step_and_cancel_verified": True,
+            "source_fingerprint_unchanged": True, "human_acceptance": False}
+
+
 def main() -> int:
     try:
         result = smoke(Path.cwd())
         result["installed_task_benchmarks"] = installed_task_smoke(Path.cwd())
         result["representative_journey"] = installed_representative_smoke(Path.cwd())
+        result["mixed_batch_journey"] = installed_mixed_batch_smoke(Path.cwd())
     except (OSError, ValueError, KeyError, TypeError, RuntimeError,
             subprocess.SubprocessError, http.client.HTTPException) as exc:
         # Never echo credential, response body, command line or path.
