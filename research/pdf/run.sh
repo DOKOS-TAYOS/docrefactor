@@ -3,7 +3,7 @@
 set -euo pipefail
 context="$(mktemp -d)"
 trap 'rm -rf "$context"' EXIT
-cp research/pdf/{Dockerfile,experiment.py,requirements.txt} "$context/"
+cp research/pdf/{Dockerfile,experiment.py,holdout.py,requirements.txt} "$context/"
 cp -r src/docrefactor "$context/"
 mkdir "$context/wheels"
 # Download only hash-locked public wheels. No package code executed on host.
