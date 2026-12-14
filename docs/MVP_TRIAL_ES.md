@@ -81,3 +81,62 @@ Ejecuta el informe local con la aprobación forward conservada fuera del workspa
 ## 4. Informe independiente de aceptación
 
 En una sesión consolidada registra revisión y hash del artefacto, plataforma/Python, instalación, tareas de auditoría/planificación, teclado/zoom/idiomas, resultado nativo (solo Linux/WSL), huellas y negativas, duración aproximada por bloque, pasos confusos y defectos reproducibles. Distingue lo ejecutado, fallido, no admitido y omitido. No compartas rutas privadas, tokens, anclas, bases de datos ni documentos. No repitas benchmarks de escala. No pruebes formatos o tamaños fuera del alcance. La decisión formal de aceptar el MVP y cualquier release son separadas.
+
+
+## 5. Suplemento de consolidación para el candidato model-free hacia 0.2.0
+
+Este suplemento solo se aplica a un bundle posterior que incluya explícitamente
+las mejoras V2-A/C/D y las pruebas instaladas de E1. No modifica la aceptación
+histórica del MVP ni cambia la versión del paquete (0.1.0a1 durante desarrollo).
+Verifica CI, Distribution and scale, revisión construida y hashes como en la
+sección 1. No uses un artefacto anterior para aceptar las novedades.
+
+En Windows y Linux/WSL, con Python 3.12 y la instalación offline anterior:
+
+1. En la demo representativa de 19 archivos, antes de grabar evidencias,
+   consulta `review coverage` y `cobertura documental`: 19 permitidos,
+   19 sin observación. En la consola usa los formatos tabla y raw.
+   Inspecciona y registra únicamente el documento ficticio
+   `engineering/project-a/links.md` con los controles de confirmación,
+   comprueba la referencia resuelta y la no resuelta, y revisa explícitamente
+   la observación como S3. Consulta
+   `explain evidence: engineering/project-a/links.md` y
+   `explicar evidencia: engineering/project-a/links.md`; exige el mismo ID
+   de evidencia, digest, revisión S3 y cobertura histórica. La cobertura
+   agregada debe mostrar 18 sin observar y una revisada. Un documento
+   conocido sin observación no debe aparecer como revisado. Una ruta
+   inexistente y una instrucción fuera de la gramática deben rechazarse;
+   el formato graph para cobertura debe abstenerse.
+2. Sigue el borrador de MVP_START_ES.md. Inspecciona el borrador guardado
+   explícitamente y comprueba las cuatro prioridades de revisión de
+   referencias históricas, que suman las operaciones seleccionadas. La
+   referencia de links.md al report.txt no trasladado cambia de relación;
+   la referencia no resuelta sigue sin resolverse. El plan permanece
+   bloqueado, con cero operaciones ejecutables. Editar o cambiar de origen
+   invalida la inspección. No realices ningún movimiento de originales.
+3. En otro directorio nuevo y privado, desde el entorno instalado, crea
+   el corpus ficticio mixto versionado:
+   `python -c "from pathlib import Path; from docrefactor.gold_corpus import create; create(Path('fictional-v2-mixed'), version=3)"`.
+   Arranca `python -m docrefactor serve fictional-v2-mixed/docrefactor.toml --generate-token`.
+   Escanea y compara readiness con el manifiesto: 55 archivos, 46 candidatos,
+   8 bloqueados por metadatos/compatibilidad, 1 lectura denegada. En el
+   perfil base/servidor sin extra PDF, usa el filtro de candidatos,
+   previsualización, confirmación y un checkpoint confirmado por archivo.
+   Si completas los 46 pasos, se esperan 30 observaciones completadas,
+   10 parciales, 6 rechazos de checkpoint y 8 bloqueados sin observación;
+   la cobertura conversacional debe reconciliar 54 permitidos, 14 sin
+   observar, 40 pendientes de revisión y cero revisados si no has
+   efectuado revisiones, más 1 omitido. Comprueba los filtros de parciales
+   y rechazos previos. Nunca intentes abrir el archivo denegado ni cambies
+   las restricciones. Registra cualquier resultado parcial o no ejecutado.
+4. En cada colección verifica por separado rutas y SHA-256 de los archivos
+   sintéticos antes/después, teclado, zoom, cambio de idioma, cierre de
+   sesión y parada del servidor. Registra revisión del bundle, plataforma,
+   Python, tareas exactas y tiempos aproximados, fallos/omisiones y
+   observaciones de accesibilidad. No envíes bases de datos, tokens ni
+   documentos, rutas privadas o anclas.
+
+La materialización sigue limitada al perfil Linux/WSL de la sección 3, con
+una o dos operaciones independientes y todas sus aprobaciones. No se
+habilitan nuevas operaciones ni modelos. La prueba independiente y la
+decisión de aceptación del candidato siguen pendientes; la CI no las sustituye.

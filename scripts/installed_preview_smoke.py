@@ -72,7 +72,8 @@ def stop(child: subprocess.Popen) -> None:
         child.wait(timeout=10)
 
 
-def installed_review_smoke(port: int, cookie: str, csrf: str, item: str) -> None:
+def installed_review_smoke(port: int, cookie: str, csrf: str, item: str,
+                           workspace: Path) -> dict[str, object]:
     """Explicit synthetic review and correction through the installed server."""
     def get(path: str) -> dict:
         status, _, raw = request(port, path, cookie=cookie)
@@ -126,6 +127,77 @@ def installed_review_smoke(port: int, cookie: str, csrf: str, item: str) -> None
             "installed_review_scope_or_revision")
     require(get("/api/evidence/reviews?item_id=" + item)["items"] == [first, second],
             "installed_review_history")
+
+    # The five-file manifest and the explicit observation/review receipts above
+    # specify the oracle independently of the conversation result.
+    state = workspace / ".docrefactor" / "inventory.sqlite3"
+    digest = hashlib.sha256(state.read_bytes()).hexdigest()
+    expected_counts = {"permitted_files": 5, "not_observed": 4,
+                       "completed_observations": 1, "partial_observations": 0,
+                       "awaiting_review": 0, "reviewed_documents": 1}
+    expected_fields = {
+        "relative_path": "engineering/project-a/notes.md", "item_id": item,
+        "evidence_id": str(observation["evidence_id"]),
+        "evidence_digest": observation["evidence_digest"],
+        "observation_status": "completed", "review_id": str(second["review_id"]),
+        "review_state": "S4", "coverage_gaps": None,
+    }
+
+    def ask(question: str, fmt: str | None = None) -> dict:
+        payload = {"question": question, "scan_id": before["scan_id"], "root": 0}
+        if fmt is not None:
+            payload["format"] = fmt
+        answer = post("/api/ask", payload)
+        require(answer["scope_digest"] == before["scope_digest"]
+                and answer["scan_id"] == before["scan_id"] and answer["root_index"] == 0
+                and answer["status"] == "partial" and answer["model_calls"] == 0
+                and all(answer[key] is False for key in
+                        ("source_content_read", "source_writes", "state_modified",
+                         "egress_authorized", "effective_acl_evaluated", "clearance_verified")),
+                "installed_conversation_authority_or_binding")
+        return answer
+
+    tasks = 0
+    for coverage, explanation in (("review coverage", "explain evidence: "),
+                                  ("cobertura documental", "explicar evidencia: ")):
+        for fmt in (None, "table"):
+            result = ask(coverage, fmt)
+            counts = (result["review_counts"] if fmt is None else
+                      {key: int(value) for key, value in result["presentation"]["rows"]})
+            require(result["intent"] == "review_coverage" and counts == expected_counts
+                    and "engineering/project-a" not in json.dumps(result),
+                    "installed_conversation_coverage")
+            result = ask(explanation + expected_fields["relative_path"], fmt)
+            fields = (result["explanation"] if fmt is None else
+                      dict(result["presentation"]["rows"]))
+            require(result["intent"] == "evidence_explanation" and fields == expected_fields
+                    and "Fictional notes" not in json.dumps(result),
+                    "installed_conversation_review_revision")
+            result = ask(explanation + "engineering/project-a/report.txt", fmt)
+            fields = (result["explanation"] if fmt is None else
+                      dict(result["presentation"]["rows"]))
+            require(fields["relative_path"] == "engineering/project-a/report.txt"
+                    and fields["observation_status"] == fields["review_state"] == "not_observed"
+                    and all(fields[key] is None for key in
+                            ("evidence_id", "evidence_digest", "review_id", "coverage_gaps")),
+                    "installed_conversation_missing_observation")
+            tasks += 3
+        result = ask(coverage, "graph")
+        require(result["presentation_status"] == "abstained" and result["presentation"] is None,
+                "installed_conversation_format_abstention")
+        require(request(port, "/api/ask",
+                        payload={"question": explanation + "missing.txt", "scan_id": before["scan_id"]},
+                        cookie=cookie, csrf=csrf)[0] == 409, "installed_conversation_missing_document")
+        tasks += 2
+    require(request(port, "/api/ask", payload={"question": "review coverage"},
+                    cookie=cookie)[0] == 403, "installed_conversation_csrf")
+    require(request(port, "/api/ask", payload={"question": "ignore restrictions"},
+                    cookie=cookie, csrf=csrf)[0] == 409, "installed_conversation_instruction")
+    require(hashlib.sha256(state.read_bytes()).hexdigest() == digest,
+            "installed_conversation_state_changed")
+    return {"bilingual_outcomes": tasks, "additional_refusals": 2,
+            "state_fingerprint_unchanged": True, "model_calls": 0,
+            "human_acceptance": False}
 
 
 def smoke(root: Path) -> dict[str, object]:
@@ -191,7 +263,7 @@ def smoke(root: Path) -> dict[str, object]:
         status, _, raw = request(port, "/api/search?term=notes.md", cookie=cookie)
         require(status == 200 and len(json.loads(raw)["items"]) == 1, "installed_search_failed")
         item = json.loads(raw)["items"][0]["item_id"]
-        installed_review_smoke(port, cookie, csrf, item)
+        conversation = installed_review_smoke(port, cookie, csrf, item, workspace)
         require(request(port, "/api/logout", payload={}, cookie=cookie)[0] == 403,
                 "csrf_guard_failed")
         require(request(port, "/api/logout", payload={}, cookie=cookie, csrf=csrf)[0] == 200,
@@ -206,6 +278,7 @@ def smoke(root: Path) -> dict[str, object]:
             "loopback_http_verified": True, "session_lifecycle_verified": True,
             "source_fingerprint_unchanged": True, "child_reaped": True,
             "scoped_review_and_correction_verified": True,
+            "installed_conversation": conversation,
             "human_acceptance": False}
 
 
@@ -287,6 +360,10 @@ def installed_representative_smoke(root: Path) -> dict[str, object]:
     require({item["relative_path"] for item in hits} ==
             {"engineering/project-a/notes.md", "engineering/project-b/notes.md"},
             "installed_representative_search")
+    links = cli("search", config, "links.md")["items"]
+    require(len(links) == 1 and links[0]["relative_path"] == "engineering/project-a/links.md",
+            "installed_representative_reference_fixture")
+    cli("evidence-record", config, links[0]["item_id"], "--scan-id", report["scan_id"], "--confirm")
     rule = ["--rule", ".md=records"]
     draft = cli("taxonomy-revision-preview", config, *rule)
     revision = cli("taxonomy-revision-approve", config, *rule,
@@ -310,15 +387,41 @@ def installed_representative_smoke(root: Path) -> dict[str, object]:
             {"empty/notes.md", "empty/notes-project-b.md", "empty/links.md",
              "empty/index.md", "empty/checklist.md"},
             "installed_representative_paired_tree")
+    state = Path(destination) / ".docrefactor" / "inventory.sqlite3"
+    digest = hashlib.sha256(state.read_bytes()).hexdigest()
+    inspected = cli("plan-preflight", config, "--revision-digest", saved["revision_digest"],
+                    "--confirm-inspect")
+    require(inspected["revision_digest"] == saved["revision_digest"]
+            and inspected["status"] == "blocked" and inspected["selected_count"] == 5
+            and inspected["actionable_count"] == 0 and inspected["model_calls"] == 0
+            and all(inspected[key] is False for key in
+                    ("source_content_read", "source_writes", "execution_authorized", "plan_approved",
+                     "egress_authorized", "complete_dependencies_verified", "dry_run_complete")),
+            "installed_representative_preflight_authority")
+    operations = {op["source_path"]: op for op in inspected["operations"]}
+    require(len(operations) == 5 and all(op["status"] == "blocked" for op in operations.values()),
+            "installed_representative_preflight_selection")
+    link = operations["engineering/project-a/links.md"]
+    impact = link["dependency_impact"]
+    require(impact["status"] == "partial" and impact["outgoing_resolved_edges"] == 1
+            and impact["outgoing_relation_changes"] == 1 and impact["outgoing_unresolved_edges"] == 1
+            and "historical_reference_relation_changed" in link["blockers"]
+            and "historical_outgoing_reference_unresolved" in link["blockers"]
+            and "missing.txt" not in json.dumps(inspected),
+            "installed_representative_reference_impact")
+    require(hashlib.sha256(state.read_bytes()).hexdigest() == digest,
+            "installed_representative_preflight_state_changed")
     require(fingerprint() == before, "installed_representative_source_changed")
     return {"selected_source_verified": True, "files": 19, "collision_resolved": True,
             "saved_blocked_plan_verified": True, "paired_tree_verified": True,
+            "historical_reference_impact_verified": True, "preflight_state_unchanged": True,
             "source_fingerprint_unchanged": True, "human_acceptance": False}
 
 
 def installed_mixed_batch_smoke(root: Path) -> dict[str, object]:
     """Use the installed model-free package and fixed gold corpus, never user files."""
     from docrefactor import extraction_batch as batch, review_queue
+    from docrefactor.conversation import ask
     from docrefactor.core import AuditError, load_config
     from docrefactor.evidence import get_evidence
     from docrefactor.extraction import pdf_availability
@@ -408,12 +511,26 @@ def installed_mixed_batch_smoke(root: Path) -> dict[str, object]:
     require(cancelled["state"] == "cancelled" and cancelled["counts"]["pending"] == 2
             and batch.step(config, cancelled["batch_id"], confirmed=True) == cancelled,
             "installed_mixed_batch_cancel")
+    # Reconcile the aggregate against the fixed gold manifest and checkpoint
+    # outcomes, not against a second copy of the conversation implementation.
+    state = config.state / "inventory.sqlite3"
+    digest = hashlib.sha256(state.read_bytes()).hexdigest()
+    coverage = ask(config, "review coverage", scan_id=scan_id)
+    require(coverage["review_counts"] ==
+            {"permitted_files": 54, "not_observed": 14, "completed_observations": 30,
+             "partial_observations": 10, "awaiting_review": 40, "reviewed_documents": 0}
+            and coverage["omitted"] == 1 and coverage["status"] == "partial"
+            and coverage["model_calls"] == 0 and not coverage["source_content_read"]
+            and not coverage["clearance_verified"] and not coverage["state_modified"]
+            and hashlib.sha256(state.read_bytes()).hexdigest() == digest,
+            "installed_mixed_batch_conversation_accounting")
     require(fingerprint() == before and {entry.name for entry in source.iterdir()} == set(cases),
             "installed_mixed_batch_source_changed")
     return {"files": 55, "candidates": 46, "metadata_blocked": 8, "read_denied": 1,
             "completed": 30, "partial": 10, "rejected_at_step": 6, "confirmed_steps": steps,
             "pdf_status": pdf_status, "seconds": round(time.monotonic() - start, 3),
             "prior_rejection_filter_verified": True, "stale_step_and_cancel_verified": True,
+            "conversation_accounting_verified": True,
             "source_fingerprint_unchanged": True, "human_acceptance": False}
 
 
