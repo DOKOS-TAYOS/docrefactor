@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 
 from .analytics import INTENTS, MAX_RESULTS, MAX_ROWS
-from .conversation import REVIEW_INTENT, REVIEW_METRICS, ask
+from .conversation import EXPLANATION_FIELDS, EXPLANATION_INTENT, REVIEW_INTENT, REVIEW_METRICS, ask
 from .core import AuditError, Config
 from .organization import MAX_KEYS
 
@@ -67,6 +67,10 @@ def _table(answer: dict) -> dict:
     elif intent == REVIEW_INTENT:
         columns = ["metric", "value"]
         rows = [[key, str(_count(answer["review_counts"][key]))] for key in REVIEW_METRICS]
+    elif intent == EXPLANATION_INTENT:
+        columns = ["metric", "value"]
+        rows = [[key, None if answer["explanation"][key] is None else _text(answer["explanation"][key])]
+                for key in EXPLANATION_FIELDS]
     elif intent == "context":
         columns = ["entry_key", "category", "statement", "provenance"]
         rows = [[_text(item[key]) for key in columns]
@@ -138,7 +142,7 @@ def _markdown(answer: dict) -> dict:
 def _build(answer: dict, format_name: str) -> dict:
     if type(format_name) is not str or format_name not in FORMATS:
         raise AuditError("unsupported_structured_format")
-    if type(answer) is not dict or answer.get("intent") not in (*INTENTS, REVIEW_INTENT):
+    if type(answer) is not dict or answer.get("intent") not in (*INTENTS, REVIEW_INTENT, EXPLANATION_INTENT):
         raise AuditError("invalid_structured_evidence")
     intent = answer["intent"]
     context_only = intent == "context"
@@ -157,7 +161,7 @@ def _build(answer: dict, format_name: str) -> dict:
         "presentation_status": "abstained", "reason": "unsupported_intent_format",
         "presentation": None,
     }
-    if intent == REVIEW_INTENT:
+    if intent in (REVIEW_INTENT, EXPLANATION_INTENT):
         result.update(clearance_verified=False, state_modified=False)
     try:
         if intent in {"file_extension", "file_category", "classification_suggestions", "reference_classification_suggestions"}:

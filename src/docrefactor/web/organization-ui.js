@@ -208,14 +208,15 @@ export function createOrganizationUI({$, t, make, metric, api, analysis, run, re
       relative_path:"name",kind:"kind",size_bytes:"size",folder:"askFolder",count:"askCount",bytes:"bytes",
       extension:"askExtension",pattern:"askPattern",suggested_category:"askSuggestedCategory",supporting_families:"askSupportingFamilies",reason:"askSuggestionReason"};
     const coverageLabels={permitted_files:"askCoveragePermitted",not_observed:"askCoverageNotObserved",completed_observations:"askCoverageCompleted",partial_observations:"askCoveragePartial",awaiting_review:"askCoverageAwaiting",reviewed_documents:"askCoverageReviewed"};
-    return t(labels[code]||coverageLabels[code]||code);
+    const explanationLabels={item_id:"askEvidenceItem",evidence_id:"askEvidenceId",evidence_digest:"askEvidenceDigest",observation_status:"askEvidenceObservation",review_id:"askEvidenceReviewId",review_state:"askEvidenceReview",coverage_gaps:"askEvidenceGaps"};
+    return t(labels[code]||coverageLabels[code]||explanationLabels[code]||code);
   }
   function validPresentation(data,format){
     if(data.presentation_version!==1||data.requested_format!==format||
        data.source_content_read!==false||data.source_writes!==false||data.egress_authorized!==false||
        data.effective_acl_evaluated!==false||data.placement_authorized!==false||data.effective_policy!==false||
        data.model_calls!==0)return false;
-    if(data.intent==="review_coverage"&&(data.clearance_verified!==false||data.state_modified!==false||data.coverage!=="latest_historical_observations_only"||data.status!=="partial"))return false;
+    if(["review_coverage","evidence_explanation"].includes(data.intent)&&(data.clearance_verified!==false||data.state_modified!==false||data.coverage!=="latest_historical_observations_only"||data.status!=="partial"))return false;
     if(data.intent==="file_category"&&(!/^[1-9][0-9]{0,18}$/.test(data.taxonomy_revision_id)||typeof data.taxonomy_revision_id!=="string"||typeof data.category!=="string"||!/^[a-z][a-z0-9_-]{0,31}$/.test(data.category)||data.taxonomy_inferred!==false||!Number.isSafeInteger(data.matched)||data.matched<0||data.matched>25000))return false;
     if(["classification_suggestions","reference_classification_suggestions"].includes(data.intent)&&(typeof data.taxonomy_revision_id!=="string"||!/^[1-9][0-9]{0,18}$/.test(data.taxonomy_revision_id)||data.suggestion_method!==(data.intent==="classification_suggestions"?"same_parent_lexical_families_v1":"outgoing_reference_families_v1")||data.suggestions_approved!==false||data.taxonomy_inferred!==false||!Number.isSafeInteger(data.matched)||data.matched<0||data.matched>25000))return false;
     if(data.presentation_status==="abstained")return data.presentation===null&&["unsupported_intent_format","presentation_limit"].includes(data.reason);
@@ -223,7 +224,7 @@ export function createOrganizationUI({$, t, make, metric, api, analysis, run, re
     const p=data.presentation, text=value=>typeof value==="string"&&value.length<=8192,
       count=value=>Number.isSafeInteger(value)&&value>=0&&value<=25000;
     if(format==="table"){
-      const columns={summary:["metric","value"],review_coverage:["metric","value"],context:["entry_key","category","statement","provenance"],
+      const columns={summary:["metric","value"],review_coverage:["metric","value"],evidence_explanation:["metric","value"],context:["entry_key","category","statement","provenance"],
         largest:["relative_path","kind","size_bytes"],search:["relative_path","kind","size_bytes"],file_extension:["relative_path","kind","size_bytes"],file_category:["relative_path","kind","size_bytes"],classification_suggestions:["relative_path","suggested_category","supporting_families","reason"],reference_classification_suggestions:["relative_path","suggested_category","supporting_families","reason"],
         folders:["folder","count","bytes"],extensions:["extension","count"],patterns:["pattern","count"]}[data.intent];
       return !!columns&&p.kind==="table"&&p.cell_encoding==="literal_text_or_null"&&
@@ -292,7 +293,7 @@ export function createOrganizationUI({$, t, make, metric, api, analysis, run, re
     }else{
       out.append(make("p",t("structuredMarkdownHint"),"sub"),make("pre",p.text,"structured-markdown"));
     }
-    out.append(make("p",t(data.intent==="review_coverage"?"askCoverageHint":data.context_only?"contextHint":"structuredCoverage"),"sub"));
+    out.append(make("p",t(data.intent==="evidence_explanation"?"askEvidenceHint":data.intent==="review_coverage"?"askCoverageHint":data.context_only?"contextHint":"structuredCoverage"),"sub"));
   }
   function renderAnswer(){
     renderHistory();$("ask-welcome").hidden=Boolean(answerData);
@@ -308,6 +309,15 @@ export function createOrganizationUI({$, t, make, metric, api, analysis, run, re
     if(data.presentation_version!==undefined){renderStructured(data);return;}
     if(data.context_only){
       $("ask-results").replaceChildren(...(data.entries.length?data.entries.map(e=>contextCard(e)):[make("p",t("contextEmpty"))]));return;
+    }
+    if(data.intent==="evidence_explanation"){
+      const out=$("ask-results"),table=document.createElement("table"),body=document.createElement("tbody");
+      out.append(make("p",t("contextScope")+": "+data.scope_digest+" · "+t("source")+" #"+(data.root_index+1)+" · "+data.scan_id,"path"));
+      for(const key of EVIDENCE_FIELDS){
+        const row=document.createElement("tr"),th=make("th",structuredLabel(key));th.scope="row";
+        row.append(th,make("td",data.explanation[key]??"—","context-text"));body.append(row);
+      }
+      table.append(body);out.append(table,make("p",t("askEvidenceHint"),"sub"));return;
     }
     if(data.intent==="review_coverage"){
       const out=$("ask-results");
@@ -349,6 +359,35 @@ export function createOrganizationUI({$, t, make, metric, api, analysis, run, re
       c.permitted_files===c.not_observed+c.completed_observations+c.partial_observations&&
       c.awaiting_review+c.reviewed_documents===c.completed_observations+c.partial_observations;
   }
+  const EVIDENCE_FIELDS=["relative_path","item_id","evidence_id","evidence_digest","observation_status","review_id","review_state","coverage_gaps"];
+  function validExplanation(data,question,format){
+    const prefix=["explain evidence: ","explicar evidencia: "].find(value=>question.slice(0,value.length).toLowerCase()===value);
+    if(!prefix)return data.intent!=="evidence_explanation";
+    if(data.intent!=="evidence_explanation"||data.status!=="partial"||data.coverage!=="latest_historical_observations_only"||
+       data.examined!==1||data.omitted!==0||data.clearance_verified!==false||data.state_modified!==false||
+       data.model_calls!==0||data.source_content_read!==false||data.source_writes!==false||
+       data.egress_authorized!==false||data.effective_acl_evaluated!==false)return false;
+    if(format!=="raw"&&format!=="table")return data.presentation_status==="abstained";
+    let fields=data.explanation;
+    if(format==="table"){
+      const rows=data.presentation?.rows;
+      if(!Array.isArray(rows)||rows.length!==EVIDENCE_FIELDS.length||!rows.every((row,i)=>Array.isArray(row)&&row[0]===EVIDENCE_FIELDS[i]))return false;
+      fields=Object.fromEntries(rows);
+    }
+    if(!fields||typeof fields!=="object"||Object.keys(fields).length!==EVIDENCE_FIELDS.length||
+       !EVIDENCE_FIELDS.every(key=>Object.hasOwn(fields,key))||fields.relative_path!==question.slice(prefix.length)||
+       typeof fields.item_id!=="string"||!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(fields.item_id))return false;
+    const id=value=>typeof value==="string"&&/^[1-9][0-9]{0,18}$/.test(value);
+    if(fields.observation_status==="not_observed")return fields.evidence_id===null&&fields.evidence_digest===null&&
+      fields.review_id===null&&fields.review_state==="not_observed"&&fields.coverage_gaps===null;
+    const gaps=["ocr_images","annotations_forms","attachments","actions_links","hidden_layers_metadata","images_ocr","unselected_parts","relationships_unresolved","format_semantics_hidden_content"];
+    const gapList=typeof fields.coverage_gaps==="string"?fields.coverage_gaps.split(", "):[];
+    return ["completed","partial"].includes(fields.observation_status)&&id(fields.evidence_id)&&
+      typeof fields.evidence_digest==="string"&&/^[0-9a-f]{64}$/.test(fields.evidence_digest)&&
+      (fields.observation_status==="completed"?fields.coverage_gaps===null:fields.coverage_gaps==="unknown"||
+        gapList.length>0&&gapList.length<=gaps.length&&new Set(gapList).size===gapList.length&&gapList.every(code=>gaps.includes(code)))&&
+      (fields.review_state==="awaiting_review"?fields.review_id===null:["S2","S3","S4"].includes(fields.review_state)&&id(fields.review_id));
+  }
   async function askInventory(){
     if(getOperation()!==null||getJob()?.state==="active"||!getScanId())return;
     const root=Number($("root").value),stamp=organizationEpoch,snapshot=getScanId(),scope=getScopeDigest(),question=$("ask-question").value,format=$("ask-format").value;
@@ -360,7 +399,7 @@ export function createOrganizationUI({$, t, make, metric, api, analysis, run, re
       if(stamp!==organizationEpoch||queryStamp!==answerEpoch||snapshot!==getScanId()||scope!==getScopeDigest()||
         root!==Number($("root").value)||question!==$("ask-question").value||format!==$("ask-format").value)return;
       if(result.root_index!==root||result.scan_id!==snapshot||result.scope_digest!==scope||
-        (format==="raw"?result.presentation_version!==undefined||!validRawCoverage(result):!validPresentation(result,format))){
+        (format==="raw"?result.presentation_version!==undefined||!validRawCoverage(result):!validPresentation(result,format))||!validExplanation(result,question,format)){
         resetConversation();throw new Error("stale_or_invalid_query_result");
       }
       selectedTurn={question,data:result};turns.push(selectedTurn);
