@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 
 from scripts.distribution_evidence import file_digest, read_report, require, wheel_notices
+from scripts.trial_sbom import generate as generate_sbom
 
 NATIVE_SCRIPTS = (
     "local_generated_recovery.py", "generated_recovery_roundtrip.py",
@@ -110,7 +111,9 @@ def build() -> None:
                        "components": notice_index,
                        "complete_sbom": False, "license_compliance_certified": False,
                        "artifact_authenticity_verified": False}
-    for name, value in (("LICENSE_NOTICE_INDEX.json", notice_evidence),
+    sbom = generate_sbom(wheels, evidence, inventory, revision)
+    for name, value in (("SBOM.cdx.json", sbom),
+                        ("LICENSE_NOTICE_INDEX.json", notice_evidence),
                         ("WHEEL_EVIDENCE.json", evidence),
                         ("COMPONENT_INVENTORY.json", inventory)):
         (target / name).write_text(json.dumps(value, sort_keys=True, indent=2) + "\n",
@@ -133,11 +136,21 @@ def build() -> None:
             copy_tracked(path, native / path, revision)
         code_digests = native_identity(Path("."))
         require(native_identity(native) == code_digests, "trial_native_identity_mismatch")
+    tree = git("rev-parse", "HEAD^{tree}").decode("ascii").strip()
+    require(bool(re.fullmatch(r"[a-f0-9]{40}", tree)), "invalid_trial_tree")
+    require(os.environ.get("GITHUB_SHA") == revision, "trial_checkout_revision_mismatch")
+    run_id, attempt = os.environ.get("GITHUB_RUN_ID", ""), os.environ.get("GITHUB_RUN_ATTEMPT", "")
+    repository = os.environ.get("GITHUB_REPOSITORY", "")
+    event = os.environ.get("GITHUB_EVENT_NAME", "")
+    require(bool(re.fullmatch(r"[1-9][0-9]*", run_id))
+            and bool(re.fullmatch(r"[1-9][0-9]*", attempt))
+            and bool(re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository))
+            and event in {"push", "pull_request", "workflow_dispatch"}, "invalid_trial_build_context")
     info = {
-        "profile": "restricted-mvp-trial-v1", "revision": revision,
+        "profile": "restricted-mvp-trial-v1", "revision": revision, "git_tree": tree,
         "platform": sys.platform, "python": sys.version.split()[0],
-        "run_id": os.environ.get("GITHUB_RUN_ID"),
-        "event": os.environ.get("GITHUB_EVENT_NAME"),
+        "run_id": run_id, "run_attempt": attempt, "event": event,
+        "repository": repository, "sbom_scope": "distributed_python_base_server_wheels",
         "native_source_included": code_digests is not None,
         "native_code_digests": code_digests,
         "native_execution_verified_by_bundle_build": False,
@@ -148,14 +161,41 @@ def build() -> None:
     }
     (target / "BUILD_INFO.json").write_text(json.dumps(info, sort_keys=True, indent=2) + "\n",
                                           encoding="utf-8")
+    subjects = sorted(path for path in target.rglob("*") if path.is_file())
+    require(all(not path.is_symlink() for path in subjects), "trial_symlink")
+    materials = {}
+    for path in (".github/workflows/distribution.yml", "pyproject.toml",
+                 "scripts/mvp_trial_bundle.py", "scripts/trial_sbom.py",
+                 "scripts/distribution_evidence.py", "scripts/dependency_inventory.py",
+                 "scripts/installed_preview_smoke.py"):
+        raw = git("show", revision + ":" + path)
+        materials[path] = hashlib.sha256(raw).hexdigest()
+    provenance = {
+        "format": "docrefactor-unsigned-build-evidence-v1", "repository": repository,
+        "revision": revision, "git_tree": tree, "event": event, "run_id": run_id,
+        "run_attempt": attempt, "platform": sys.platform, "python": sys.version.split()[0],
+        "workflow": ".github/workflows/distribution.yml", "materials_sha256": materials,
+        "subjects_sha256": {path.relative_to(target).as_posix(): file_digest(path)
+                            for path in subjects},
+        "scope": "bundle_files_before_provenance_and_checksum_manifest",
+        "signed": False, "artifact_authenticity_verified": False,
+        "upstream_wheel_provenance_verified": False, "slsa_level_claimed": False,
+        "release_authorized": False,
+    }
+    (target / "BUILD_PROVENANCE.json").write_text(json.dumps(provenance, sort_keys=True, indent=2) + "\n",
+                                                  encoding="utf-8")
     files = sorted(path for path in target.rglob("*") if path.is_file())
-    require(all(not path.is_symlink() for path in files), "trial_symlink")
     hashes = [file_digest(path) + "  " + path.relative_to(target).as_posix()
               for path in files]
     (target / "SHA256SUMS.txt").write_text("\n".join(hashes) + "\n", encoding="utf-8")
     print(json.dumps({"status": "trial_bundle_prepared", "revision": revision,
                       "wheel_count": len(records), "file_count": len(files),
-                      "native_source_included": code_digests is not None}, sort_keys=True))
+                      "native_source_included": code_digests is not None,
+                      "git_tree": tree, "sbom_python_components": len(sbom["dependencies"]),
+                      "sbom_dependency_edges": sum(len(row["dependsOn"]) for row in sbom["dependencies"]),
+                      "sbom_native_members": sum(len(row.get("components", []))
+                                                 for row in [sbom["metadata"]["component"], *sbom["components"]]),
+                      "signed_provenance": False}, sort_keys=True))
 
 
 if __name__ == "__main__":
