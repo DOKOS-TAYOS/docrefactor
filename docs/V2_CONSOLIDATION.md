@@ -337,8 +337,7 @@ recorded below.
 ### Minimal-diff recovery and CI submission (2026-12-15)
 
 Before removing accidental formatting churn, the full worktree diff was saved
-outside the repository as
-`C:\Users\aleja\.codex\worktrees\codex-v020-final-fixes\docrefactor-before-minimal-diff.patch`.
+in a local file outside the repository.
 The five affected Python files were restored from base and their functional
 changes reapplied selectively. No repository-wide formatter or autofix was
 run during recovery. The separate browser, plan, translation and acceptance
@@ -348,8 +347,8 @@ Final Windows results: observer diagnostics 17/17; plan tests 26 passed with
 one existing skip; browser tests 36/36. Ruff 0.16.0 diagnostics in the five
 changed Python files match base by file, rule and message (23 base, 23 current,
 zero introduced). `git diff --check` passes. The accepted roundtrip and
-product native executor identity files are unchanged. The bounded diff is 277
-insertions and 38 deletions across ten files.
+product native executor identity files are unchanged. The bounded diff is
+limited to ten intended files.
 
 The two historical hosted runs do not reveal whether total or active process
 accounting caused the failure. No race has been confirmed, and no retry,
@@ -357,3 +356,10 @@ acceptance relaxation, native identity change, permission expansion,
 inference or release action was made. PR CI remains the next diagnostic gate;
 do not merge while any required check is pending or failing. This checkpoint
 does not accept v0.2.0.
+
+Published as [PR #172](https://github.com/DOKOS-TAYOS/docrefactor/pull/172),
+commit `c430a98ad0041e6aad0ccfae3ba7b0040d68e81d`. Initial checks queued for
+that head: CI run `49617817482`, distribution run `49617817596`, and synthetic
+research run `49617817754`. The PR description contains local test results and
+the historical failing run IDs `49382668882` and `49390490172`; current branch
+CI is not yet reported as passing.
