@@ -358,8 +358,13 @@ do not merge while any required check is pending or failing. This checkpoint
 does not accept v0.2.0.
 
 Published as [PR #172](https://github.com/DOKOS-TAYOS/docrefactor/pull/172),
-commit `c430a98ad0041e6aad0ccfae3ba7b0040d68e81d`. Initial checks queued for
-that head: CI run `49617817482`, distribution run `49617817596`, and synthetic
-research run `49617817754`. The PR description contains local test results and
-the historical failing run IDs `49382668882` and `49390490172`; current branch
-CI is not yet reported as passing.
+commit `c430a98ad0041e6aad0ccfae3ba7b0040d68e81d`. The implementation head
+`ff0a4d4467059f9766587a515a3492dad5ade12b` passed CI run `49618010995`,
+distribution run `49618014387`, and synthetic research run `49618010888`.
+Windows Python 3.12 passed the actual backup and restore step with strict Job
+Object accounting; logs report accounting verified for 349 worker launches
+and no WFP worker events. This run did not reproduce the historic failure, so
+the old counter remains unknown. The earlier c430a98 runs `49617817482` and
+`49617817596` were superseded after the documentation follow-up; the PR body
+also records both historic failures `49382668882` and `49390490172`. Any new
+head must pass its required checks before merge.
