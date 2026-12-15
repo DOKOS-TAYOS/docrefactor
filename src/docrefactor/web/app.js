@@ -1,4 +1,4 @@
-import {translateKey} from "./translations.js";
+import {translateKey,translateError} from "./translations.js";
 import {createOrganizationUI} from "./organization-ui.js";
 import {createEvidenceUI} from "./evidence-ui.js";
 import {createVersionsUI} from "./versions-ui.js";
@@ -32,8 +32,10 @@ const {clearVersions,renderVersions,openVersions} = versionsUI;
 function clearEvidence(){clearPermissions();clearExtraction();clearSaved();clearDependencies();clearVersions();clearOrganization();batchUI.clear();taxonomyUI.clear();planUI.clear();}
 let messageErrorKey = null;
 const msg = value => {
-  messageErrorKey = value === "stale_context_revision" ? "staleContextRevision" : null;
-  $("message").textContent = messageErrorKey ? t(messageErrorKey) : value;
+  const staleContext = value === "stale_context_revision";
+  const translated = translateError(lang, value);
+  messageErrorKey = staleContext ? "staleContextRevision" : translated !== value ? value : null;
+  $("message").textContent = staleContext ? t(messageErrorKey) : translated;
 };
 const make = (tag, text, cls) => {const node=document.createElement(tag);node.textContent=text;if(cls)node.className=cls;return node;};
 function translated(tag,key){const node=make(tag,t(key));node.dataset.t=key;return node;}
@@ -137,7 +139,7 @@ function focusResult(titleId,trigger){
   heading.focus();
 }
 function closeResult(clear){clear();focusResult("explore-title");}
-function translate(){document.documentElement.lang=lang;if(messageErrorKey)$("message").textContent=t(messageErrorKey);$("workspace-nav").setAttribute("aria-label",t("workspaceSections"));document.querySelectorAll("[data-t]").forEach(node=>{node.textContent=t(node.dataset.t);});$("term").placeholder=t("search");$("term").setAttribute("aria-label",t("search"));$("path").textContent=term?t("search")+": "+term:parent;for(const cell of $("entries").querySelectorAll("[data-size]"))cell.textContent=Number(cell.dataset.size).toLocaleString(lang);if(lastReport)renderReport(lastReport);renderJob();renderPolicies();renderProposal();renderComparisonSummary();renderPermissions();renderExtraction();renderSaved();renderDependencies();renderVersions();renderFormatCapabilities();renderOrganization();renderAnswer();diagnosticsUI.render();batchUI.render();taxonomyUI.render();planUI.render();const all=$("policy-root").querySelector("option[value=\"\"]");if(all)all.textContent=t("allRoots");$("map-canvas").setAttribute("aria-label",t(mapMode==="outline"?"mapOutline":"mapVisual"));updateMapCount();renderMapMeta();renderInspectorLayout();updateActionHints();renderTheme();renderTreeMetrics();for(const trigger of document.querySelectorAll(".help-trigger")){trigger.title=t(trigger.dataset.helpLabel);trigger.setAttribute("aria-label",trigger.title);} $("guide-open").title=t("guideTitle");$("list-mode").title=t("tableView");}
+function translate(){document.documentElement.lang=lang;if(messageErrorKey)$("message").textContent=messageErrorKey==="staleContextRevision"?t(messageErrorKey):translateError(lang,messageErrorKey);$("workspace-nav").setAttribute("aria-label",t("workspaceSections"));document.querySelectorAll("[data-t]").forEach(node=>{node.textContent=t(node.dataset.t);});$("term").placeholder=t("search");$("term").setAttribute("aria-label",t("search"));$("path").textContent=term?t("search")+": "+term:parent;for(const cell of $("entries").querySelectorAll("[data-size]"))cell.textContent=Number(cell.dataset.size).toLocaleString(lang);if(lastReport)renderReport(lastReport);renderJob();renderPolicies();renderProposal();renderComparisonSummary();renderPermissions();renderExtraction();renderSaved();renderDependencies();renderVersions();renderFormatCapabilities();renderOrganization();renderAnswer();diagnosticsUI.render();batchUI.render();taxonomyUI.render();planUI.render();const all=$("policy-root").querySelector("option[value=\"\"]");if(all)all.textContent=t("allRoots");$("map-canvas").setAttribute("aria-label",t(mapMode==="outline"?"mapOutline":"mapVisual"));updateMapCount();renderMapMeta();renderInspectorLayout();updateActionHints();renderTheme();renderTreeMetrics();for(const trigger of document.querySelectorAll(".help-trigger")){trigger.title=t(trigger.dataset.helpLabel);trigger.setAttribute("aria-label",trigger.title);} $("guide-open").title=t("guideTitle");$("list-mode").title=t("tableView");}
 async function api(path, body) {
   const epoch=sessionEpoch, scope=scopeEpoch;
   const options = {credentials:"same-origin",cache:"no-store"};

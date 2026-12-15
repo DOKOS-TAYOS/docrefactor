@@ -845,7 +845,7 @@ pattern=".secret"
             expect(page.locator("#saved-status")).to_contain_text("No observation saved")
             page.locator("#saved-record").click()
             expect(page.locator("#saved-digest")).to_contain_text("Evidence digest:")
-            expect(page.locator("#saved-review")).to_contain_text("Awaiting human review")
+            expect(page.locator("#saved-review")).to_contain_text("No sensitivity status recorded")
             page.locator("#review-label").select_option("S3")
             page.locator("#review-tag-credentials").select_option("suspected")
             page.locator("#review-submit").click()
@@ -864,7 +864,7 @@ pattern=".secret"
             tag_panel = page.locator("#review-tag-summary-panel")
             tag_panel.locator("summary").click()
             tag_row = page.locator('#review-tag-summary-items tr[data-tag-code="credentials"]')
-            expect(tag_panel).to_contain_text("Reviewed documents: 1")
+            expect(tag_panel).to_contain_text("Documents with a recorded sensitivity status: 1")
             expect(tag_row.locator("td")).to_have_text(["1", "0"])
             page.locator("#saved-close").click()
             row.get_by_role("button", name="Saved evidence").click()
@@ -893,7 +893,7 @@ pattern=".secret"
             page.locator("#lang").select_option("es")
             expect(page.locator("#review-queue-summary")).to_contain_text("Credenciales")
             expect(queue).to_contain_text("Presente (observación del operador)")
-            expect(tag_panel).to_contain_text("Documentos revisados: 1")
+            expect(tag_panel).to_contain_text("Documentos con estado de sensibilidad registrado: 1")
             expect(tag_row.locator("th")).to_have_text("Credenciales")
             page.locator("#lang").select_option("en")
             queue_tag.select_option("")
@@ -1840,6 +1840,40 @@ pattern=".secret"
             self.assertEqual(dialogs, [])
             self.assertEqual(outside, [])
 
+    def test_bilingual_error_messages_and_recorded_sensitivity_terminology(self) -> None:
+        with self.browser_case(active=False) as (page, token, dialogs, outside, _):
+            self.login(page, token)
+            question = page.locator("#ask-question")
+            submit = page.locator("#ask-submit")
+            message = page.locator("#message")
+            for language, query, expected in (
+                ("en", "explain evidence: fictional-missing.txt",
+                 "That document is unavailable in the current permitted inventory."),
+                ("es", "explicar evidencia: fictional-missing.txt",
+                 "Ese documento no está disponible en el inventario permitido actual."),
+                ("en", "What is the weather today?",
+                 "That question is not supported. Use one of the listed commands or questions."),
+                ("es", "¿Qué tiempo hace hoy?",
+                 "Esa consulta no está disponible. Usa uno de los comandos o preguntas indicados."),
+            ):
+                page.locator("#lang").select_option(language)
+                question.fill(query)
+                submit.click()
+                expect(message).to_have_text(expected)
+            page.locator("#review-queue-load").click()
+            page.locator("#lang").select_option("en")
+            expect(page.locator("[data-t='reviewLabel']")).to_have_text(
+                "Recorded sensitivity status")
+            expect(page.locator("[data-t='reviewHint']")).to_contain_text(
+                "S2 means indeterminate")
+            page.locator("#lang").select_option("es")
+            expect(page.locator("[data-t='reviewLabel']")).to_have_text(
+                "Estado de sensibilidad registrado")
+            expect(page.locator("[data-t='reviewHint']")).to_contain_text(
+                "S2 significa indeterminado")
+            self.assertEqual(dialogs, [])
+            self.assertEqual(outside, [])
+
     def test_context_reentry_preview_approval_and_cleanup(self) -> None:
         with self.browser_case(active=False, two_roots=True) as (page, token, dialogs, outside, _):
             self.login(page, token)
@@ -2015,7 +2049,7 @@ pattern=".secret"
             expect(page.locator("#review-tags")).to_be_empty()
             row.get_by_role("button", name="Saved evidence").click()
             expect(page.locator("#saved-digest")).to_contain_text(replacement["evidence_digest"])
-            expect(page.locator("#saved-review")).to_contain_text("Awaiting human review")
+            expect(page.locator("#saved-review")).to_contain_text("No sensitivity status recorded")
             self.assertEqual(dialogs, ["confirm", "confirm"])
             self.assertEqual(outside, [])
 
@@ -2299,7 +2333,7 @@ pattern=".secret"
             expect(page.locator("#saved-title")).to_be_visible()
             expect(page.locator("#saved-title")).to_be_focused()
             expect(page.locator("#saved-name")).to_have_text("engineering/project-a/report.txt")
-            expect(page.locator("#saved-review")).to_contain_text("Awaiting human review")
+            expect(page.locator("#saved-review")).to_contain_text("No sensitivity status recorded")
             expect(page.locator("#review-submit")).to_be_enabled()
             self.assertEqual(dialogs, ["confirm", "confirm", "confirm"])
             page.locator("#saved-close").click()

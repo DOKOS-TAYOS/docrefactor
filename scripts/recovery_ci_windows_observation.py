@@ -443,12 +443,19 @@ class Observer:
             self.close(job)
             raise
 
+    def job_accounting(self, job: int) -> JobAccounting:
+        data = JobAccounting()
+        require(bool(self.account(job, 1, c.byref(data), c.sizeof(data), None)),
+                "observer_job_accounting_failed")
+        return data
+
     def finish(self, job: int) -> None:
         try:
-            data = JobAccounting()
-            require(bool(self.account(job, 1, c.byref(data), c.sizeof(data), None)),
-                    "observer_job_accounting_failed")
-            require(data.total == 1 and data.active == 0, "unexpected_worker_descendant")
+            data = self.job_accounting(job)
+            if data.total != 1:
+                raise RuntimeError(f"unexpected_worker_total_processes:{data.total}")
+            if data.active != 0:
+                raise RuntimeError(f"unexpected_worker_active_processes:{data.active}")
         finally:
             # Only the unnamed job created for this observed worker.
             self.kill_job(job, 90)
