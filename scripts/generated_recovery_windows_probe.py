@@ -7,6 +7,7 @@ No source path, credential, privilege grant or product API is accepted.
 from __future__ import annotations
 
 import ctypes as c
+from collections.abc import Callable
 from ctypes import wintypes as w
 import os
 from pathlib import Path
@@ -180,6 +181,7 @@ class Native:
                                          None, None, c.byref(start), c.byref(process))),
                 "restricted_process_unavailable")
         job = None
+        primary_error: BaseException | None = None
         try:
             if self.observer is not None:
                 job = self.observer.start(process, argv)
@@ -198,19 +200,42 @@ class Native:
             result = w.DWORD()
             require(not expect_watchdog and bool(self.exit_code(process.process, c.byref(result)))
                     and result.value == expected_exit, "restricted_worker_failed")
+        except BaseException as exc:
+            primary_error = exc
+            raise
         finally:
-            try:
-                if self.observer is not None:
-                    try:
-                        if self.wait(process.process, 0) != 0:
-                            self.terminate(process.process, 90)
-                            require(self.wait(process.process, 10000) == 0, "observed_worker_reap_failed")
-                    finally:
-                        if job is not None:
-                            self.observer.finish(job)
-            finally:
-                self.close(process.thread)
-                self.close(process.process)
+            cleanup_failure: BaseException | None = None
+
+            def attempt(action: Callable[[], None]) -> None:
+                nonlocal cleanup_failure
+                try:
+                    action()
+                except BaseException as exc:  # noqa: BLE001 - attempt every cleanup action.
+                    if cleanup_failure is None:
+                        cleanup_failure = exc
+                    else:
+                        cleanup_failure.add_note("Additional worker cleanup failed: "
+                                                 + type(exc).__name__)
+
+            if self.observer is not None:
+                def reap_worker() -> None:
+                    if self.wait(process.process, 0) != 0:
+                        self.terminate(process.process, 90)
+                        require(self.wait(process.process, 10000) == 0,
+                                "observed_worker_reap_failed")
+
+                attempt(reap_worker)
+                if job is not None:
+                    attempt(lambda: self.observer.finish(job))
+            attempt(lambda: self.close(process.thread))
+            attempt(lambda: self.close(process.process))
+            if cleanup_failure is not None:
+                if primary_error is None:
+                    raise cleanup_failure
+                detail = (str(cleanup_failure) if isinstance(cleanup_failure, RuntimeError)
+                          else type(cleanup_failure).__name__)
+                primary_error.add_note("Worker cleanup also failed: " + detail)
+                print("L2b Windows worker cleanup also failed: " + detail, file=sys.stderr)
 
     def handle(self, stack: ExitStack, path: Path, access: int, share: int = SHARE_ALL,
                creation: int = OPEN_EXISTING, *, directory: bool = False) -> int:

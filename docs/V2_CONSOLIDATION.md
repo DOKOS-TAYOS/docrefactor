@@ -286,3 +286,85 @@ passed until both platform schema reports exist.
    release preparation (version, changelog, final candidate CI/distribution,
    reviewed supply-chain evidence) and separately authorize publication.
    The package remains 0.1.0a1.
+
+### Job Object failure diagnostic (2026-12-15)
+
+Runs 49382668882 and 49390490172 each failed the hosted Windows 3.12
+“Generated-only Windows actual backup and restore” step. In 49382668882 the
+expected synthetic timeout-fault result appeared immediately before
+`unexpected_worker_descendant`; run 49390490172 emitted that same generic
+accounting error after `native_open_failed`. Both originate in the one-shot
+`Observer.finish()` accounting predicate reached from `Native.launch()`
+cleanup. The old predicate combined `TotalProcesses == 1` and
+`ActiveProcesses == 0`, so neither run says which counter failed. Microsoft
+defines TotalProcesses as cumulative for the job lifetime and ActiveProcesses
+as the current process count. The historic CI output contains no counter
+values; a timing race in ActiveProcesses is plausible but not yet confirmed.
+
+The diagnostic candidate splits the two failure categories and includes the
+observed count. It keeps both acceptance conditions strict. `Native.launch()`
+now preserves an earlier worker failure when cleanup fails too, while emitting
+the sanitized cleanup failure separately. Regressions distinguish total from
+active counts and verify exception precedence. A local no-op Job Object probe
+on the desktop host reported TotalProcesses=3, so that environment was not
+used to infer the hosted runner's counter behavior. No polling/retry was added
+before the counter is identified.
+
+Windows and WSL `test_recovery_ci_observation.py`: 17/17 passed on each.
+Windows affected browser/planning tests: 29 passed, one existing skip. WSL
+planning module: 26 passed, two existing skips. Python compilation passed for
+the observer, launcher, unchanged roundtrip program and regression module.
+The accepted implementation identity in
+`scripts/generated_recovery_windows_roundtrip.py` and product native execution
+code were not changed. The new PR's Windows CI must identify the failed
+counter; do not merge on a pending or failed check. Existing trial acceptance
+evidence is preserved. This diagnosis does not accept DocRefactor v0.2.0 or
+authorize release.
+
+Final local rerun (2026-12-15): Windows observer regressions 17/17, plan
+regressions 26 with one existing skip, browser regressions 36/36; `git diff
+--check` passes. The accepted roundtrip and product native executor identity
+files remain unchanged. Global Ruff 0.16.0 reports 309 findings at the base
+and 302 in the current worktree after `ruff check . --fix`; the project venv
+does not contain Ruff. The requested repository-wide `ruff format .` changed
+201 files. All files outside the ten files already modified in this worktree
+were restored, but the formatter also rewrote existing sections of changed
+Python files, leaving substantial formatting churn. The resulting local diff
+is not considered a bounded review candidate. No commit, push or PR was
+created at that point. The later minimal-diff recovery and final PR state are
+recorded below.
+
+### Minimal-diff recovery and CI submission (2026-12-15)
+
+Before removing accidental formatting churn, the full worktree diff was saved
+in a local file outside the repository.
+The five affected Python files were restored from base and their functional
+changes reapplied selectively. No repository-wide formatter or autofix was
+run during recovery. The separate browser, plan, translation and acceptance
+changes were preserved.
+
+Final Windows results: observer diagnostics 17/17; plan tests 26 passed with
+one existing skip; browser tests 36/36. Ruff 0.16.0 diagnostics in the five
+changed Python files match base by file, rule and message (23 base, 23 current,
+zero introduced). `git diff --check` passes. The accepted roundtrip and
+product native executor identity files are unchanged. The bounded diff is
+limited to ten intended files.
+
+The two historical hosted runs do not reveal whether total or active process
+accounting caused the failure. No race has been confirmed, and no retry,
+acceptance relaxation, native identity change, permission expansion,
+inference or release action was made. PR CI remains the next diagnostic gate;
+do not merge while any required check is pending or failing. This checkpoint
+does not accept v0.2.0.
+
+Published as [PR #172](https://github.com/DOKOS-TAYOS/docrefactor/pull/172),
+commit `c430a98ad0041e6aad0ccfae3ba7b0040d68e81d`. The implementation head
+`ff0a4d4467059f9766587a515a3492dad5ade12b` passed CI run `49618010995`,
+distribution run `49618014387`, and synthetic research run `49618010888`.
+Windows Python 3.12 passed the actual backup and restore step with strict Job
+Object accounting; logs report accounting verified for 349 worker launches
+and no WFP worker events. This run did not reproduce the historic failure, so
+the old counter remains unknown. The earlier c430a98 runs `49617817482` and
+`49617817596` were superseded after the documentation follow-up; the PR body
+also records both historic failures `49382668882` and `49390490172`. Any new
+head must pass its required checks before merge.

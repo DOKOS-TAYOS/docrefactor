@@ -334,6 +334,28 @@ class PlanTests(unittest.TestCase):
         self.assertIn("explicit_operation_denial", chosen["blockers"])
         self.assertEqual(proposal["validation"]["actionable_count"], 0)
 
+    def test_restricted_collection_blocks_plan_for_selected_permitted_document(self) -> None:
+        initial = self.draft()
+        selected = next(candidate["item_id"] for candidate in initial["placement"]["candidates"]
+                        if candidate["source_path"] == "engineering/project-a/report.txt")
+        self.path.write_text(
+            CONFIG + '\n[[deny]]\noperation="read"\nkind="exact"\n'
+            'pattern="engineering/project-b/report.txt"\n', encoding="utf-8")
+        self.cfg = load_config(self.path)
+        scan(self.cfg)
+        self.approve()
+        with self.assertRaisesRegex(AuditError, "placement_preview_abstained") as blocked:
+            plans.preview(self.cfg, [], expected_scope=self.cfg.scope_digest,
+                          manual_moves=[selected + "=empty/selected-report.txt"])
+        self.assertNotIn("project-b/report.txt", str(blocked.exception))
+        with self.assertRaisesRegex(AuditError, "placement_preview_abstained"):
+            plans.save(self.cfg, [], "0" * 64, expected_scope=self.cfg.scope_digest,
+                       confirmed=True,
+                       manual_moves=[selected + "=empty/selected-report.txt"])
+        self.assertEqual(plans.current(self.cfg)["status"], "not_configured")
+        with database(self.cfg.state, create=False, config=self.cfg) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM plan_revisions").fetchone()[0], 0)
+
     def test_candidate_rename_cli_exact_binding(self) -> None:
         item = self.draft()["placement"]["candidates"][0]["item_id"]
         rename = item + "=fictional-renamed.txt"

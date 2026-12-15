@@ -1,14 +1,89 @@
 """Observer parser regressions; native calibration remains mandatory in CI."""
 import json
+import ctypes as c
+import io
 import unittest
+from contextlib import redirect_stderr
+from pathlib import Path
+from unittest.mock import Mock
 from unittest.mock import patch
 
+from scripts.generated_recovery_windows_probe import Native as WindowsProbeNative
+from scripts.generated_recovery_windows_probe import Process as WindowsProbeProcess
 from scripts.recovery_ci_linux_observation import verify_trace
 from scripts.recovery_ci_windows_observation import (
-    AUDIT_GUID, log_anchor, parse_audit_setting, parse_event_id, parse_log_anchor,
+    AUDIT_GUID, JobAccounting, Observer, log_anchor, parse_audit_setting, parse_event_id, parse_log_anchor,
     require_same_anchor, event_filetime, worker_event_diagnostic,
     RecordVariant, record_id, worker_queries,
 )
+
+
+class WindowsJobAccountingTests(unittest.TestCase):
+    def observer(self, snapshots: list[tuple[int, int]]) -> Observer:
+        values = iter(snapshots)
+        observer = Observer.__new__(Observer)
+
+        def account(job: int, info_class: int, buffer: int, size: int,
+                    returned: object) -> bool:
+            total, active = next(values)
+            data = c.cast(buffer, c.POINTER(JobAccounting)).contents
+            data.total, data.active = total, active
+            return True
+
+        observer.account = Mock(side_effect=account)
+        observer.kill_job = Mock(return_value=True)
+        observer.close = Mock(return_value=True)
+        return observer
+
+    def test_finish_accepts_only_one_inactive_process(self) -> None:
+        observer = self.observer([(1, 0)])
+        observer.finish(11)
+        self.assertEqual(observer.account.call_count, 1)
+
+    def test_finish_distinguishes_total_count_from_active_count(self) -> None:
+        for counts, error in (((2, 0), "total_processes:2"),
+                              ((1, 1), "active_processes:1")):
+            observer = self.observer([counts])
+            with self.assertRaisesRegex(RuntimeError, error):
+                observer.finish(12)
+
+    def test_native_launch_preserves_worker_error_if_observer_cleanup_also_fails(
+        self,
+    ) -> None:
+        class FakeObserver:
+            def before_launch(self) -> None:
+                return None
+
+            def start(self, process: WindowsProbeProcess, argv: list[str]) -> int:
+                return 13
+
+            def finish(self, job: int) -> None:
+                raise RuntimeError("unexpected_worker_active_processes:1")
+
+        native = WindowsProbeNative.__new__(WindowsProbeNative)
+        native.observer = FakeObserver()
+
+        def create_process(*args: object) -> bool:
+            process = c.cast(args[-1], c.POINTER(WindowsProbeProcess)).contents
+            process.process, process.thread, process.pid, process.tid = 11, 12, 21, 22
+            return True
+
+        def exit_code(handle: int, result: object) -> bool:
+            c.cast(result, c.POINTER(c.c_uint32)).contents.value = 1
+            return True
+
+        native.create_process = create_process
+        native.wait = lambda handle, timeout: 0
+        native.exit_code = exit_code
+        native.close = Mock(return_value=True)
+        error_output = io.StringIO()
+        with redirect_stderr(error_output), self.assertRaisesRegex(
+            RuntimeError, "restricted_worker_failed"
+        ) as raised:
+            native.launch(None, "probe", Path("synthetic-workspace"))
+        self.assertIn("Worker cleanup also failed:", raised.exception.__notes__[0])
+        self.assertIn("worker cleanup also failed:", error_output.getvalue())
+        self.assertEqual(native.close.call_count, 2)
 
 
 class RecoveryObservationTests(unittest.TestCase):

@@ -6,7 +6,7 @@
 
 Local-first, human-supervised document inventory and refactoring for existing enterprise file stores.
 
-**Development preview (0.1.0a1).** The current model-free preview includes CLI and optional browser auditing of explicitly selected, trusted, read-only copies. Native permission inspection and bounded local TXT/Markdown/Office analysis (optional Linux PDF) require explicit confirmation; saved evidence, conservative human sensitivity review with independent tags and correction history, dependency pages and metadata-only version designation are also available. No cloud requests, source writes, deletion or model inference is implemented. Versioned organization notes and finite model-free inventory queries are available. Duplicate and text analyses read file bytes locally within bounded limits. Do not run against production stores. See [development status](docs/DEVELOPMENT_STATUS.md) and [security](SECURITY.md).
+**Development preview (0.1.0a1).** The current model-free preview includes CLI and optional browser auditing of explicitly selected, trusted, read-only copies. Native permission inspection and bounded local TXT/Markdown/Office analysis (optional Linux PDF) require explicit confirmation; saved evidence, sensitivity-status recording with independent tags and correction history, dependency pages and metadata-only version designation are also available. No cloud requests, source writes, deletion or model inference is implemented. Versioned organization notes and finite model-free inventory queries are available. Duplicate and text analyses read file bytes locally within bounded limits. Do not run against production stores. See [development status](docs/DEVELOPMENT_STATUS.md) and [security](SECURITY.md).
 
 C2b adds an internal synthetic-only finite tool loop: two fixed fixture tools, three response steps, 4096 bytes per response, strict request/round binding, cooperative five-second monotonic deadline and cancellation, and sanitized failures. No model, workspace data, persistence or additional authority; not exposed through CLI or API. C2b exact-head CI passed.
 
@@ -238,7 +238,9 @@ evidence is not a live revalidation. No raw reference destination or
 dependency rewrite capability is stored. The authenticated API provides
 the same scoped operations. The state database contains sensitive derived
 evidence and must remain private; retention and deletion management are
-not yet implemented.
+not yet implemented. The review queue reports recorded sensitivity statuses:
+S2 means indeterminate and does not describe what document content a person
+assessed.
 
 The browser includes separate Saved evidence and Dependencies actions. Open an existing observation without re-reading the file, explicitly record a new observation, review the exact digest and inspect incoming/outgoing edges. These are historical partial observations, not live access checks; the browser clears them after a rescan, scope/source change or logout. The local operator is the only supported reviewer identity.
 
