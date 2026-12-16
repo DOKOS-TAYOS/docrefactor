@@ -1501,3 +1501,57 @@ Final Windows regressions: `test_recovery_ci_observation.py` 17 passed; `test_pl
 Published as [PR #172](https://github.com/DOKOS-TAYOS/docrefactor/pull/172), commit `c430a98ad0041e6aad0ccfae3ba7b0040d68e81d`. Initial PR checks are queued: CI run `49617817482`, distribution run `49617817596`, and synthetic research run `49617817754`. The PR description records local verification and historical failing recovery runs `49382668882` and `49390490172`; no check is yet claimed passed on this branch.
 
 Final validation on implementation head `ff0a4d4467059f9766587a515a3492dad5ade12b`: CI `49618010995`, distribution `49618014387`, and synthetic research `49618010888` all succeeded. Windows Python 3.12 completed “Generated-only Windows actual backup and restore”; the observer reported process accounting verified for 349 worker launches, with no WFP worker events. Bounded-volume backup and restore phases also succeeded. This successful run did not reproduce the historic failure or expose its counter. A subsequent documentation-only record may cause CI to rerun on a new head; do not merge if those checks are pending or failing.
+
+## Restricted v0.2.0 scope acceptance (2026-12-16)
+
+The maintainer expressed a favorable usability assessment and explicitly accepted
+the restricted model-free evaluation scope: [Maintainer decision, 2026-12-16](https://github.com/DOKOS-TAYOS/docrefactor/pull/172#issuecomment-7773122956). This is
+a scope decision, not a released package or general production acceptance.
+The installed distribution remains `0.1.0a1`.
+
+- Supported evaluation scope: local Windows and Linux/WSL, read-only audit,
+  bounded document analysis, bilingual deterministic queries and restricted
+  planning. Retain the historical accepted native derivative profiles only,
+  subject to their existing separate approvals, limits, recovery anchors and
+  nonroot Linux/WSL conditions. No new execution authority.
+- PR #172 was integrated at `82ee77d96dc2ba9d7fc8d89562c32876dbdab504`. Post-integration
+  [CI 49622388181](https://github.com/DOKOS-TAYOS/docrefactor/actions/runs/49622388181)
+  (13/13), [distribution 49622388327](https://github.com/DOKOS-TAYOS/docrefactor/actions/runs/49622388327)
+  (2/2), and [synthetic research 49622388205](https://github.com/DOKOS-TAYOS/docrefactor/actions/runs/49622388205)
+  (6/6) succeeded. Both distribution jobs passed formal CycloneDX schema
+  validation. Both ZIPs were independently verified against their published
+  digests and manifest, wheel, dependency and provenance evidence.
+- [Final installed differential validation](https://github.com/DOKOS-TAYOS/docrefactor/pull/172#issuecomment-7759983544): fresh Python 3.12 offline installs and
+  pip check passed on both platforms. EN/ES error translation on live locale
+  change, exact synthetic S2 recording with independent tags Unknown, restricted
+  plan preview/save disabled without persisted plan or denied document exposure,
+  and unchanged source fingerprints all passed. One excluded entry was not read.
+  Sessions signed out and servers stopped. Windows ZIP SHA-256
+  `9999fc1ab04441c64d3cc2e58705fbb9839f4626fa674097ae3d34ae1777437f`
+  (artifact 16920320085); Linux
+  `a070338248b2e8a0ef535cffe2b1d1ea676a2e0d9e1f1b9b47c8a9e3b299dd30`
+  (artifact 16918762424).
+- Prior mixed-format journeys, review records and exploratory keyboard/zoom
+  observations remain separate evidence; the final differential trial did not
+  repeat the corpus, 80 reviews, benchmarks, CI, inference or materialization.
+  Assisted synthetic S2 records are not human assessment of real content or
+  authorization; S2 is indeterminate. No general accessibility conformance or
+  independently verified human timing/semantic classification is claimed.
+- Historical hosted Windows 3.12 recovery failures 49382668882 and 49390490172
+  remain documented. The responsible process counter and root cause are still
+  unknown. Strict total == 1 and active == 0 accounting was retained; subsequent
+  successes do not establish a diagnosis or guarantee nonrecurrence.
+- Distribution remains evaluation-only: scoped wheel SBOM and unsigned
+  provenance are not full native/OS/embedded dependency evidence, signed
+  authenticity or comprehensive license clearance. Model inference, PDF
+  candidate adoption, native Windows writes, general reversible batches,
+  enterprise/live semantics and broader execution remain deferred.
+
+The documentation-only PR #171 was subsequently integrated at
+`30d4100275460592a982b730361ee02031e801c0`; its
+[push CI 49787145130](https://github.com/DOKOS-TAYOS/docrefactor/actions/runs/49787145130)
+passed. The installed evidence remains bound to the exact #172 revision.
+
+No version change, release preparation, tag, publication, deployment,
+broader distribution or signing permissions are authorized by this decision.
+Treat those as separate maintainer decisions.

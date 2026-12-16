@@ -5,8 +5,11 @@ enterprise file stores. Intended for operators evaluating explicitly authorized,
 trusted, read-only copies and developers reproducing synthetic workflows.
 
 **Development preview (0.1.0a1).** The restricted model-free pilot and MVP were
-accepted with reservations on 2026-12-13. Work toward 0.2.0 is development,
-not a new accepted release. Audit and planning work on Windows/Linux within
+accepted with reservations on 2026-12-13. The restricted model-free v0.2.0
+scope was accepted for local evaluation on 2026-12-16; the installed package
+remains 0.1.0a1 and no v0.2.0 release has been authorized. See the
+[acceptance record](docs/V2_CONSOLIDATION.md#restricted-v020-scope-acceptance-2026-12-16).
+Audit and planning work on Windows/Linux within
 the documented profiles. Experimental native execution is limited to one or two
 independently approved moves on a compatible separate standalone restored
 derivative on nonroot Linux/WSL. Originals and backup are never mutation
