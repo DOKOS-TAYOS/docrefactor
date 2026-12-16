@@ -2,6 +2,17 @@
 
 **Date:** 2026-12-14. The maintainer agreed to start the next development version after the restricted MVP and post-MVP polish. This plan is the active delivery order, not a release, deployment, actual model execution or broader write authorization. Target version 0.2.0 is provisional until release preparation; retain the current package version and accepted profiles during development.
 
+## Current decision (2026-12-16)
+
+The maintainer accepted the restricted model-free v0.2.0 evaluation scope,
+not a released version or broader authority. See the
+[final acceptance record](V2_CONSOLIDATION.md#restricted-v020-scope-acceptance-2026-12-16).
+The following delivery order and earlier pending gates retain their historical
+context. No further repeat of the installed trial is required for this bounded
+scope; all deferred capabilities and supply-chain gates remain open. Package
+0.1.0a1 is unchanged. Release preparation and publication require separate
+authorization.
+
 ## Baseline and objective
 
 Start from integrated `9b4cd32e5340b232576c6645a9d8b5a30ffd8786` (PR #156). Main CI 49217745039, distribution 49217744910 and synthetic research 49217744906 completed successfully. The [accepted roadmap 5.1](https://github.com/DOKOS-TAYOS/docrefactor/blob/9b4cd32e5340b232576c6645a9d8b5a30ffd8786/docs/DEVELOPMENT_PLAN.md), [MVP acceptance evidence](DEVELOPMENT_STATUS.md#mvp-c-restricted-mvp-acceptance-2026-12-13) and [exploratory review](DEVELOPMENT_STATUS.md#post-mvp-exploratory-review-and-polish-2026-12-14) remain historical evidence. Windows/Linux audit and planning, separate compatible nonroot Linux/WSL standalone UTF-8/strict Markdown derivative with one or two independently approved movements. Preserve the accepted native code identities and recovery anchors. No real documents or new permissions. PR #133 is excluded: native Windows AppContainer feasibility is still unresolved, not a prerequisite for model-free development.
