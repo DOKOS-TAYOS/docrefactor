@@ -1,6 +1,6 @@
 # DocRefactor: evaluación del MVP restringido (0.1.0a1)
 
-Candidato temporal, no release. Solo datos sintéticos, sin modelos ni servicios de pago. No usar documentos reales, almacenes activos ni permisos adicionales. El mantenedor aceptó formalmente el MVP restringido el 13-12-2026; consulta las [evidencias y reservas](DEVELOPMENT_STATUS.md#mvp-c-restricted-mvp-acceptance-2026-12-13). No es una autorización de release.
+Candidato temporal, no release. Solo datos sintéticos, sin modelos ni servicios de pago. No usar documentos reales, almacenes activos ni permisos adicionales. El mantenedor aceptó formalmente el MVP restringido el 13-12-2026; consulta las [evidencias y reservas](PRODUCT_ACCEPTANCE_REVIEW.md). No es una autorización de release.
 
 | Perfil | Auditoría y borradores | Materialización |
 |---|---|---|
