@@ -18,7 +18,7 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe l1_demo_check.py
 .\.venv\Scripts\python.exe -m docrefactor check synthetic-demo/docrefactor.toml
 .\.venv\Scripts\python.exe -m docrefactor scan synthetic-demo/docrefactor.toml
-.\.venv\Scripts\python.exe -m docrefactor serve synthetic-demo/docrefactor.toml --generate-token
+.\.venv\Scripts\python.exe -m docrefactor serve synthetic-demo/docrefactor.toml --prompt-token
 ```
 
 Linux (Bash, desde la carpeta descomprimida):
@@ -31,10 +31,10 @@ python3.12 -m venv .venv
 .venv/bin/python l1_demo_check.py
 .venv/bin/python -m docrefactor check synthetic-demo/docrefactor.toml
 .venv/bin/python -m docrefactor scan synthetic-demo/docrefactor.toml
-.venv/bin/python -m docrefactor serve synthetic-demo/docrefactor.toml --generate-token
+.venv/bin/python -m docrefactor serve synthetic-demo/docrefactor.toml --prompt-token
 ```
 
-Ejecuta cada comando por separado; detente si falla, si la demo ya existe o si el verificador no devuelve verified. Guarda la huella source_fingerprint localmente. Usa una terminal interactiva privada, sin grabación y sin variable DOCREFACTOR_UI_TOKEN previa. Abre http://127.0.0.1:8765 e introduce el token que muestra el servidor. No lo compartas ni expongas el servidor a la red.
+Ejecuta cada comando por separado; detente si falla, si la demo ya existe o si el verificador no devuelve verified. Guarda la huella source_fingerprint localmente. Usa una terminal interactiva privada, sin grabación y sin variable DOCREFACTOR_UI_TOKEN previa. Elige un token aleatorio fuerte de 32–256 caracteres ASCII e introdúcelo en el prompt oculto. Abre http://127.0.0.1:8765 e inicia sesión con ese mismo token. No lo compartas ni expongas el servidor a la red.
 
 ## 2. Una sesión de prueba
 

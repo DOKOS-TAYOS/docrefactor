@@ -106,8 +106,9 @@ unrecorded interactive terminal with `DOCREFACTOR_UI_TOKEN` unset.
 .venv/bin/python -m docrefactor serve-demo fictional-mvp
 ```
 
-Open the printed loopback URL (default http://127.0.0.1:8765), sign in with the
-fresh terminal-only token and explicitly scan. Expected fictional inventory:
+Choose a fresh strong random ASCII token (32–256 characters) in a password
+manager, enter it at the hidden terminal prompt, then open the printed loopback
+URL (default http://127.0.0.1:8765). Sign in with the same token and explicitly scan. Expected fictional inventory:
 19 files and 8 directories including root. Follow [the guided MVP journey
 (Spanish)](docs/MVP_START_ES.md) to explore recorded paths, review bounded local
 evidence, compare sibling files and save a blocked plan. Sign out and stop the
@@ -117,14 +118,18 @@ server through a proxy or bypass policy.
 To reopen the same demo after stopping it, do not recreate it:
 
 ```powershell
-.\.venv\Scripts\python.exe -m docrefactor serve fictional-mvp/docrefactor.toml --generate-token
+.\.venv\Scripts\python.exe -m docrefactor serve fictional-mvp/docrefactor.toml --prompt-token
 ```
 
 ```bash
-.venv/bin/python -m docrefactor serve fictional-mvp/docrefactor.toml --generate-token
+.venv/bin/python -m docrefactor serve fictional-mvp/docrefactor.toml --prompt-token
 ```
 
-The existing browser workflow is authenticated, single-operator and loopback
+The legacy spelling `--generate-token` remains accepted as an alias for
+`--prompt-token`; both require hidden input in a private interactive terminal
+with the relevant token environment variable unset. Tokens are never printed.
+Without either flag, the existing environment-token or hidden-prompt behavior
+remains available. The existing browser workflow is authenticated, single-operator and loopback
 only. A saved plan is not execution approval. For a separate demonstration of
 partial inventory and plan refusal, follow the restricted demo in the MVP guide.
 

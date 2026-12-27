@@ -45,7 +45,7 @@ python -m pip check
 python -m docrefactor serve-demo fictional-mvp
 ```
 
-Detente si algún comando falla. Usa una terminal interactiva privada y el token generado; no lo compartas ni expongas el servidor. El destino debe ser nuevo y no se escanea automáticamente. Mantén el entorno y los scripts originales mientras exista una recuperación pendiente.
+Detente si algún comando falla. Usa una terminal interactiva privada, elige un token aleatorio fuerte de 32–256 caracteres ASCII e introdúcelo de forma oculta; usa ese mismo token al iniciar sesión y no lo compartas ni expongas el servidor. El destino debe ser nuevo y no se escanea automáticamente. Mantén el entorno y los scripts originales mientras exista una recuperación pendiente.
 
 ## 2. Auditoría y planificación (ambos perfiles)
 
@@ -117,7 +117,7 @@ En Windows y Linux/WSL, con Python 3.12 y la instalación offline anterior:
 3. En otro directorio nuevo y privado, desde el entorno instalado, crea
    el corpus ficticio mixto versionado:
    `python -c "from pathlib import Path; from docrefactor.gold_corpus import create; create(Path('fictional-v2-mixed'), version=3)"`.
-   Arranca `python -m docrefactor serve fictional-v2-mixed/docrefactor.toml --generate-token`.
+   Arranca `python -m docrefactor serve fictional-v2-mixed/docrefactor.toml --prompt-token`.
    Escanea y compara readiness con el manifiesto: 55 archivos, 46 candidatos,
    8 bloqueados por metadatos/compatibilidad, 1 lectura denegada. En el
    perfil base/servidor sin extra PDF, usa el filtro de candidatos,

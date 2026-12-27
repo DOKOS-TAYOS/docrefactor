@@ -393,7 +393,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     server_parser = sub.add_parser("serve")
     server_parser.add_argument("path", type=Path)
     server_parser.add_argument("--port", type=int, default=8765)
-    server_parser.add_argument("--generate-token", action="store_true", help="Generate and show a fresh token in a private interactive terminal")
+    server_parser.add_argument("--prompt-token", "--generate-token", dest="generate_token", action="store_true",
+                               help="Request a fresh token through hidden input; --generate-token is a legacy alias")
     demo_server = sub.add_parser("serve-demo", help="create a fresh fictional MVP demo and start local audit")
     demo_server.add_argument("path", type=Path, help="new demo workspace; never overwrite")
     demo_server.add_argument("--port", type=int, default=8765)
@@ -403,7 +404,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     setup_parser.add_argument("--max-depth", type=int, default=64)
     setup_parser.add_argument("--max-entries", type=int, default=100000)
     setup_parser.add_argument("--port", type=int, default=8766)
-    setup_parser.add_argument("--generate-token", action="store_true", help="Generate and show a separate setup token in a private interactive terminal")
+    setup_parser.add_argument("--prompt-token", "--generate-token", dest="generate_token", action="store_true",
+                              help="Request a separate setup token through hidden input; --generate-token is a legacy alias")
     args = parser.parse_args(argv)
     try:
         if args.command == "serve-setup":
