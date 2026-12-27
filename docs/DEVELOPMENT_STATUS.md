@@ -2,6 +2,10 @@
 
 Version 0.1.0a1, foundation, partial deterministic audit, preliminary local document analysis and initial organization context/model-free analytics. Initial repository was empty. This increment introduces a dependency-free CLI runtime, strict TOML, CLI, SQLite schema, metadata scanner, summary reports and synthetic fixtures.
 
+## Startup credential hardening (2026-12-27)
+
+CodeQL alert #3: `serve`, `serve-setup` and `serve-demo` use the existing hidden-input path or existing explicitly supplied environment credential; `--prompt-token` is the clearer spelling of the preserved `--generate-token` alias and requires a fresh operator-supplied token. No credential is printed or persisted by startup. Echo fallback, noninteractive prompts, invalid interactive credentials and conflicting explicit environment variables fail closed; an invalid demo token is rejected before creating a workspace. The setup/audit credential roles, loopback binding, validation, cookies, CSRF, throttling and operator-requested JSON CLI output remain unchanged. The previous terminal-display behavior recorded below is historical. Local validation on Python 3.12/Linux: nine startup, four HTTP security and 39 API tests passed against an installed package with the locally available dependencies. A real pseudo-terminal smoke exercised all three server commands, confirmed hidden input, no terminal disclosure, rejection of an incorrect token and successful local login; check, scan, report and tree returned valid JSON on synthetic data. Exact-head Windows/Linux CI is required; no release or production acceptance is claimed.
+
 ## Acceptance matrix
 
 | Requirement | State |
