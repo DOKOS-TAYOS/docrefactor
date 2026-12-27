@@ -1,6 +1,6 @@
 # DocRefactor: prueba piloto local
 
-**Estado (2026-12-13):** piloto restringido aceptado con reservas por el mantenedor, sobre la revisión `bf18db97547315f428d411c921b180614550a8f6`. La evaluación independiente mediante agente completó las siete tareas en Windows, con huellas coincidentes y sin defectos bloqueantes reproducibles. Esta guía permite repetir la prueba; no constituye una nueva tarea obligatoria ni autorización de producción. Consulta el [cierre documentado](DEVELOPMENT_STATUS.md#restricted-pilot-acceptance-2026-12-13).
+**Estado (2026-12-13):** piloto restringido aceptado con reservas por el mantenedor, sobre la revisión `bf18db97547315f428d411c921b180614550a8f6`. La evaluación independiente mediante agente completó las siete tareas en Windows, con huellas coincidentes y sin defectos bloqueantes reproducibles. Esta guía permite repetir la prueba; no constituye una nueva tarea obligatoria ni autorización de producción. Consulta el [cierre documentado](PRODUCT_ACCEPTANCE_REVIEW.md).
 
 **Alcance:** demo ficticia, auditoría y planificación de solo lectura, Windows/Linux x86-64 con Python 3.12. Sin IA, servicios externos ni documentos reales. No es una versión de producción. El paquete de prueba no contiene el ejecutor nativo ni habilita movimientos sobre los originales.
 

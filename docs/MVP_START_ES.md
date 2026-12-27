@@ -1,6 +1,6 @@
 # Recorrido MVP-A: demo representativa y arranque local
 
-MVP-A cerrado técnicamente con #153; el MVP restringido se aceptó el 13-12-2026 y quedó integrado en #155. Consulta las [evidencias y reservas](DEVELOPMENT_STATUS.md#mvp-c-restricted-mvp-acceptance-2026-12-13). Para una instalación offline desde el artefacto de prueba, sigue primero la [guía del bundle](MVP_TRIAL_ES.md) en lugar de instalar desde Internet. Solo datos ficticios y copias estáticas expresamente autorizadas. No se habilita ninguna operación sobre documentos originales.
+MVP-A cerrado técnicamente con #153; el MVP restringido se aceptó el 13-12-2026 y quedó integrado en #155. Consulta las [evidencias y reservas](PRODUCT_ACCEPTANCE_REVIEW.md). Para una instalación offline desde el artefacto de prueba, sigue primero la [guía del bundle](MVP_TRIAL_ES.md) en lugar de instalar desde Internet. Solo datos ficticios y copias estáticas expresamente autorizadas. No se habilita ninguna operación sobre documentos originales.
 
 ## Arranque
 
