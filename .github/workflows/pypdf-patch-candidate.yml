@@ -1,0 +1,24 @@
+name: Synthetic pypdf patch candidate
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/pypdf-patch-candidate.yml'
+      - 'research/pdf/patch_candidate.sh'
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  compare-pypdf-patch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Compare exact hash-locked patch on generated fixtures only
+        run: bash research/pdf/patch_candidate.sh

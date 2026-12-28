@@ -12,6 +12,10 @@ CodeQL alert #3 was addressed in `serve`, `serve-setup` and `serve-demo`: creden
 
 Local Linux/Python 3.12 validation passed nine startup, four HTTP security and 39 API tests against the installed package. A pseudo-terminal smoke covered all three commands, hidden entry, no terminal disclosure, rejection of a wrong token, local login, and synthetic JSON check/scan/report/tree. Exact-head Windows/Linux CI is still required. No release or production acceptance is claimed.
 
+## Proposed dependency security research (2026-12-28)
+
+A draft research-only comparison prepares a hash-locked pypdf 7.4.2 candidate in a temporary copy of the exact 7.2.0 synthetic experiment. The committed production pin, parser guards and accepted native plan/copy/move code closures remain unchanged. Compare the historical ten and frozen 24 fictional fixtures per profile, excluding only timing and the intentionally non-deterministic encrypted fixture hash. Report drift in status, error, signal-class presence, fixture identity or license/dependency metadata; any drift requires review. Exact-head research CI is pending. This is not a new product profile or an implementation/release decision. A separate compatible versioning decision and independent legacy forward/rollback anchor revalidation remain required before production admission.
+
 ## Accepted engineering evidence
 
 | Area | State and evidence |

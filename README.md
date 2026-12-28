@@ -217,6 +217,21 @@ do not infer acceptance from unit tests. Do not run actual inference or use real
 data in tests. For updates, inspect `git status`, preserve existing work and
 recovery identities, and update a separate clean checkout with reviewed code.
 
+A research-only pypdf 7.4.2 security-patch comparison is proposed separately
+from the admitted 7.2.0 profile. On a clean Linux development machine with
+Python 3.12, Docker and network access to the pinned public wheels and base
+image, run from the checkout root:
+
+```bash
+bash research/pdf/patch_candidate.sh
+```
+
+The two hash-locked parsers run on generated fixtures with the established
+offline nonroot container limits. The experiment compares recorded status and
+signal-class observations; a mismatch requires review. It does not update
+the installed product or establish recovery-identity compatibility, complete
+coverage or product admission. Candidate validation is pending.
+
 ## Architecture, contracts and development history
 
 - `src/docrefactor/`: core CLI, model-free analysis, state and optional web interface.
