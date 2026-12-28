@@ -21,7 +21,7 @@ from fastapi.responses import JSONResponse, Response
 from starlette.types import ASGIApp
 
 from .core import AuditError, Config, load_config
-from .startup import display_generated_token, startup_token
+from .startup import display_local_url, startup_token
 from .demo import initialize
 from .duplicates import duplicates
 from .extraction import extract, extraction_capabilities
@@ -599,7 +599,7 @@ def serve(config_path: Path, port: int, *, generate_token: bool = False) -> None
     token = startup_token(setup=False, generate=generate_token)
     app = create_app(config_path, token, port)
     if generate_token:
-        display_generated_token(token, port, setup=False)
+        display_local_url(port, setup=False)
     _run_local(app, port)
 
 
@@ -612,5 +612,5 @@ def serve_demo(workspace: Path, port: int) -> None:
     token = startup_token(setup=False, generate=True)
     initialize(workspace, synthetic=True, representative=True)
     app = create_app(workspace / "docrefactor.toml", token, port)
-    display_generated_token(token, port, setup=False)
+    display_local_url(port, setup=False)
     _run_local(app, port)

@@ -1,6 +1,6 @@
 # DocRefactor: prueba piloto local
 
-**Estado (2026-12-13):** piloto restringido aceptado con reservas por el mantenedor, sobre la revisión `bf18db97547315f428d411c921b180614550a8f6`. La evaluación independiente mediante agente completó las siete tareas en Windows, con huellas coincidentes y sin defectos bloqueantes reproducibles. Esta guía permite repetir la prueba; no constituye una nueva tarea obligatoria ni autorización de producción. Consulta el [cierre documentado](DEVELOPMENT_STATUS.md#restricted-pilot-acceptance-2026-12-13).
+**Estado (2026-12-13):** piloto restringido aceptado con reservas por el mantenedor, sobre la revisión `bf18db97547315f428d411c921b180614550a8f6`. La evaluación independiente mediante agente completó las siete tareas en Windows, con huellas coincidentes y sin defectos bloqueantes reproducibles. Esta guía permite repetir la prueba; no constituye una nueva tarea obligatoria ni autorización de producción. Consulta el [cierre documentado](PRODUCT_ACCEPTANCE_REVIEW.md).
 
 **Alcance:** demo ficticia, auditoría y planificación de solo lectura, Windows/Linux x86-64 con Python 3.12. Sin IA, servicios externos ni documentos reales. No es una versión de producción. El paquete de prueba no contiene el ejecutor nativo ni habilita movimientos sobre los originales.
 
@@ -18,7 +18,7 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe l1_demo_check.py
 .\.venv\Scripts\python.exe -m docrefactor check synthetic-demo/docrefactor.toml
 .\.venv\Scripts\python.exe -m docrefactor scan synthetic-demo/docrefactor.toml
-.\.venv\Scripts\python.exe -m docrefactor serve synthetic-demo/docrefactor.toml --generate-token
+.\.venv\Scripts\python.exe -m docrefactor serve synthetic-demo/docrefactor.toml --prompt-token
 ```
 
 Linux (Bash, desde la carpeta descomprimida):
@@ -31,10 +31,10 @@ python3.12 -m venv .venv
 .venv/bin/python l1_demo_check.py
 .venv/bin/python -m docrefactor check synthetic-demo/docrefactor.toml
 .venv/bin/python -m docrefactor scan synthetic-demo/docrefactor.toml
-.venv/bin/python -m docrefactor serve synthetic-demo/docrefactor.toml --generate-token
+.venv/bin/python -m docrefactor serve synthetic-demo/docrefactor.toml --prompt-token
 ```
 
-Ejecuta cada comando por separado; detente si falla, si la demo ya existe o si el verificador no devuelve verified. Guarda la huella source_fingerprint localmente. Usa una terminal interactiva privada, sin grabación y sin variable DOCREFACTOR_UI_TOKEN previa. Abre http://127.0.0.1:8765 e introduce el token que muestra el servidor. No lo compartas ni expongas el servidor a la red.
+Ejecuta cada comando por separado; detente si falla, si la demo ya existe o si el verificador no devuelve verified. Guarda la huella source_fingerprint localmente. Usa una terminal interactiva privada, sin grabación y sin variable DOCREFACTOR_UI_TOKEN previa. Elige un token aleatorio fuerte de 32–256 caracteres ASCII e introdúcelo en el prompt oculto. Abre http://127.0.0.1:8765 e inicia sesión con ese mismo token. No lo compartas ni expongas el servidor a la red.
 
 ## 2. Una sesión de prueba
 

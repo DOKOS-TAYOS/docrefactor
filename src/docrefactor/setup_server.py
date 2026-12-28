@@ -19,7 +19,7 @@ from starlette.types import ASGIApp
 
 from .api_models import Login
 from .core import AuditError
-from .startup import display_generated_token, startup_token
+from .startup import display_local_url, startup_token
 from .http_security import LocalGuard, Sessions, SESSION_SECONDS
 from .sources import MAX_ROOTS, create, preview
 
@@ -157,6 +157,6 @@ def serve_setup(workspace: Path, roots: Sequence[Path], port: int, *,
     app = create_setup_app(workspace, roots, token, port,
                            max_depth=max_depth, max_entries=max_entries)
     if generate_token:
-        display_generated_token(token, port, setup=True)
+        display_local_url(port, setup=True)
     uvicorn.run(app, host="127.0.0.1", port=port, access_log=False,
                 proxy_headers=False, ws="none", limit_concurrency=16, timeout_keep_alive=5)

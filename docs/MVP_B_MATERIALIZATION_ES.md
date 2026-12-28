@@ -17,10 +17,10 @@ WS="$HOME/docrefactor-mvp-materialization"
 PYTHONPATH=src python3 -m docrefactor demo "$WS" --materialization
 PYTHONPATH=src python3 -m docrefactor check "$WS/docrefactor.toml"
 PYTHONPATH=src python3 -m docrefactor scan "$WS/docrefactor.toml"
-PYTHONPATH=src python3 -m docrefactor serve "$WS/docrefactor.toml" --generate-token
+PYTHONPATH=src python3 -m docrefactor serve "$WS/docrefactor.toml" --prompt-token
 ```
 
-La demo nueva contiene 18 archivos y 8 directorios, con referencias válidas, duplicados hermanos y versiones ficticias. Conserva la colección de auditoría de 19 archivos y la restringida de 20 como perfiles separados de prueba negativa; no elimines documentos de una colección para lograr que pase el ejecutor. El manifiesto de esta demo es una referencia de prueba, no una aprobación.
+Introduce un token aleatorio fuerte de 32–256 caracteres ASCII en la solicitud oculta y usa ese mismo token al iniciar sesión. La demo nueva contiene 18 archivos y 8 directorios, con referencias válidas, duplicados hermanos y versiones ficticias. Conserva la colección de auditoría de 19 archivos y la restringida de 20 como perfiles separados de prueba negativa; no elimines documentos de una colección para lograr que pase el ejecutor. El manifiesto de esta demo es una referencia de prueba, no una aprobación.
 
 En Organizar selecciona manualmente dos archivos, con los destinos siguientes; puedes inspeccionar y clasificar antes, pero la revisión que se guarda para esta prueba es manual:
 
